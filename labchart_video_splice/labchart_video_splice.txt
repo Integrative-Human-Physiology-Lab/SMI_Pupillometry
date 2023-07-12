@@ -1,1 +1,14 @@
 This code lets you splice video based on labchart data
+
+
+Instructions:
+
+1. Export Sync channel only from LabChart file with sync signal to MATLAB standard format (not simple format) to get the .mat sync file
+2. Run labchart_video_splice script in MATLAB
+3. Select .mat sync file 
+4. Select .mat sync file again
+5. Select video file to sync the .mat file with
+
+
+
+1. Export Sync signal only in Fixed Comments, LabChart file to MATLAB strandard format, (not Simple Format).
