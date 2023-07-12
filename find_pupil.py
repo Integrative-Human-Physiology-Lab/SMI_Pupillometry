@@ -83,32 +83,39 @@ def pupil_contour(img, threshold, debug=1):
     #for this image
     print(threshold)
     contours, _ = cv2.findContours(thresh_img, cv2.RETR_TREE, cv2.CHAIN_APPROX_SIMPLE)
-    best_contour = np.empty(contours[1].shape) #Empty Contour
-    for contour in contours:
-        area = cv2.contourArea(contour)
-        if PUPIL_MAX > area > PUPIL_MIN:
+    print(contours)
+    if(len(contours)>1):
+        print(contours[1].shape)
+        best_contour = np.empty(contours[1].shape) #Empty Contour
+        print(best_contour)
 
-            #circle test
-            perimeter = cv2.arcLength(contour, True)
-            circularity = 4*math.pi*(area/(perimeter*perimeter))
-            if perimeter == 0:
-                break
+        for contour in contours:
+            area = cv2.contourArea(contour)
+            if PUPIL_MAX > area > PUPIL_MIN:
 
-            if debug > 1:
-                cv2.drawContours(thresh_img_copy, contour, -1, (0, 255, 0), 3)
-                cv2.drawContours(img_copy, contour, -1, (0, 255, 0), 3)
-                cv2.imshow("Contour Testing RAW", img_copy)
-                cv2.imshow("Contour Testing Thresh", thresh_img_copy)
-                print("circularity = ", circularity)
-                print("Contour Area = ", cv2.contourArea(contour))
-                cv2.waitKey(0)
+                #circle test
+                perimeter = cv2.arcLength(contour, True)
+                circularity = 4*math.pi*(area/(perimeter*perimeter))
+                if perimeter == 0:
+                    break
 
-            if circularity > 0.80:
-                contour_candidates.append({'Circularity': circularity, 'Contour': contour})
+                if debug > 1:
+                    cv2.drawContours(thresh_img_copy, contour, -1, (0, 255, 0), 3)
+                    cv2.drawContours(img_copy, contour, -1, (0, 255, 0), 3)
+                    cv2.imshow("Contour Testing RAW", img_copy)
+                    cv2.imshow("Contour Testing Thresh", thresh_img_copy)
+                    print("circularity = ", circularity)
+                    print("Contour Area = ", cv2.contourArea(contour))
+                    cv2.waitKey(0)
+
+                if circularity > 0.80:
+                    contour_candidates.append({'Circularity': circularity, 'Contour': contour})
+    else:
+        contour_candidates = [];
 
     # pylint: disable=R1715
     if contour_candidates == []: #if nothing found
-        return np.empty(contours[1].shape)
+        return np.empty([9,1,2]) 
     else:
         #get best candidate (top circularity for now)
         sorted_contour_candidates = sorted(contour_candidates, \
