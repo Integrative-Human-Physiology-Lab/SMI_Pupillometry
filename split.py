@@ -19,6 +19,19 @@ SMI_DIM = (720, 480) # Dimension from SMI System
 DEFAULT_FILE_NAME = 'V1219_20850228_234726_Dilation2.mp4'
 split_type = 'one_eye'
 
+def _fit_radius_axis(radius):
+    """Set x to the angle range and autoscale y to the pupil radius data,
+    so the plot works at any pupil size (was hardcoded 35-60 px for the old
+    combined Night Owl frames; single-eye videos have much larger radii)."""
+    import numpy as _np
+    plt.xlim(-4, 4)
+    r = _np.asarray(radius, dtype=float)
+    r = r[_np.isfinite(r)]
+    if r.size:
+        lo, hi = float(r.min()), float(r.max())
+        pad = max(5.0, 0.1 * (hi - lo))
+        plt.ylim(lo - pad, hi + pad)
+
 def plot_radial_perimeter(rads, radius,):
     """plots radians over radius for the left and right eye"""
     plt.subplot(121)
@@ -28,8 +41,8 @@ def plot_radial_perimeter(rads, radius,):
 
     plt.subplot(121)
     plt.ion()
-    plt.axis([-4, 4, 35, 60])
     plt.plot(rads, radius, 'ro')
+    _fit_radius_axis(radius)
     plt.ylabel('radius (pixels)')
     plt.xlabel('angle (radians)')
     plt.show()
@@ -44,14 +57,14 @@ def plot_radial_perimeter_lr(left_rads, left_radius, right_rads, right_radius):
 
     plt.subplot(121)
     plt.ion()
-    plt.axis([-4, 4, 35, 60])
     plt.plot(left_rads, left_radius, 'ro')
+    _fit_radius_axis(left_radius)
     plt.ylabel('left radius (pixels)')
     plt.xlabel('angle (radians)')
     plt.subplot(122)
     plt.ion()
-    plt.axis([-4, 4, 35, 60])
     plt.plot(right_rads, right_radius, 'ro')
+    _fit_radius_axis(right_radius)
     plt.ylabel('right radius (pixels)')
     plt.xlabel('angle (radians)')
     plt.show()
