@@ -51,6 +51,31 @@ def he_models(cx,Riris,upper=True,shape=None):
     s=max(Riris,1.0)/100.0
     return [(sg*A/s, T) for A,T in HE_MODELS]
 
+HE08_LOWER_FLAT=0.5   # lower-lid arc vs upper: He 2008 Fig. 3a plots it clearly flatter (read off, ~half)
+
+def he08_cne(xs,ys,cx,Riris,upper=True,keep=5.0,shape=None):
+    """He et al. ICIP 2008 'curvature noise elimination' (Sec. 2; PDF in C:\\Komisaruk_Lab\\Studies\\Iris Study\\).
+    ONE learned arc per lid (E_upper / E_lower, from 1000 hand-labelled CASIA images; plotted in Fig. 3a,
+    not published) is subtracted from E_raw; what remains of a genuine lid is a STRAIGHT LINE of any tilt
+    (the chord A-B between where the lid meets the iris-bounding lines l1,l2, Fig. 2c). A line Hough
+    transform finds that line; only points on it are kept (Fig. 3b), then a parabola is fitted (Fig. 3c).
+    Tilt is therefore free (the 2009 version approximates it with 3 tilted models).
+    Arc: shape=(a,b,c) -> the user's lid curvature a (e.g. the manual lid); else the Fig. 9a M2 arc
+    (0.001 per unit^2, 100 units = Riris). Returns (mask, slope)."""
+    xs=np.asarray(xs,float); ys=np.asarray(ys,float)
+    if len(xs)<15: return None,None
+    s=max(Riris,1.0)/100.0; dx=xs-cx
+    a=shape[0] if shape is not None else 0.001/s
+    a=abs(a)*(1.0 if upper else -HE08_LOWER_FLAT)  # upper arcs up (y down: +a), lower arcs down & flatter
+    r=ys-a*dx*dx                                   # E_raw - E_model: a straight line if genuine
+    g=np.exp(-0.5*np.arange(-3,4)**2); g/=g.sum(); best=None
+    for k in np.arange(-0.6,0.6001,0.005):          # line Hough: slope k, intercept b, votes in 1-unit bins
+        b=(r-k*dx)/s
+        bins=np.arange(np.floor(b.min())-1,np.ceil(b.max())+2,1.0)
+        h=np.convolve(np.histogram(b,bins)[0].astype(float),g,mode='same'); j=int(np.argmax(h))
+        if best is None or h[j]>best[0]: best=(h[j],k,0.5*(bins[j]+bins[j+1]),b)
+    return np.abs(best[3]-best[2])<=keep, best[1]
+
 def he_histogram_filter(xs,ys,cx,Riris,upper=True,keep=5.0,shape=None):
     """He 2009 step 4. For each model M_i, D_i = M_i - E_raw per column. If E_raw has M_i's shape, D_i is
     a horizontal line -> one sharp histogram peak; the model with the highest (Gaussian-smoothed) peak is
@@ -109,12 +134,16 @@ def slit_fit(img,cx,cy,Rr,run=4,frac=0.6):
         if slit is not None: xs.append(x); ys.append(slit)
     return _fit_parabola_constrained(xs,ys,cx,amax=0.006,smax=0.6)
 
-def lid_fit(gray,cx,cy,Rr,upper=True,pick="strong",lash=False,thr=40,he=True,keep=5.0,info=None,ell=None,on_pupil=0.03,Riris=None,shape=None):
-    """He 2009 eyelid localization: ROI -> (lash) rank filter -> per-column Sobel-y edge (one point per
-    column) -> histogram filter -> parabola. pick='strong' = max gradient (lid margin); pick='contact' =
-    LOWEST strong edge = the lid-eyeball slit closest to the eye. he=False = the old RANSAC fit (comparison
-    only). info (dict) receives raw/kept points and the chosen model, for display."""
-    H,W=gray.shape; xlo,xhi=int(max(0,cx-1.3*Rr)),int(min(W,cx+1.3*Rr))
+def lid_fit(gray,cx,cy,Rr,upper=True,pick="strong",lash=False,thr=40,he=True,keep=5.0,info=None,ell=None,on_pupil=0.03,Riris=None,shape=None,he_ver="2008",limb=None):
+    """He eyelid localization: ROI -> (lash) rank filter -> per-column Sobel-y edge (one point per column)
+    -> noise elimination -> parabola. Noise elimination: he_ver='2008' = ICIP 2008 curvature noise
+    elimination (one arc + line Hough, free tilt; default), '2009' = TPAMI 2009 histogram filter (3 models).
+    pick='strong' = max gradient (lid margin); pick='contact' = LOWEST strong edge = the lid-eyeball slit
+    closest to the eye. he=False = the old RANSAC fit (comparison only). limb=(lx,R): the limbus bounds the
+    columns, as He's iris-bounding lines l1,l2 (2008 Fig. 2c). info receives raw/kept points, for display."""
+    H,W=gray.shape
+    if limb is not None: xlo,xhi=int(max(0,limb[0]-limb[1])),int(min(W,limb[0]+limb[1]))
+    else: xlo,xhi=int(max(0,cx-1.3*Rr)),int(min(W,cx+1.3*Rr))
     if upper:
         # contact pick takes the LOWEST edge, so the band must stop ABOVE the pupil top (else it
         # lands inside the pupil); the strongest-edge pick can use the wider band down to cy-0.15Rr.
@@ -149,7 +178,9 @@ def lid_fit(gray,cx,cy,Rr,upper=True,pick="strong",lash=False,thr=40,he=True,kee
             if col[k]>thr: xs.append(xlo+j); ys.append(rlo+k)            # strongest edge = margin
     if not he: return _fit_parabola_constrained(xs,ys,cx)
     xs=np.asarray(xs,float); ys=np.asarray(ys,float)
-    m,model=he_histogram_filter(xs,ys,cx,Riris if Riris else IRIS_PER_PUPIL*Rr,upper,keep,shape)
+    Ri=Riris if Riris else IRIS_PER_PUPIL*Rr
+    if he_ver=="2009": m,model=he_histogram_filter(xs,ys,cx,Ri,upper,keep,shape)
+    else: m,model=he08_cne(xs,ys,cx,Ri,upper,keep,shape)
     if m is None or m.sum()<15: return None
     if info is not None: info.update(raw=np.stack([xs,ys],1),kept=m,model=model)
     return np.polyfit(xs[m],ys[m],2)
@@ -294,7 +325,7 @@ def grad_edge_boundary(img,cx,cy,A,B,phi,glint_th=200,win=28,min_grad=1.5,nang=3
         pts.append((cx+rstar*np.cos(th),cy+rstar*np.sin(th))); gm.append(False)
     return np.array(pts,float), np.array(gm,bool)
 
-def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_pct=8, flatten=False, flat_strength=1.0, manual_up=None, flat_scope="global", conf_thr=35, depth_scale=200, boundary="gradient", track_manual=False, track_base=0.0, grad_win=28, grad_min=1.5, limbus=True, he_shape=None):
+def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_pct=8, flatten=False, flat_strength=1.0, manual_up=None, flat_scope="global", conf_thr=35, depth_scale=200, boundary="gradient", track_manual=False, track_base=0.0, grad_win=28, grad_min=1.5, limbus=True, he_shape=None, he_ver="2008"):
     raw=gray                                       # keep the ORIGINAL (pre-flatten) for confidence scoring
     sm=cv2.resize(gray,None,fx=SCALE,fy=SCALE,interpolation=cv2.INTER_AREA)
     r=det.detect(sm); el=r.get('ellipse',{}); conf=r.get('confidence',0)
@@ -355,11 +386,12 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
     elif lid_mode=="slit":       # lash-base lid-eyeball contact (recommended)
         up=slit_fit(gray,cx,cy,Rr)
         if up is not None: miss|=pts[:,1]<np.polyval(up,pts[:,0])
-    elif lid_mode in ("lid","lid+lash","contact"):       # He 2009 eyelid localization (see lid_fit)
+    elif lid_mode in ("lid","lid+lash","contact"):       # He 2008/2009 eyelid localization (see lid_fit)
         lash=(lid_mode=="lid+lash"); pick="contact" if lid_mode=="contact" else "strong"
         ell=(ax[0]/2.0,ax[1]/2.0,np.radians(ang))       # the pupil, localized first, is not lid evidence
-        up=lid_fit(gray,cx,cy,Rr,True,pick,lash,ell=ell,Riris=Riris,shape=he_shape)
-        lo=lid_fit(gray,cx,cy,Rr,False,"strong",lash,ell=ell,Riris=Riris,shape=he_shape)
+        lb=(L['lx'],L['R']) if L is not None else None
+        up=lid_fit(gray,cx,cy,Rr,True,pick,lash,ell=ell,Riris=Riris,shape=he_shape,he_ver=he_ver,limb=lb)
+        lo=lid_fit(gray,cx,cy,Rr,False,"strong",lash,ell=ell,Riris=Riris,shape=he_shape,he_ver=he_ver,limb=lb)
         if up is not None: miss|=pts[:,1]<np.polyval(up,pts[:,0])      # above upper lid = occluded (red)
         if lo is not None: miss|=pts[:,1]>np.polyval(lo,pts[:,0])      # below lower lid = occluded (red)
     # ---- confidence zones: how REAL is the edge? measured on the RAW (pre-flatten) frame, because
@@ -466,10 +498,16 @@ class Main(W.QMainWindow):
         self._setMode("slit"); self.cbMode.currentIndexChanged.connect(self.redraw)
         self._add(f4,"auto eyelid",self.cbMode)
         self.slRej,self.lblRej=self._srow(f4,"   shadow reject %",2,30,8)
-        self.cbHeShape=W.QComboBox(); self.cbHeShape.addItems(["Fig. 9a models","my manual lid"]); self.cbHeShape.currentIndexChanged.connect(self.redraw)
-        self.cbHeShape.setToolTip("He's lid shapes. The paper learns 3 from labelled lids (unpublished); 'Fig. 9a' = read off\n"
-                                  "its figure, scaled by the limbus. 'my manual lid' = the shape you clicked (+-0.08 tilt).")
+        self.cbHeShape=W.QComboBox(); self.cbHeShape.addItems(["Fig. 9a models","my manual lid"]); self.cbHeShape.setCurrentIndex(1); self.cbHeShape.currentIndexChanged.connect(self.redraw)
+        self.cbHeShape.setToolTip("He's lid shape. The papers LEARN it from hand-labelled lids and don't publish it.\n"
+                                  "'Fig. 9a' = read off the 2009 figure, scaled by the limbus.\n"
+                                  "'my manual lid' = the curvature you clicked (falls back to Fig. 9a until you place a lid).")
         self._add(f4,"   He lid shape",self.cbHeShape)
+        self.cbHeVer=W.QComboBox(); self.cbHeVer.addItems(["2008: 1 arc + line Hough","2009: 3-model histogram"]); self.cbHeVer.currentIndexChanged.connect(self.redraw)
+        self.cbHeVer.setToolTip("He's noise elimination.\n2008 (ICIP): subtract ONE lid arc; the rest is a straight line of ANY tilt, found by line Hough.\n"
+                                "2009 (TPAMI): pick the best of 3 fixed (tilted) models by histogram peak.\n"
+                                "BN 200-400 with the manual-lid shape: 2008 4.3 px vs 2009 4.8 px, steadier.")
+        self._add(f4,"   He filter",self.cbHeVer)
         bpl=W.QPushButton("✎ place lid (click pts)"); bpl.setCheckable(True); bpl.toggled.connect(self._manualToggle); self.bPlaceLid=bpl
         bcl=W.QPushButton("clear"); bcl.clicked.connect(self._manualClear)
         self._add(f4,"manual lid",self._row2(bpl,bcl))
@@ -571,6 +609,7 @@ class Main(W.QMainWindow):
             cb={"flatten_scope":self.cbScope,"boundary":self.cbBound}
             if "eyelid_mode" in args: self._setMode(str(args.pop("eyelid_mode")))
             if "he_shape" in args: self.cbHeShape.setCurrentIndex(1 if str(args.pop("he_shape")).startswith("my") else 0)
+            if "he_filter" in args: self.cbHeVer.setCurrentIndex(1 if str(args.pop("he_filter")).startswith("2009") else 0)
             ck_extra={"detect_limbus":self.cbLimb,"show_limbus":self.cbShowLimb}
             for k in list(args):
                 if k in ck_extra: ck_extra[k].setChecked(bool(args.pop(k)))
@@ -594,10 +633,11 @@ class Main(W.QMainWindow):
             W.QApplication.processEvents()
             ws=(self.slDark,self.slGl,self.slGlare,self.slRej,self.slFlat,self.slConf,self.slDepth,self.slWin,self.slMinG,
                 self.spMin,self.spMax,self.cbMode,self.cbScope,self.cbBound,self.cbTrackLid,self.cbUseManual,self.cbFlat,self.cbConf,self.cbDelta,
-                self.cbMiss,self.cbLid,self.cbCen,self.cbStuck,self.cbLimb,self.cbShowLimb,self.cbHeShape)
+                self.cbMiss,self.cbLid,self.cbCen,self.cbStuck,self.cbLimb,self.cbShowLimb,self.cbHeShape,self.cbHeVer)
             for w in ws: w.blockSignals(True)
+            self.cbHeVer.setCurrentIndex(1 if str(pa.get("he_filter","2008")).startswith("2009") else 0)
             self.cbLimb.setChecked(pa.get("detect_limbus",True)); self.cbShowLimb.setChecked(pa.get("show_limbus",True))
-            self.cbHeShape.setCurrentIndex(1 if str(pa.get("he_shape","")).startswith("my") else 0)
+            self.cbHeShape.setCurrentIndex(0 if str(pa.get("he_shape","my")).startswith("Fig") else 1)
             self.slWin.setValue(pa.get("grad_window_px",28)); self.slMinG.setValue(int(round(pa.get("grad_min_strength",1.5)*10)))
             for k,w in (("show_delta",self.cbDelta),("show_missing",self.cbMiss),("show_eyelid",self.cbLid),("show_center",self.cbCen),("mark_stuck",self.cbStuck)):
                 if k in pa: w.setChecked(bool(pa[k]))
@@ -657,6 +697,7 @@ class Main(W.QMainWindow):
         self._en(self.cbMode,not man)
         self._en(self.slRej,(not man) and self._mode()=="shadow")
         self._en(self.cbHeShape,(not man) and self._mode() in ("lid","lid+lash","contact"))
+        self._en(self.cbHeVer,(not man) and self._mode() in ("lid","lid+lash","contact"))
         self.cbUseManual.setEnabled(have); self.cbTrackLid.setEnabled(man)
         if man: self.lblLidNote.setText("Using the manual lid (%d pts); it overrides the auto eyelid. Untick 'use manual lid' to compare auto methods; your points are kept."%len(self.manual_pts))
         elif have: self.lblLidNote.setText("Auto eyelid '%s' in use; manual lid (%d pts) kept but switched off."%(self._mode(),len(self.manual_pts)))
@@ -683,7 +724,8 @@ class Main(W.QMainWindow):
                     conf_thr=self.slConf.value(),depth_scale=self.slDepth.value(),boundary=self.cbBound.currentText(),
                     track_manual=False,track_base=0.0,      # lid tracking is done here (_lidFor), not by slit_fit
                     grad_win=self.slWin.value(),grad_min=self.slMinG.value()/10.0,
-                    limbus=self.cbLimb.isChecked(),he_shape=self._heShape())
+                    limbus=self.cbLimb.isChecked(),he_shape=self._heShape(),
+                    he_ver="2009" if self.cbHeVer.currentIndex()==1 else "2008")
     def _row2(self,a,b):
         w=W.QWidget(); h=W.QHBoxLayout(w); h.setContentsMargins(0,0,0,0); h.addWidget(a,2); h.addWidget(b,1); return w
     # ---- manual lid placement (human-in-the-loop) ----
@@ -939,7 +981,7 @@ class Main(W.QMainWindow):
                       "grad_window_px":self.slWin.value(),"grad_min_strength":self.slMinG.value()/10.0,
                       "show_delta":self.cbDelta.isChecked(),"show_missing":self.cbMiss.isChecked(),"show_eyelid":self.cbLid.isChecked(),
                       "show_center":self.cbCen.isChecked(),"mark_stuck":self.cbStuck.isChecked(),
-                      "detect_limbus":self.cbLimb.isChecked(),"show_limbus":self.cbShowLimb.isChecked(),"he_shape":self.cbHeShape.currentText(),
+                      "detect_limbus":self.cbLimb.isChecked(),"show_limbus":self.cbShowLimb.isChecked(),"he_shape":self.cbHeShape.currentText(),"he_filter":self.cbHeVer.currentText(),
                       "pupil_size_min":self.spMin.value(),"pupil_size_max":self.spMax.value(),
                       "manual_lid":{"active":self.manual_up is not None,"n_points":len(self.manual_pts),"placing":self.bPlaceLid.isChecked(),
                                     "points":[[round(float(x),1),round(float(y),1)] for x,y in self.manual_pts],
