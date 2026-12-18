@@ -328,7 +328,7 @@ def grad_edge_boundary(img,cx,cy,A,B,phi,glint_th=200,win=28,min_grad=1.5,nang=3
         pts.append((cx+rstar*np.cos(th),cy+rstar*np.sin(th))); gm.append(False)
     return np.array(pts,float), np.array(gm,bool)
 
-def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_pct=8, flatten=False, flat_strength=1.0, manual_up=None, flat_scope="global", conf_thr=35, depth_scale=200, boundary="gradient", track_manual=False, track_base=0.0, grad_win=28, grad_min=1.5, limbus=True, he_shape=None, he_ver="2008", center="detector", compare=False, spike_px=6.0, lid_band=6.0, min_conf=0.55, prev_el=None):
+def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_pct=8, flatten=False, flat_strength=1.0, manual_up=None, flat_scope="global", conf_thr=35, depth_scale=200, boundary="gradient", track_manual=False, track_base=0.0, grad_win=28, grad_min=1.5, limbus=True, he_shape=None, he_ver="2008", center="detector", compare=False, spike_px=6.0, lid_band=6.0, min_conf=0.55, prev_el=None, limbus_cal=None):
     raw=gray                                       # keep the ORIGINAL (pre-flatten) for confidence scoring
     sm=cv2.resize(gray,None,fx=SCALE,fy=SCALE,interpolation=cv2.INTER_AREA)
     r=det.detect(sm); el=r.get('ellipse',{}); conf=r.get('confidence',0)
@@ -383,7 +383,10 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
     k=int(glare_pad)+2       # +2 base so the dark undershoot RING around a glint (compression ringing) is covered
     gl=cv2.dilate(gl,np.ones((2*k+1,2*k+1),np.uint8))
     # ---- limbus (on the RAW frame): the eye's fixed scale; sets He's model scale ----
-    L=limbus_fit(raw,cx,cy,Rr,glint_th) if limbus else None
+    if limbus and limbus_cal is not None:            # calibrated across the video (calib_pass): pooled + eye shift
+        L=dict(lx=float(limbus_cal[0]),ly=float(limbus_cal[1]),R=float(limbus_cal[2]),pts=np.zeros((0,2)),inl=np.zeros(0,bool),calibrated=True)
+    else:
+        L=limbus_fit(raw,cx,cy,Rr,glint_th) if limbus else None
     o['limbus']=L; Riris=L['R'] if L is not None else None
     # ---- eyelid curves: selectable methods, tracked per frame (test live) ----
     up=lo=None
@@ -1116,14 +1119,22 @@ class Main(W.QMainWindow):
             # defects re-derived from the saved whole-recording pixel statistics (blob classification), so
             # older caches upgrade without re-running the pass
             hot,dead,blobs=cp.defect_blobs(z['pix_mean_dev'],z['pix_std']); self.calib['blobs']=blobs
+            if 'limbus_x' in z:                       # calibrated limbus (pooled per segment + eye-motion track)
+                lx,ly,lR=z['limbus_x'].copy(),z['limbus_y'].copy(),z['limbus_R'].copy(); T=z['limbus_segments']
+                good,Rrec=cp.limbus_good_segments(T)
+                for row,gd in zip(T,good):
+                    if not gd: a_,b_=int(row[1]),int(row[2])+1; lx[a_:b_]=np.nan; ly[a_:b_]=np.nan; lR[a_:b_]=np.nan
+                self.calib['limbus']=(lx,ly,lR); self.calib['limbus_info']=(int(good.sum()),len(good),Rrec,float(np.isfinite(lx).mean()))
             # the whole-recording map replaces the 40-frame, seek-based one
             self.deadpts=np.vstack([hot,dead]).astype(int) if (len(hot)+len(dead))>0 else np.zeros((0,2),int)
             self.n_hot,self.n_dead=len(hot),len(dead)
             nh=sum(1 for b in blobs if b[3]>0); nd=len(blobs)-nh
             ev=self.calib['events']; nf=int((ev[:,2]==2).sum()) if len(ev) else 0; npar=int((ev[:,2]==1).sum()) if len(ev) else 0
             mins=self.n/max(self.fps,1)/60
-            self.lblCalib.setText("calibration: %d full + %d partial blinks (%.1f/min); sensor defects: %d (%d hot, %d dead), %d px repaired"
-                                  %(nf,npar,(nf+npar)/max(mins,1e-6),len(blobs),nh,nd,len(hot)+len(dead)))
+            li=self.calib.get('limbus_info')
+            self.lblCalib.setText("calibration: %d full + %d partial blinks (%.1f/min); sensor defects: %d (%d hot, %d dead), %d px repaired; %s"
+                                  %(nf,npar,(nf+npar)/max(mins,1e-6),len(blobs),nh,nd,len(hot)+len(dead),
+                                    "limbus: %d/%d segments OK, R %.0f px, %.0f %% of frames"%(li[0],li[1],li[2],100*li[3]) if li else "limbus: not calibrated (re-run the pass)"))
         except Exception as e:
             self.lblCalib.setText("calibration load failed: %s"%e)
         self._drawTimeline()
@@ -1158,7 +1169,12 @@ class Main(W.QMainWindow):
         self.calib['blink']=lab
         self.calib['events']=np.array([(max(0,s-m),min(N-1,e+m),k) for s,e,k in self.calib['core']],int).reshape(-1,3)
         if hasattr(self,'cur'): self._drawTimeline(); self.redraw()
-    CARRY_FRAMES=15                                   # how far (frames) a good ellipse may be carried as locator
+    def _limbusCal(self,i):
+        """Calibrated limbus (x, y, R) for frame i from the calibration pass, or None (per-frame fit is used)."""
+        L=(self.calib or {}).get('limbus')
+        if L is None or i<0 or i>=len(L[0]) or not np.isfinite(L[0][i]): return None
+        return (float(L[0][i]),float(L[1][i]),float(L[2][i]))
+    CARRY_FRAMES=15                                  # how far (frames) a good ellipse may be carried as locator
     def _prevEl(self,i):
         """Last good ellipse, if it is from within CARRY_FRAMES of frame i and i is not a full blink."""
         pe=getattr(self,'_lastEl',None)
@@ -1289,7 +1305,7 @@ class Main(W.QMainWindow):
         if self._need_base:                            # points just placed/changed: THIS frame is the click frame
             self._need_base=False
             if self.manual_up is not None: self._captureLidRef(self.cur)
-        a=analyze(self.cur,self.det,**self._params(self.cur),compare=self.cbCompare.isChecked(),prev_el=self._prevEl(self.fi)); self._lastA=a
+        a=analyze(self.cur,self.det,**self._params(self.cur),compare=self.cbCompare.isChecked(),prev_el=self._prevEl(self.fi),limbus_cal=self._limbusCal(self.fi)); self._lastA=a
         self._keepEl(a,self.fi)
         if self._manualOn() and self.cbTrackLid.isChecked() and self.lid_ref is not None:
             dx,dy,sc,lost=self._lidShift
@@ -1355,7 +1371,7 @@ class Main(W.QMainWindow):
             self.lblCov.setText("coverage: %.0f %%  (red=missing)"%a['cov'])
             self.lblHi.setText("high-confidence: %.0f %%  (amber=low)"%a.get('hiconf',0))
             L=a.get('limbus')
-            self.lblLimb.setText("limbus: R %.0f px  (iris/pupil %.2f)"%(L['R'],L['R']/a['Rr']) if L is not None else
+            self.lblLimb.setText("limbus: R %.0f px  (iris/pupil %.2f)  %s"%(L['R'],L['R']/a['Rr'],"CALIBRATED (pooled + eye track)" if L.get('calibrated') else "per-frame fit (no calibration here)") if L is not None else
                                  ("limbus: not found (He scale falls back to %.2f x pupil)"%IRIS_PER_PUPIL if self.cbLimb.isChecked() else "limbus: off"))
         else:
             self.lblNC.setText("non-circularity: --"); self.lblDia.setText("diameter: --"); self.lblCov.setText("coverage: -- (no pupil/blink)"); self.lblHi.setText("high-confidence: --")
@@ -1442,7 +1458,7 @@ class Main(W.QMainWindow):
         for i in range(self.n):
             g=self.frame(i)
             if g is None: break
-            pa['manual_up']=self._lidFor(g); a=analyze(g,self.det,**pa,prev_el=self._prevEl(i)); self._keepEl(a,i)
+            pa['manual_up']=self._lidFor(g); a=analyze(g,self.det,**pa,prev_el=self._prevEl(i),limbus_cal=self._limbusCal(i)); self._keepEl(a,i)
             tr=self._manualOn() and self.cbTrackLid.isChecked() and self.lid_ref is not None
             dx,dy,sc,lost=self._lidShift
             bk=self._blinkAt(i); ok=a['ok'] and bk!=2       # full blink: measures left blank (no pupil to measure)
@@ -1465,7 +1481,7 @@ class Main(W.QMainWindow):
         for i in range(self.n):
             g=self.frame(i)
             if g is None: break
-            pa['manual_up']=self._lidFor(g); a=analyze(g,self.det,**pa,prev_el=self._prevEl(i)); self._keepEl(a,i); vis=cv2.cvtColor(a.get('img',g),cv2.COLOR_GRAY2BGR)
+            pa['manual_up']=self._lidFor(g); a=analyze(g,self.det,**pa,prev_el=self._prevEl(i),limbus_cal=self._limbusCal(i)); self._keepEl(a,i); vis=cv2.cvtColor(a.get('img',g),cv2.COLOR_GRAY2BGR)
             if a['ok']:
                 for j,(px,py) in enumerate(a['pts']): cv2.circle(vis,(int(px),int(py)),2,(0,0,255) if a['miss'][j] else (0,255,0),-1)
                 cv2.drawMarker(vis,(int(a['cx']),int(a['cy'])),(0,0,255),cv2.MARKER_CROSS,20,2)
