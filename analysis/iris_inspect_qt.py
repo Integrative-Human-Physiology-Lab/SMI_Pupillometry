@@ -549,6 +549,12 @@ class Main(W.QMainWindow):
                                "and a dead/hot/warm pixel map from whole-recording statistics. ~10 min for 27 min of video.")
         giv.addWidget(self.bCalib)
         self.lblCalib=W.QLabel("calibration: --"); self.lblCalib.setWordWrap(True); self.lblCalib.setStyleSheet("color:#6b7280;font-size:11px;"); giv.addWidget(self.lblCalib)
+        self.slBlinkPad=W.QSlider(C.Qt.Horizontal); self.slBlinkPad.setRange(0,10); self.slBlinkPad.setValue(2)
+        self.lblBlinkPad=W.QLabel("2"); self.slBlinkPad.valueChanged.connect(lambda v:(self.lblBlinkPad.setText(str(v)),self._applyBlinkMargin()))
+        self.slBlinkPad.setToolTip("Frames before/after each detected blink marked 'near blink (margin)': the eye is usually still\n"
+                                   "open there, but the lid may be starting or finishing its movement. Kept in the CSV as blink=3.")
+        rw=W.QWidget(); rh=W.QHBoxLayout(rw); rh.setContentsMargins(0,0,0,0); rh.addWidget(W.QLabel("blink margin ± frames")); rh.addWidget(self.slBlinkPad,1); rh.addWidget(self.lblBlinkPad)
+        giv.addWidget(rw)
         pv.addWidget(gi)
         steps=W.QWidget(); sv=W.QVBoxLayout(steps); sv.setContentsMargins(0,0,6,0)
         scroll=W.QScrollArea(); scroll.setWidgetResizable(True); scroll.setFrameShape(W.QFrame.NoFrame)
@@ -768,6 +774,7 @@ class Main(W.QMainWindow):
                 self.cbCenter,self.cbCompare,self.cbShowAlt,self.cbShowCtrs)
             for w in ws: w.blockSignals(True)
             self.cbCenter.setCurrentText(pa.get("center_method","detector")); self.cbCompare.setChecked(pa.get("compare_boundary",True))
+            self.slBlinkPad.blockSignals(True); self.slBlinkPad.setValue(int(pa.get("blink_margin",2))); self.lblBlinkPad.setText(str(self.slBlinkPad.value())); self.slBlinkPad.blockSignals(False)
             self.cbShowAlt.setChecked(pa.get("show_other_boundary",True)); self.cbShowCtrs.setChecked(pa.get("show_centers",False))
             self.cbHeVer.setCurrentIndex(1 if str(pa.get("he_filter","2008")).startswith("2009") else 0)
             self.cbLimb.setChecked(pa.get("detect_limbus",True)); self.cbShowLimb.setChecked(pa.get("show_limbus",True))
@@ -1016,7 +1023,11 @@ class Main(W.QMainWindow):
             self._drawTimeline(); return
         try:
             import calib_pass as cp
-            z=np.load(cf); self.calib=dict(blink=z['blink'],events=z['events'],fp=(z['bright'],z['dark']))   # fp: per-frame fingerprint for verified seeking
+            z=np.load(cf); self.calib=dict(events=z['events'],fp=(z['bright'],z['dark']))   # fp: per-frame fingerprint for verified seeking
+            # events in the cache include the pass's padding; keep the CORE blink and apply the user's margin
+            pad=int(z['pad']) if 'pad' in z else 3; ev=z['events'].copy(); nfr=len(z['bright'])
+            ev[:,0]=np.where(ev[:,0]>0,ev[:,0]+pad,0); ev[:,1]=np.where(ev[:,1]<nfr-1,ev[:,1]-pad,nfr-1)
+            self.calib['core']=ev; self.calib['nfr']=nfr; self._applyBlinkMargin()
             # defects re-derived from the saved whole-recording pixel statistics (blob classification), so
             # older caches upgrade without re-running the pass
             hot,dead,blobs=cp.defect_blobs(z['pix_mean_dev'],z['pix_std']); self.calib['blobs']=blobs
@@ -1049,6 +1060,19 @@ class Main(W.QMainWindow):
             ok=self.calibProc.returncode==0; self.calibProc=None; self.calibTimer.stop(); self.bCalib.setEnabled(True)
             if ok: self._loadCalib(self.path); self.redraw()
             else: self.lblCalib.setText("calibration FAILED (see console)")
+    def _applyBlinkMargin(self,*_):
+        """Per-frame label from the CORE blink events + the user's margin: 2 full, 1 partial (the blink itself),
+        3 = margin (eye usually still open; the lid may be starting/finishing its movement)."""
+        if self.calib is None or 'core' not in self.calib: return
+        m=self.slBlinkPad.value(); N=self.calib['nfr']
+        lab=np.zeros(N,np.uint8); margin=np.zeros(N,bool)
+        for s,e,k in self.calib['core']:
+            lab[s:e+1]=np.maximum(lab[s:e+1],k)                 # the blink itself: 2 full / 1 partial
+            margin[max(0,s-m):min(N,e+m+1)]=True
+        lab[margin&(lab==0)]=3                                   # margin only where there is no blink
+        self.calib['blink']=lab
+        self.calib['events']=np.array([(max(0,s-m),min(N-1,e+m),k) for s,e,k in self.calib['core']],int).reshape(-1,3)
+        if hasattr(self,'cur'): self._drawTimeline(); self.redraw()
     def _blinkAt(self,i):
         if self.calib is None or i<0 or i>=len(self.calib['blink']): return 0
         return int(self.calib['blink'][i])
@@ -1062,9 +1086,11 @@ class Main(W.QMainWindow):
     def _drawTimeline(self):
         w=max(self.tl.width(),10); h=self.tl.height(); img=np.full((h,w,3),(236,233,230),np.uint8)
         if self.calib is not None and self.n>1:
-            for s,e,k in self.calib['events']:
-                x0=int(s/(self.n-1)*(w-1)); x1=max(x0+1,int(e/(self.n-1)*(w-1))+1)
-                img[:,x0:x1]=(40,40,220) if k==2 else (20,150,245)      # BGR: red full, orange partial
+            X=lambda f: int(f/(self.n-1)*(w-1))
+            for (s,e,k),(s2,e2,_) in zip(self.calib['core'],self.calib['events']):
+                img[:,X(s2):max(X(s2)+1,X(e2)+1)]=(200,200,250)            # margin: pale pink
+            for s,e,k in self.calib['core']:
+                img[:,X(s):max(X(s)+1,X(e)+1)]=(40,40,220) if k==2 else (20,150,245)   # BGR: red full, orange partial
         if self.n>1:
             x=int(self.fi/(self.n-1)*(w-1)); img[:,max(0,x-1):x+1]=(200,90,20)
         rgb=cv2.cvtColor(img,cv2.COLOR_BGR2RGB); qi=G.QImage(rgb.data,w,h,3*w,G.QImage.Format_RGB888)
@@ -1232,8 +1258,10 @@ class Main(W.QMainWindow):
         self.lblConf.setText("confidence: %.2f"%a['conf'])
         bk=self._blinkAt(self.fi)
         if bk:                                          # blink from the calibration pass: say so on the frame
-            txt="BLINK (excluded from measures)" if bk==2 else "PARTIAL BLINK (lid over pupil; masked, flagged)"
-            cv2.putText(vis,txt,(30,60),cv2.FONT_HERSHEY_SIMPLEX,1.4,(0,0,0),6); cv2.putText(vis,txt,(30,60),cv2.FONT_HERSHEY_SIMPLEX,1.4,(0,80,255) if bk==1 else (0,0,255),3)
+            txt={2:"BLINK (excluded from measures)",1:"PARTIAL BLINK (lid over pupil; masked, flagged)",
+                 3:"near blink (margin %d fr) - measured, flagged"%self.slBlinkPad.value()}[bk]
+            col={2:(0,0,255),1:(0,80,255),3:(150,150,255)}[bk]
+            cv2.putText(vis,txt,(30,60),cv2.FONT_HERSHEY_SIMPLEX,1.4 if bk!=3 else 1.0,(0,0,0),6); cv2.putText(vis,txt,(30,60),cv2.FONT_HERSHEY_SIMPLEX,1.4 if bk!=3 else 1.0,col,3)
         op=a.get('openness') if a['ok'] else None; lc=a.get('lid_cover') if a['ok'] else None
         self.lblOpen.setText("eye openness: %s   |   pupil under upper lid: %s%s"%(
             "%.2f iris-diam"%op if op is not None else "--", "%.0f %%"%(100*lc) if lc is not None else "--",
@@ -1263,7 +1291,7 @@ class Main(W.QMainWindow):
                       "show_delta":self.cbDelta.isChecked(),"show_missing":self.cbMiss.isChecked(),"show_eyelid":self.cbLid.isChecked(),
                       "show_center":self.cbCen.isChecked(),"mark_stuck":self.cbStuck.isChecked(),
                       "detect_limbus":self.cbLimb.isChecked(),"show_limbus":self.cbShowLimb.isChecked(),"he_shape":self.cbHeShape.currentText(),"he_filter":self.cbHeVer.currentText(),
-                      "center_method":self.cbCenter.currentText(),"compare_boundary":self.cbCompare.isChecked(),
+                      "center_method":self.cbCenter.currentText(),"compare_boundary":self.cbCompare.isChecked(),"blink_margin":self.slBlinkPad.value(),
                       "show_other_boundary":self.cbShowAlt.isChecked(),"show_centers":self.cbShowCtrs.isChecked(),
                       "pupil_size_min":self.spMin.value(),"pupil_size_max":self.spMax.value(),
                       "manual_lid":{"active":self.manual_up is not None,"n_points":len(self.manual_pts),"placing":self.bPlaceLid.isChecked(),

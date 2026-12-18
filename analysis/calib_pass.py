@@ -114,7 +114,7 @@ def run(path, out, prog=None):
     lab, ev, bb, db = blink_events(bright, dark, fps)
     mean_dev = Sd/m; std = np.sqrt(np.maximum(S2/m-(S/m)**2, 0))
     hot, dead, blobs = defect_blobs(mean_dev, std); warm = np.zeros((0, 2), int)
-    np.savez_compressed(out, bright=bright, dark=dark, base_bright=bb, base_dark=db, blink=lab, events=ev,
+    np.savez_compressed(out, bright=bright, dark=dark, base_bright=bb, base_dark=db, blink=lab, events=ev, pad=PAD,
                         pix_mean_dev=mean_dev.astype(np.float16), pix_std=std.astype(np.float16),
                         hot=hot, dead=dead, warm=warm, n_pix_frames=m, fps=fps, n=n, version=1)
     if prog: json.dump(dict(frame=n, n=n, elapsed=time.time()-t0, eta=0, done=True), open(prog, 'w'))
