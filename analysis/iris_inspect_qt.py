@@ -383,11 +383,17 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
     k=int(glare_pad)+2       # +2 base so the dark undershoot RING around a glint (compression ringing) is covered
     gl=cv2.dilate(gl,np.ones((2*k+1,2*k+1),np.uint8))
     # ---- limbus (on the RAW frame): the eye's fixed scale; sets He's model scale ----
-    if limbus and limbus_cal is not None:            # calibrated across the video (calib_pass): pooled + eye shift
+    if limbus and limbus_cal is not None and np.isfinite(limbus_cal[0]):   # calibrated (calib_pass): pooled + eye shift
         L=dict(lx=float(limbus_cal[0]),ly=float(limbus_cal[1]),R=float(limbus_cal[2]),pts=np.zeros((0,2)),inl=np.zeros(0,bool),calibrated=True)
+    elif limbus and limbus_cal is not None:
+        # calibrated recording, but this frame is outside a good segment: the limbus is RIGID, so never show a
+        # per-frame fit that changes size; keep only the recording radius (for scale), no circle
+        L=None; o['limbus_R_rec']=float(limbus_cal[2])
     else:
         L=limbus_fit(raw,cx,cy,Rr,glint_th) if limbus else None
-    o['limbus']=L; Riris=L['R'] if L is not None else None
+    if L is None and o.get('limbus_R_rec'): Riris_fallback=o['limbus_R_rec']
+    else: Riris_fallback=None
+    o['limbus']=L; Riris=L['R'] if L is not None else Riris_fallback
     # ---- eyelid curves: selectable methods, tracked per frame (test live) ----
     up=lo=None
     if mu is not None:           # human-placed lid curve (optionally tracked) OVERRIDES the auto fit
@@ -1172,7 +1178,8 @@ class Main(W.QMainWindow):
     def _limbusCal(self,i):
         """Calibrated limbus (x, y, R) for frame i from the calibration pass, or None (per-frame fit is used)."""
         L=(self.calib or {}).get('limbus')
-        if L is None or i<0 or i>=len(L[0]) or not np.isfinite(L[0][i]): return None
+        if L is None or i<0 or i>=len(L[0]): return None
+        if not np.isfinite(L[0][i]): return (np.nan,np.nan,float(self.calib['limbus_info'][2]))   # gap: radius only
         return (float(L[0][i]),float(L[1][i]),float(L[2][i]))
     CARRY_FRAMES=15                                  # how far (frames) a good ellipse may be carried as locator
     def _prevEl(self,i):
@@ -1372,7 +1379,8 @@ class Main(W.QMainWindow):
             self.lblHi.setText("high-confidence: %.0f %%  (amber=low)"%a.get('hiconf',0))
             L=a.get('limbus')
             self.lblLimb.setText("limbus: R %.0f px  (iris/pupil %.2f)  %s"%(L['R'],L['R']/a['Rr'],"CALIBRATED (pooled + eye track)" if L.get('calibrated') else "per-frame fit (no calibration here)") if L is not None else
-                                 ("limbus: not found (He scale falls back to %.2f x pupil)"%IRIS_PER_PUPIL if self.cbLimb.isChecked() else "limbus: off"))
+                                 ("limbus: not calibrated at this frame (tracking gap); scale uses the recording R %.0f px"%a['limbus_R_rec'] if a.get('limbus_R_rec') else
+                                  ("limbus: not found (He scale falls back to %.2f x pupil)"%IRIS_PER_PUPIL if self.cbLimb.isChecked() else "limbus: off")))
         else:
             self.lblNC.setText("non-circularity: --"); self.lblDia.setText("diameter: --"); self.lblCov.setText("coverage: -- (no pupil/blink)"); self.lblHi.setText("high-confidence: --")
         self.lblConf.setText("confidence: %.2f%s"%(a['conf'],
