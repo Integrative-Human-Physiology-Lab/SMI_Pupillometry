@@ -160,7 +160,7 @@ def run(path, out, prog=None, max_frames=None):
     S = Sd = Sd2 = None; m = 0; i = 0; t0 = time.time()
     from pupil_detectors import Detector2D
     det = Detector2D(properties={"pupil_size_min": 20, "pupil_size_max": 250})   # every frame: stays warm (stateful)
-    seg = None; segs = []; fails = 0
+    seg = None; segs = []; fails = 0; recent_d = []; recent_b = []; blink_run = 0
     crit = (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 100, 1e-4)
     while True:
         if max_frames and i >= n: break
@@ -172,7 +172,24 @@ def run(path, out, prog=None, max_frames=None):
         r = _roi(g4)
         bright[i] = r.mean(); dark[i] = (r < DARK_T).mean()
         dr = det.detect(g4)
-        if i % REG_STEP == 0:                                         # ---- eye-movement registration + pooling
+        # online blink check (the final blink events are computed after the pass): a closed or closing lid makes
+        # the eye region brighter and the dark pupil area smaller than the recent open-eye baseline. Blink
+        # samples are SKIPPED by the registration - not counted as failures (BN: 35 % of the frames outside a
+        # calibrated segment were blinks; streaks of them ended segments)
+        # baseline = median of ALL of the last ~10 s (blinks are brief, so the median ignores them). A baseline
+        # updated only on 'open' frames locked out after a lighting change (BN ~min 11: 54 -> 88) and flagged the
+        # rest of the video as blink. Anything lasting > 1.5 s is not a blink.
+        if len(recent_d) >= 20:
+            md, mb = np.median(recent_d), np.median(recent_b)
+            cand = dark[i] < 0.6*md or bright[i] > mb+8
+        else: cand = False
+        blink_run = blink_run+1 if cand else 0
+        is_blink = cand and blink_run <= int(1.5*fps)
+        recent_d.append(dark[i]); recent_b.append(bright[i])
+        if len(recent_d) > 300: recent_d.pop(0); recent_b.pop(0)
+        if i % REG_STEP == 0 and is_blink and seg is not None:
+            pass                                                      # skip: neither a sample nor a failure
+        elif i % REG_STEP == 0:                                       # ---- eye-movement registration + pooling
             if seg is None:
                 el = dr.get('ellipse') or {}
                 if dr.get('confidence', 0) > 0.8 and min(el.get('axes', (0, 0))) > 5:

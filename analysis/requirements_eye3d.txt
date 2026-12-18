@@ -1,0 +1,6 @@
+# environment for eye3d_pass.py (pye3d's compiled code needs numpy 1.x)
+# python -m venv .venv_pye3d ; .venv_pye3d\Scripts\python -m pip install -r analysis/requirements_eye3d.txt
+numpy<2
+opencv-python<4.11
+pupil-detectors
+pye3d==0.3.2

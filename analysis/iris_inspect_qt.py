@@ -328,7 +328,7 @@ def grad_edge_boundary(img,cx,cy,A,B,phi,glint_th=200,win=28,min_grad=1.5,nang=3
         pts.append((cx+rstar*np.cos(th),cy+rstar*np.sin(th))); gm.append(False)
     return np.array(pts,float), np.array(gm,bool)
 
-def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_pct=8, flatten=False, flat_strength=1.0, manual_up=None, flat_scope="global", conf_thr=35, depth_scale=200, boundary="gradient", track_manual=False, track_base=0.0, grad_win=28, grad_min=1.5, limbus=True, he_shape=None, he_ver="2008", center="detector", compare=False, spike_px=6.0, lid_band=6.0, min_conf=0.55, prev_el=None, limbus_cal=None):
+def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_pct=8, flatten=False, flat_strength=1.0, manual_up=None, flat_scope="global", conf_thr=35, depth_scale=200, boundary="gradient", track_manual=False, track_base=0.0, grad_win=28, grad_min=1.5, limbus=True, he_shape=None, he_ver="2008", center="detector", compare=False, spike_px=6.0, lid_band=6.0, min_conf=0.55, prev_el=None, limbus_cal=None, shape_corr=None):
     raw=gray                                       # keep the ORIGINAL (pre-flatten) for confidence scoring
     sm=cv2.resize(gray,None,fx=SCALE,fy=SCALE,interpolation=cv2.INTER_AREA)
     r=det.detect(sm); el=r.get('ellipse',{}); conf=r.get('confidence',0)
@@ -438,11 +438,26 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
         sp[v[np.abs(dev)>tol]]=True
         return sp
     miss=_occluded(pts,gm); spk=_spikes(pts,miss); miss=miss|spk; o['spike']=spk
+    # ---- viewing-angle (gaze/camera obliquity) correction from the 3D eye model: a circle seen at angle a is
+    # squashed by cos(a) along the tilt direction u in the image; stretch the boundary back along u by 1/cos
+    # about the detector centre. Removes the viewing-angle oval; real shape (k>=3) is kept. Shape measures
+    # (centre fits, r(theta), non-circularity, diameter) use the CORRECTED points; drawing stays in the image.
+    det_c=(cx,cy)
+    if shape_corr is not None:
+        u=np.array(shape_corr[:2],float); kk=1.0/max(float(shape_corr[2]),0.3)-1.0
+        fwd=lambda P:(lambda V:np.asarray(P,float)+kk*(V@u)[:,None]*u)(np.asarray(P,float).reshape(-1,2)-det_c)
+        inv=lambda P:(lambda V:np.asarray(P,float)-(kk/(1+kk))*(V@u)[:,None]*u)(np.asarray(P,float).reshape(-1,2)-det_c)
+        o['shape_corr']=(u[0],u[1],float(shape_corr[2])); o['to_img']=inv; o['to_corr']=fwd
+    else:
+        fwd=inv=lambda P:np.asarray(P,float).reshape(-1,2)
+    ptsC=fwd(pts)
     # ---- centre: every method computed on the VALID points (compare them); the chosen one is used ----
-    ctrs=pupil_centers(pts[~miss],(cx,cy),ax,ang)
-    o['centers']=ctrs; o['det_c']=(cx,cy)
-    cx,cy=ctrs.get(center,ctrs['detector'])
-    dx=pts[:,0]-cx; dy=pts[:,1]-cy; ap=(np.degrees(np.arctan2(dy,dx))%360); rp=np.hypot(dx,dy)
+    ctrs=pupil_centers(ptsC[~miss],det_c,ax,ang)
+    o['centers']={k:tuple(inv(np.array(v))[0]) for k,v in ctrs.items()}; o['det_c']=det_c   # shown in image space
+    ccx,ccy=ctrs.get(center,ctrs['detector']); o['cc']=(ccx,ccy)                          # corrected-space centre
+    cx,cy=inv(np.array([ccx,ccy]))[0]                                                     # image-space centre
+    dx=pts[:,0]-cx; dy=pts[:,1]-cy; rpi=np.hypot(dx,dy)
+    dxc=ptsC[:,0]-ccx; dyc=ptsC[:,1]-ccy; ap=(np.degrees(np.arctan2(dyc,dxc))%360); rp=np.hypot(dxc,dyc)
     # ---- eye OPENNESS from lid geometry (palpebral aperture at the pupil column / limbus diameter, as
     # Nousias et al. 2022 normalise by iris diameter) and how much of the pupil the upper lid covers ----
     Ri=Riris if Riris else IRIS_PER_PUPIL*Rr
@@ -458,7 +473,7 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
     # brightening a shadow reconstructs signal it doesn't have ("absence of light = absence of info").
     # confidence = radial contrast (iris just outside minus pupil just inside). Low where shadow/glare
     # killed the true edge. conf: 2=high (trust), 1=low (reconstructed/uncertain), 0=missing.
-    ux=dx/np.maximum(rp,1.0); uy=dy/np.maximum(rp,1.0)
+    ux=dx/np.maximum(rpi,1.0); uy=dy/np.maximum(rpi,1.0)
     def _s(img,xx,yy):
         xi=np.clip(np.round(xx).astype(int),0,img.shape[1]-1); yi=np.clip(np.round(yy).astype(int),0,img.shape[0]-1)
         return img[yi,xi].astype(np.float32)
@@ -481,7 +496,7 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
             (ex,ey),(ea,eb),eang=cv2.fitEllipse(pts[~miss].astype(np.float32)); o['ellipse']=((ex,ey),(ea,eb),eang)
         except Exception: pass
     if 'alt' in o:                                  # the other method's profile, about the SAME centre
-        p2=o['alt']['pts']; d2x=p2[:,0]-cx; d2y=p2[:,1]-cy
+        p2=fwd(o['alt']['pts']); d2x=p2[:,0]-ccx; d2y=p2[:,1]-ccy          # same correction + corrected centre
         R2=radius_profile(np.degrees(np.arctan2(d2y,d2x))%360,np.hypot(d2x,d2y),o['alt']['miss'])
         v2=np.isfinite(R2)
         o['alt'].update(prof=R2,nc=100*np.nanstd(R2)/np.nanmean(R2) if v2.sum()>30 else np.nan,cov=100*v2.mean())
@@ -646,6 +661,12 @@ class Main(W.QMainWindow):
         self._add(f3,"centre",self.cbCenter)
         self.cbCompare=W.QCheckBox("compute the other method too (plot + overlay)"); self.cbCompare.setChecked(True); self.cbCompare.stateChanged.connect(self.redraw)
         self._add(f3,None,self.cbCompare)
+        self.cbShapeCorr=W.QCheckBox("correct shape for viewing angle (3D model) - EXPERIMENTAL"); self.cbShapeCorr.setChecked(False); self.cbShapeCorr.stateChanged.connect(self.redraw)
+        self.cbShapeCorr.setToolTip("Stretches the boundary by 1/cos(viewing angle) along the tilt from the 3D eye model (pye3d).\n"
+                                    "NOT VALIDATED: on BN 20000-24000 pye3d predicts 2.3-2.8 % squash but the image shows 0.8 %, along a\n"
+                                    "direction ~52 deg off the observed short axis, so the correction ADDS ellipticity (1.03 -> 1.43 %).\n"
+                                    "Likely cause: unknown focal length (no camera calibration). Needs a checkerboard calibration.")
+        self._add(f3,None,self.cbShapeCorr)
         sv.addWidget(g3)
 
         # 4 · OCCLUSION: boundary points hidden by glare or eyelid become MISSING (red), never guessed
@@ -719,10 +740,11 @@ class Main(W.QMainWindow):
         self.lblLimb=W.QLabel("limbus: --"); self.lblLimb.setStyleSheet("color:#2a7ab0;")
         self.lblAlt=W.QLabel("other method: --"); self.lblAlt.setStyleSheet("color:#c2610c;")
         self.lblCtr=W.QLabel("centre: --"); self.lblCtr.setStyleSheet("color:#666;")
+        self.lblGaze=W.QLabel("gaze (3D model): --"); self.lblGaze.setStyleSheet("color:#0b6e4f;")
         self.lblOpen=W.QLabel("eye openness: --"); self.lblOpen.setStyleSheet("color:#6a3d9a;")
         self.lblOpen.setToolTip("openness = upper-to-lower lid distance at the pupil column / limbus diameter (needs both lids:\n"
                                 "an auto lid mode, e.g. lid [He]); pupil under upper lid = fraction of the pupil height covered.")
-        for l in (self.lblNC,self.lblDia,self.lblCov,self.lblHi,self.lblConf,self.lblOpen,self.lblAlt,self.lblCtr,self.lblLimb): gmv.addWidget(l)
+        for l in (self.lblNC,self.lblDia,self.lblCov,self.lblHi,self.lblConf,self.lblGaze,self.lblOpen,self.lblAlt,self.lblCtr,self.lblLimb): gmv.addWidget(l)
         pv.addWidget(gm)
 
         go=section("TRACK / OUTPUT"); gov=W.QVBoxLayout(go); gov.setSpacing(4)
@@ -836,6 +858,7 @@ class Main(W.QMainWindow):
             self.cbCenter.setCurrentText(pa.get("center_method","detector")); self.cbCompare.setChecked(pa.get("compare_boundary",True))
             self.slSpike.blockSignals(True); self.slSpike.setValue(int(pa.get("spike_tol_px",6))); self.slSpike.blockSignals(False)
             self.slLidBand.blockSignals(True); self.slLidBand.setValue(int(pa.get("lid_margin_px",6))); self.slLidBand.blockSignals(False)
+            self.cbShapeCorr.blockSignals(True); self.cbShapeCorr.setChecked(bool(pa.get("shape_correction",False))); self.cbShapeCorr.blockSignals(False)
             self.slMinConf.blockSignals(True); self.slMinConf.setValue(int(pa.get("detector_min_conf_pct",55))); self.slMinConf.blockSignals(False)
             self.slBlinkPad.blockSignals(True); self.slBlinkPad.setValue(int(pa.get("blink_margin",2))); self.lblBlinkPad.setText(str(self.slBlinkPad.value())); self.slBlinkPad.blockSignals(False)
             self.cbShowAlt.setChecked(pa.get("show_other_boundary",True)); self.cbShowCtrs.setChecked(pa.get("show_centers",False))
@@ -1062,7 +1085,8 @@ class Main(W.QMainWindow):
             a=self._lastA
             if e.button()==C.Qt.RightButton: self.selAng=None
             elif e.button()==C.Qt.LeftButton and a is not None and a.get('ok'):
-                self.selAng=float(np.degrees(np.arctan2(iy-a['cy'],ix-a['cx']))%360)
+                Pc=a['to_corr'](np.array([[ix,iy]]))[0] if 'to_corr' in a else np.array([ix,iy]); cc=a.get('cc',(a['cx'],a['cy']))
+                self.selAng=float(np.degrees(np.arctan2(Pc[1]-cc[1],Pc[0]-cc[0]))%360)     # angle in the profile's frame
             self.redraw(); return
         if e.button()==C.Qt.RightButton:
             if self.manual_pts: self.manual_pts.pop()
@@ -1097,6 +1121,7 @@ class Main(W.QMainWindow):
         self.slFrame.setRange(0,max(1,self.n-1))
         self._ensureDeadmap(p)                         # dead/hot-pixel map (cached per video)
         self._loadCalib(p)                             # blinks + whole-recording pixel map, if computed
+        self._loadEye3d(p)                             # 3D eye model (pye3d), if computed
         # videos start with setup frames where no pupil is detectable -> jump to the first good frame
         self.lblStat.setText("finding first pupil frame..."); W.QApplication.processEvents()
         first=0
@@ -1156,12 +1181,24 @@ class Main(W.QMainWindow):
     def _pollCalib(self):
         try:
             pr=json.load(open(self._calibProg))
-            self.lblCalib.setText("calibration: frame %d/%d, ~%.0f s left"%(pr['frame'],pr['n'],pr.get('eta',0)))
+            self.lblCalib.setText("%s: frame %d/%d, ~%.0f s left"%("3D eye model" if getattr(self,'_calibStage','calib')=='eye3d' else "calibration",
+                                                                  pr['frame'],pr['n'],pr.get('eta',0)))
         except Exception: pass
         if self.calibProc is not None and self.calibProc.poll() is not None:
-            ok=self.calibProc.returncode==0; self.calibProc=None; self.calibTimer.stop(); self.bCalib.setEnabled(True)
-            if ok: self._loadCalib(self.path); self.redraw()
-            else: self.lblCalib.setText("calibration FAILED (see console)")
+            ok=self.calibProc.returncode==0; stage=getattr(self,'_calibStage','calib'); self.calibProc=None
+            if ok and stage=='calib':
+                self._loadCalib(self.path); self.redraw()
+                vpy=os.path.join(HERE,"..",".venv_pye3d","Scripts","python.exe")     # then the 3D eye model, own env
+                if os.path.exists(vpy):
+                    import subprocess
+                    self._calibStage='eye3d'; self._calibProg=os.path.join(HERE,"_cache","eye3d_progress.json")
+                    if os.path.exists(self._calibProg): os.remove(self._calibProg)
+                    self.calibProc=subprocess.Popen([vpy,os.path.join(HERE,"eye3d_pass.py"),self.path,self._eye3dFile(),self._calibProg,"4000"],
+                                                    creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+                    self.lblCalib.setText(self.lblCalib.text()+"   | 3D eye model: running..."); return
+            self.calibTimer.stop(); self.bCalib.setEnabled(True); self._calibStage='calib'
+            if ok: self._loadCalib(self.path); self._loadEye3d(self.path); self.redraw()
+            else: self.lblCalib.setText("%s FAILED (see console)"%("3D eye model" if stage=='eye3d' else "calibration"))
     def _applyBlinkMargin(self,*_):
         """Per-frame label from the CORE blink events + the user's margin: 2 full, 1 partial (the blink itself),
         3 = margin (eye usually still open; the lid may be starting/finishing its movement)."""
@@ -1175,6 +1212,34 @@ class Main(W.QMainWindow):
         self.calib['blink']=lab
         self.calib['events']=np.array([(max(0,s-m),min(N-1,e+m),k) for s,e,k in self.calib['core']],int).reshape(-1,3)
         if hasattr(self,'cur'): self._drawTimeline(); self.redraw()
+    def _eye3dFile(self,p=None):
+        p=p or self.path; key="eye3d_"+"".join(c if c.isalnum() else "_" for c in (os.path.basename(p)+"_"+str(self.n)))+".npz"
+        return os.path.join(HERE,"_cache",key)
+    def _loadEye3d(self,p):
+        """3D eye model (eye3d_pass.py, pye3d): per-frame pupil circle normal + centre. Valid where model_conf>=0.9."""
+        self.eye3d=None; f=self._eye3dFile(p)
+        if not os.path.exists(f): return
+        z=np.load(f); N=z['normal'].astype(float); Cc=z['centre3d'].astype(float); mc=z['model_conf'].astype(float)
+        ok=np.isfinite(mc)&(mc>=0.9)&np.all(np.isfinite(N),1)&np.all(np.isfinite(Cc),1)
+        ref=np.median(N[ok],0) if ok.any() else np.array([0,0,-1.0])
+        self.eye3d=dict(n=N,c=Cc,ok=ok,ref=ref/np.linalg.norm(ref),focal=float(z['focal_px']),frac=float(ok.mean()))
+    def _shapeCorr(self,i):
+        """(ux, uy, cos) viewing-angle correction for frame i, or None. The angle is between the pupil normal and
+        the line of sight to the pupil (not the optical axis), so off-centre pupils are handled too."""
+        e=getattr(self,'eye3d',None)
+        if e is None or not self.cbShapeCorr.isChecked() or i<0 or i>=len(e['ok']) or not e['ok'][i]: return None
+        n=e['n'][i]/np.linalg.norm(e['n'][i]); v=e['c'][i]/np.linalg.norm(e['c'][i]); d=float(n@v)
+        nper=n-d*v; nn=np.hypot(nper[0],nper[1])
+        if nn<1e-6: return None
+        return (nper[0]/nn,nper[1]/nn,abs(d))
+    def _gazeText(self,i):
+        e=getattr(self,'eye3d',None)
+        if e is None: return "gaze (3D model): not computed (run the calibration pass)"
+        if i<0 or i>=len(e['ok']) or not e['ok'][i]: return "gaze (3D model): no confident model at this frame"
+        n=e['n'][i]/np.linalg.norm(e['n'][i]); r=e['ref']; sc=self._shapeCorr(i)
+        yaw=np.degrees(np.arcsin(np.clip(n[0],-1,1))-np.arcsin(np.clip(r[0],-1,1))); pitch=np.degrees(np.arcsin(np.clip(n[1],-1,1))-np.arcsin(np.clip(r[1],-1,1)))
+        va=np.degrees(np.arccos(np.clip(abs(float(n@(e['c'][i]/np.linalg.norm(e['c'][i])))),0,1)))
+        return "gaze vs typical (3D model, est. focal): yaw %+.1f°, pitch %+.1f°  |  model view angle %.1f°%s"%(yaw,pitch,va,"" if sc else "  [shape correction off]")
     def _limbusCal(self,i):
         """Calibrated limbus (x, y, R) for frame i from the calibration pass, or None (per-frame fit is used)."""
         L=(self.calib or {}).get('limbus')
@@ -1312,7 +1377,7 @@ class Main(W.QMainWindow):
         if self._need_base:                            # points just placed/changed: THIS frame is the click frame
             self._need_base=False
             if self.manual_up is not None: self._captureLidRef(self.cur)
-        a=analyze(self.cur,self.det,**self._params(self.cur),compare=self.cbCompare.isChecked(),prev_el=self._prevEl(self.fi),limbus_cal=self._limbusCal(self.fi)); self._lastA=a
+        a=analyze(self.cur,self.det,**self._params(self.cur),compare=self.cbCompare.isChecked(),prev_el=self._prevEl(self.fi),limbus_cal=self._limbusCal(self.fi),shape_corr=self._shapeCorr(self.fi)); self._lastA=a
         self._keepEl(a,self.fi)
         if self._manualOn() and self.cbTrackLid.isChecked() and self.lid_ref is not None:
             dx,dy,sc,lost=self._lidShift
@@ -1352,13 +1417,16 @@ class Main(W.QMainWindow):
                     cv2.putText(vis,nm,(int(qx)+10,int(qy)-8+16*i),cv2.FONT_HERSHEY_SIMPLEX,0.45,col,1)
             if self.cbCen.isChecked(): cv2.drawMarker(vis,(int(a['cx']),int(a['cy'])),(0,0,255),cv2.MARKER_CROSS,20,2)
             if self.selAng is not None:                   # linked selection: the selected angle as a ray
-                t=np.radians(self.selAng); ux,uy=np.cos(t),np.sin(t); L=1.35*a['Rr']
-                cv2.line(vis,(int(a['cx']),int(a['cy'])),(int(a['cx']+L*ux),int(a['cy']+L*uy)),(209,111,31),2)
+                # the profile lives in the (viewing-angle) CORRECTED frame: build points there, map to the image
+                t=np.radians(self.selAng); ux,uy=np.cos(t),np.sin(t); L=1.35*a['Rr']; cc=a.get('cc',(a['cx'],a['cy']))
+                toI=a.get('to_img',lambda P:np.asarray(P,float).reshape(-1,2))
+                P0=toI(np.array([cc]))[0]; P1=toI(np.array([[cc[0]+L*ux,cc[1]+L*uy]]))[0]
+                cv2.line(vis,(int(P0[0]),int(P0[1])),(int(P1[0]),int(P1[1])),(209,111,31),2)
                 k=int(self.selAng)%NANG
                 for prof,col in ((a['prof'],(0,255,0)),(a['alt']['prof'] if a.get('alt') is not None and 'prof' in a['alt'] else None,(20,130,240))):
                     if prof is not None and np.isfinite(prof[k]):
-                        rr=prof[k]; cv2.circle(vis,(int(a['cx']+rr*ux),int(a['cy']+rr*uy)),9,col,2)
-                cv2.putText(vis,"%.0f deg"%self.selAng,(int(a['cx']+L*ux)+8,int(a['cy']+L*uy)),cv2.FONT_HERSHEY_SIMPLEX,0.8,(209,111,31),2)
+                        rr=prof[k]; Q=toI(np.array([[cc[0]+rr*ux,cc[1]+rr*uy]]))[0]; cv2.circle(vis,(int(Q[0]),int(Q[1])),9,col,2)
+                cv2.putText(vis,"%.0f deg"%self.selAng,(int(P1[0])+8,int(P1[1])),cv2.FONT_HERSHEY_SIMPLEX,0.8,(209,111,31),2)
             if self.cbLid.isChecked():
                 xr=np.arange(int(a['cx']-1.3*a['Rr']),int(a['cx']+1.3*a['Rr']))
                 for co in (a['up'],a['lo']):
@@ -1386,6 +1454,7 @@ class Main(W.QMainWindow):
         self.lblConf.setText("confidence: %.2f%s"%(a['conf'],
             "   (locator: carried from frame %d)"%self._lastEl[0] if a.get('ok') and a.get('locator')=='carried' and getattr(self,'_lastEl',None) else
             ("   (%s)"%a['reject'] if a.get('reject') else "")))
+        self.lblGaze.setText(self._gazeText(self.fi))
         bk=self._blinkAt(self.fi)
         if bk:                                          # blink from the calibration pass: say so on the frame
             txt={2:"BLINK (excluded from measures)",1:"PARTIAL BLINK (lid over pupil; masked, flagged)",
@@ -1422,7 +1491,7 @@ class Main(W.QMainWindow):
                       "show_delta":self.cbDelta.isChecked(),"show_missing":self.cbMiss.isChecked(),"show_eyelid":self.cbLid.isChecked(),
                       "show_center":self.cbCen.isChecked(),"mark_stuck":self.cbStuck.isChecked(),
                       "detect_limbus":self.cbLimb.isChecked(),"show_limbus":self.cbShowLimb.isChecked(),"he_shape":self.cbHeShape.currentText(),"he_filter":self.cbHeVer.currentText(),
-                      "center_method":self.cbCenter.currentText(),"compare_boundary":self.cbCompare.isChecked(),"blink_margin":self.slBlinkPad.value(),"spike_tol_px":self.slSpike.value(),"lid_margin_px":self.slLidBand.value(),"detector_min_conf_pct":self.slMinConf.value(),
+                      "center_method":self.cbCenter.currentText(),"compare_boundary":self.cbCompare.isChecked(),"blink_margin":self.slBlinkPad.value(),"spike_tol_px":self.slSpike.value(),"lid_margin_px":self.slLidBand.value(),"detector_min_conf_pct":self.slMinConf.value(),"shape_correction":self.cbShapeCorr.isChecked(),
                       "show_other_boundary":self.cbShowAlt.isChecked(),"show_centers":self.cbShowCtrs.isChecked(),
                       "pupil_size_min":self.spMin.value(),"pupil_size_max":self.spMax.value(),
                       "manual_lid":{"active":self.manual_up is not None,"n_points":len(self.manual_pts),"placing":self.bPlaceLid.isChecked(),
@@ -1466,7 +1535,7 @@ class Main(W.QMainWindow):
         for i in range(self.n):
             g=self.frame(i)
             if g is None: break
-            pa['manual_up']=self._lidFor(g); a=analyze(g,self.det,**pa,prev_el=self._prevEl(i),limbus_cal=self._limbusCal(i)); self._keepEl(a,i)
+            pa['manual_up']=self._lidFor(g); a=analyze(g,self.det,**pa,prev_el=self._prevEl(i),limbus_cal=self._limbusCal(i),shape_corr=self._shapeCorr(i)); self._keepEl(a,i)
             tr=self._manualOn() and self.cbTrackLid.isChecked() and self.lid_ref is not None
             dx,dy,sc,lost=self._lidShift
             bk=self._blinkAt(i); ok=a['ok'] and bk!=2       # full blink: measures left blank (no pupil to measure)
@@ -1489,7 +1558,7 @@ class Main(W.QMainWindow):
         for i in range(self.n):
             g=self.frame(i)
             if g is None: break
-            pa['manual_up']=self._lidFor(g); a=analyze(g,self.det,**pa,prev_el=self._prevEl(i),limbus_cal=self._limbusCal(i)); self._keepEl(a,i); vis=cv2.cvtColor(a.get('img',g),cv2.COLOR_GRAY2BGR)
+            pa['manual_up']=self._lidFor(g); a=analyze(g,self.det,**pa,prev_el=self._prevEl(i),limbus_cal=self._limbusCal(i),shape_corr=self._shapeCorr(i)); self._keepEl(a,i); vis=cv2.cvtColor(a.get('img',g),cv2.COLOR_GRAY2BGR)
             if a['ok']:
                 for j,(px,py) in enumerate(a['pts']): cv2.circle(vis,(int(px),int(py)),2,(0,0,255) if a['miss'][j] else (0,255,0),-1)
                 cv2.drawMarker(vis,(int(a['cx']),int(a['cy'])),(0,0,255),cv2.MARKER_CROSS,20,2)
