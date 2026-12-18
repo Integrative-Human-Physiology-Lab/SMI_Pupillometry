@@ -353,7 +353,7 @@ class Main(W.QMainWindow):
         # 4 · OCCLUSION: boundary points hidden by glare or eyelid become MISSING (red), never guessed
         g4=section("4 · OCCLUSION  (red = missing)"); f4=W.QFormLayout(g4)
         self.slGlare,self.lblGlare=self._srow(f4,"glare mask ± px",0,20,3)
-        self.manual_up=None; self.manual_pts=[]; self.manual_base=0.0; self._need_base=False
+        self.manual_up=None; self.manual_pts=[]; self.manual_base=0.0; self._need_base=False; self.lid_ref=None; self._lidShift=(0.0,0.0,1.0,False)
         self.zoom=1.0; self.cx_v=None; self.cy_v=None; self._cropXY=(0,0); self._panstart=None
         # eyelid: automatic detector, optionally overridden by a human-placed lid. Switching the override off
         # keeps the clicked points, so auto methods and the manual lid can be compared back and forth.
@@ -489,7 +489,9 @@ class Main(W.QMainWindow):
             self.spMin.setValue(pa.get("pupil_size_min",20)); self.spMax.setValue(pa.get("pupil_size_max",250))
             self.cbMode.setCurrentText(pa.get("eyelid_mode","slit")); self.cbScope.setCurrentText(pa.get("flatten_scope","global")); self.cbBound.setCurrentText(pa.get("boundary","gradient")); self.cbTrackLid.setChecked(pa.get("track_manual_lid",True)); self.cbUseManual.setChecked(pa.get("use_manual_lid",True))
             self.cbFlat.setChecked(pa.get("flatten",True)); self.cbConf.setChecked(pa.get("confidence_zones",False))
-            ml=pa.get("manual_lid",{}); self.manual_pts=[tuple(pt) for pt in ml.get("points",[])]; self._fitManual(); self._need_base=True   # re-anchor the lid to the clicks at the shown frame
+            ml=pa.get("manual_lid",{}); self.manual_pts=[tuple(pt) for pt in ml.get("points",[])]; self._fitManual()
+            if self.manual_up is not None and self._loadLidRef(st.get("video_path")): self._need_base=False   # reuse the real click-frame patch
+            else: self._need_base=True                                     # else re-anchor at the shown frame
             for w in ws: w.blockSignals(False)
             self.remakeDet()
             vp=st.get("video_path")
@@ -542,14 +544,15 @@ class Main(W.QMainWindow):
         else: self.lblLidNote.setText("Auto eyelid '%s' in use. Place ≥3 points on the lid to override it."%self.cbMode.currentText())
     def _manualOn(self):
         return self.manual_up is not None and self.cbUseManual.isChecked()
-    def _params(self):
-        """Every analysis parameter from the UI, as analyze() kwargs: one place, used by view, track and export."""
+    def _params(self,g=None):
+        """Every analysis parameter from the UI, as analyze() kwargs: one place, used by view, track and export.
+        Pass the frame g to get the manual lid tracked onto it."""
         scope={"slit-band":"band","shadow-lift":"shadow","shadow-model":"model"}.get(self.cbScope.currentText(),"global")
         return dict(dark_off=self.slDark.value(),glint_th=self.slGl.value(),glare_pad=self.slGlare.value(),
                     lid_mode=self.cbMode.currentText(),reject_pct=self.slRej.value(),flatten=self.cbFlat.isChecked(),
-                    flat_strength=self.slFlat.value()/100.0,manual_up=self.manual_up if self._manualOn() else None,flat_scope=scope,
+                    flat_strength=self.slFlat.value()/100.0,manual_up=self._lidFor(g),flat_scope=scope,
                     conf_thr=self.slConf.value(),depth_scale=self.slDepth.value(),boundary=self.cbBound.currentText(),
-                    track_manual=self.cbTrackLid.isChecked(),track_base=self.manual_base,
+                    track_manual=False,track_base=0.0,      # lid tracking is done here (_lidFor), not by slit_fit
                     grad_win=self.slWin.value(),grad_min=self.slMinG.value()/10.0)
     def _row2(self,a,b):
         w=W.QWidget(); h=W.QHBoxLayout(w); h.setContentsMargins(0,0,0,0); h.addWidget(a,2); h.addWidget(b,1); return w
@@ -557,7 +560,54 @@ class Main(W.QMainWindow):
     def _manualToggle(self,on):
         self.bPlaceLid.setText("✎ placing… (click pts)" if on else "✎ place lid (click pts)")
     def _manualClear(self,*_):
-        self.manual_pts=[]; self.manual_up=None; self.manual_base=0.0; self._need_base=False; self.redraw()
+        self.manual_pts=[]; self.manual_up=None; self.manual_base=0.0; self._need_base=False; self.lid_ref=None; self.redraw()
+    # ---- manual lid TRACKING by image registration ----
+    # The clicked lid is followed by template-matching the image patch around it, captured on the CLICK
+    # frame, into each new frame. Always matched against the click frame (never frame-to-frame), so it
+    # cannot drift. (The old method followed slit_fit's lash-base parabola, whose tilt jumps frame to frame
+    # on this eye: the lid moved 27 px between two identical frames.) Weak match -> hold last good shift.
+    LID_SEARCH=40        # px searched up/down (half that sideways)
+    LID_MIN_SCORE=0.5    # normalized cross-correlation below this = lost (blink, occlusion)
+    def _lidBand(self,g):
+        xs=[p[0] for p in self.manual_pts]; xx=np.arange(int(min(xs)),int(max(xs))+1); yy=np.polyval(self.manual_up,xx)
+        H,Wd=g.shape
+        return max(0,int(xx[0])),max(0,int(yy.min())-35),min(Wd,int(xx[-1])),min(H,int(yy.max())+15)
+    def _captureLidRef(self,g):
+        """Store the image patch around the clicked lid at THIS frame (the click frame)."""
+        x0,y0,x1,y1=self._lidBand(g)
+        if x1-x0<20 or y1-y0<20: self.lid_ref=None; return
+        self.lid_ref=dict(patch=cv2.GaussianBlur(g,(0,0),1.5)[y0:y1,x0:x1].copy(),x0=x0,y0=y0,frame=self.fi)
+        self._lidShift=(0.0,0.0,1.0,False)
+        try:
+            os.makedirs(self.liveDir,exist_ok=True)
+            np.savez(os.path.join(self.liveDir,"lid_ref.npz"),patch=self.lid_ref['patch'],x0=x0,y0=y0,frame=self.fi,
+                     video=str(self.path),pts=np.array(self.manual_pts,float))
+        except Exception: pass
+    def _loadLidRef(self,video):
+        """Reuse the saved click-frame patch on restore, if it belongs to these exact points on this video."""
+        try:
+            z=np.load(os.path.join(self.liveDir,"lid_ref.npz"))
+            if str(z['video'])==str(video) and np.allclose(z['pts'],np.array(self.manual_pts,float)):
+                self.lid_ref=dict(patch=z['patch'],x0=int(z['x0']),y0=int(z['y0']),frame=int(z['frame'])); self._lidShift=(0.0,0.0,1.0,False)
+                return True
+        except Exception: pass
+        return False
+    def _trackLid(self,g):
+        r=self.lid_ref; S=self.LID_SEARCH; ph,pw=r['patch'].shape; H,Wd=g.shape
+        sx0=max(0,r['x0']-S//2); sy0=max(0,r['y0']-S); sx1=min(Wd,r['x0']+pw+S//2); sy1=min(H,r['y0']+ph+S)
+        reg=cv2.GaussianBlur(g,(0,0),1.5)[sy0:sy1,sx0:sx1]
+        if reg.shape[0]<ph or reg.shape[1]<pw: return None
+        res=cv2.matchTemplate(reg,r['patch'],cv2.TM_CCOEFF_NORMED); _,sc,_,loc=cv2.minMaxLoc(res)
+        return float(sx0+loc[0]-r['x0']),float(sy0+loc[1]-r['y0']),float(sc)
+    def _lidFor(self,g):
+        """The manual lid as it applies to frame g: the clicked curve moved by the tracked shift, or None if off."""
+        if not self._manualOn(): return None
+        if not self.cbTrackLid.isChecked() or getattr(self,'lid_ref',None) is None or g is None: return self.manual_up
+        t=self._trackLid(g)
+        if t is not None and t[2]>=self.LID_MIN_SCORE: self._lidShift=(t[0],t[1],t[2],False)
+        else: self._lidShift=(self._lidShift[0],self._lidShift[1],t[2] if t else 0.0,True)    # lost: hold last good
+        dx,dy=self._lidShift[:2]; a,b,c=self.manual_up
+        return np.array([a,b-2*a*dx,a*dx*dx-b*dx+c+dy])     # p(x-dx)+dy
     def _fitManual(self):
         if len(self.manual_pts)>=3:
             xs=np.array([p[0] for p in self.manual_pts],float); ys=np.array([p[1] for p in self.manual_pts],float)
@@ -690,9 +740,16 @@ class Main(W.QMainWindow):
         for s,l,fmt in self._vals: l.setText(fmt(s.value()))
         self._syncEnabled()
         if self.cap is None or not hasattr(self,'cur'): return
-        a=analyze(self.cur,self.det,**self._params())
-        if self._need_base and a.get('track_off') is not None:   # capture baseline at the click frame -> lid sits on the clicks here
-            self.manual_base=a['track_off']; self._need_base=False; C.QTimer.singleShot(0,self.redraw)
+        if self._need_base:                            # points just placed/changed: THIS frame is the click frame
+            self._need_base=False
+            if self.manual_up is not None: self._captureLidRef(self.cur)
+        a=analyze(self.cur,self.det,**self._params(self.cur))
+        if self._manualOn() and self.cbTrackLid.isChecked() and self.lid_ref is not None:
+            dx,dy,sc,lost=self._lidShift
+            self.lblLidNote.setText(self.lblLidNote.text()+"\nTracking vs click frame %d: shift x %+.0f, y %+.0f px, match %.2f%s"
+                                    %(self.lid_ref['frame'],dx,dy,sc,"  LOST, holding last position" if lost else ""))
+            self.lblLidNote.setStyleSheet("color:%s;font-size:11px;"%("#c0392b" if lost else "#6b7280"))
+        else: self.lblLidNote.setStyleSheet("color:#6b7280;font-size:11px;")
         delta_mode=self.cbDelta.isChecked() and self.cbFlat.isChecked()
         if delta_mode:                                 # show WHERE flatten changed the image (heatmap)
             d=a.get('img',self.cur).astype(np.int16)-self.cur.astype(np.int16)
@@ -748,7 +805,9 @@ class Main(W.QMainWindow):
                       "pupil_size_min":self.spMin.value(),"pupil_size_max":self.spMax.value(),
                       "manual_lid":{"active":self.manual_up is not None,"n_points":len(self.manual_pts),"placing":self.bPlaceLid.isChecked(),
                                     "points":[[round(float(x),1),round(float(y),1)] for x,y in self.manual_pts],
-                                    "up_coef":[float(c) for c in self.manual_up] if self.manual_up is not None else None,"base":float(self.manual_base)}},
+                                    "up_coef":[float(c) for c in self.manual_up] if self.manual_up is not None else None,
+                                    "ref_frame":self.lid_ref['frame'] if self.lid_ref is not None else None,
+                                    "track":{"dx":round(self._lidShift[0],1),"dy":round(self._lidShift[1],1),"match":round(self._lidShift[2],3),"lost":bool(self._lidShift[3])}}},
             "measure":{"ok":bool(a['ok']),"confidence":round(float(a['conf']),3),
                        "noncirc_pct":round(float(a['nc']),2) if a['ok'] and np.isfinite(a['nc']) else None,
                        "diameter_px":round(float(a['dia']),1) if a['ok'] and np.isfinite(a['dia']) else None,
@@ -781,12 +840,15 @@ class Main(W.QMainWindow):
         for i in range(self.n):
             g=self.frame(i)
             if g is None: break
-            a=analyze(g,self.det,**pa)
-            rows.append("%d,%.3f,%s,%s,%s,%s"%(i,i/self.fps,
+            pa['manual_up']=self._lidFor(g); a=analyze(g,self.det,**pa)
+            tr=self._manualOn() and self.cbTrackLid.isChecked() and self.lid_ref is not None
+            dx,dy,sc,lost=self._lidShift
+            rows.append("%d,%.3f,%s,%s,%s,%s,%s,%s,%s"%(i,i/self.fps,
                 "%.1f"%a['cx'] if a['ok'] else "","%.1f"%a['cy'] if a['ok'] else "",
-                "%.2f"%a['nc'] if a['ok'] and np.isfinite(a['nc']) else "","%.0f"%a['cov'] if a['ok'] else ""))
+                "%.2f"%a['nc'] if a['ok'] and np.isfinite(a['nc']) else "","%.0f"%a['cov'] if a['ok'] else "",
+                "%.0f"%dy if tr else "","%.3f"%sc if tr else "","%d"%lost if tr else ""))
             if i%25==0: self.prog.setValue(i); self.lblStat.setText("tracking %d/%d"%(i,self.n)); W.QApplication.processEvents()
-        open(p,"w").write("frame,t_s,cx,cy,noncirc_pct,coverage_pct\n"+"\n".join(rows))
+        open(p,"w").write("frame,t_s,cx,cy,noncirc_pct,coverage_pct,lid_dy_px,lid_match,lid_lost\n"+"\n".join(rows))
         self.prog.setValue(self.n); self.lblStat.setText("saved "+os.path.basename(p)); self.goto(self.fi)
     def exportVid(self):
         if self.cap is None: return
@@ -797,7 +859,7 @@ class Main(W.QMainWindow):
         for i in range(self.n):
             g=self.frame(i)
             if g is None: break
-            a=analyze(g,self.det,**pa); vis=cv2.cvtColor(a.get('img',g),cv2.COLOR_GRAY2BGR)
+            pa['manual_up']=self._lidFor(g); a=analyze(g,self.det,**pa); vis=cv2.cvtColor(a.get('img',g),cv2.COLOR_GRAY2BGR)
             if a['ok']:
                 for j,(px,py) in enumerate(a['pts']): cv2.circle(vis,(int(px),int(py)),2,(0,0,255) if a['miss'][j] else (0,255,0),-1)
                 cv2.drawMarker(vis,(int(a['cx']),int(a['cy'])),(0,0,255),cv2.MARKER_CROSS,20,2)
