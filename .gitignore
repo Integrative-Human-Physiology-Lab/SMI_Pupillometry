@@ -6,3 +6,17 @@ __pycache__/find_pupil.cpython-37.pyc
 *.pyc
 __pycache__/find_pupil.cpython-37.pyc
 *.asv
+
+# --- integrated-analysis: runtime, caches, data, outputs ---
+analysis/_live/
+analysis/_cache/
+.venv/
+# data / media (never commit large captures)
+*.mp4
+*.avi
+*.mov
+*.adicht
+*.npz
+# generated per-run artifacts
+*_overlay.mp4
+analysis/*.csv

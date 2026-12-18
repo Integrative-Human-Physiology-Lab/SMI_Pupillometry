@@ -1,0 +1,712 @@
+"""
+iris_inspect_qt.py -- MAUI-style PyQt5 inspection GUI for the Iris study.
+Left control panel (INPUT / PUPIL DETECTION with live parameters / MEASUREMENTS / TRACK-OUTPUT),
+central video display with overlay, bottom playback controls -- mirrors MAUI's layout.
+ONE validated detector (reused from batch_all): Detector2D locates, contour() traces the glint-robust
+pupil; glare-on-margin and eyelid sectors are marked MISSING (red gaps), never filled.
+Run:  python iris_inspect_qt.py
+Deps: PyQt5, opencv-python, pupil-detectors, numpy.
+"""
+import sys, os, cv2, json, numpy as np
+from PyQt5 import QtWidgets as W, QtGui as G, QtCore as C
+
+HERE=os.path.dirname(os.path.abspath(__file__))
+_ba=open(os.path.join(HERE,"batch_all.py"),encoding="utf-8").read().split("allrows=[]")[0]
+_ns={}; exec(_ba.split("det=Detector2D",1)[0]+"det=Detector2D"+_ba.split("det=Detector2D",1)[1],_ns)
+from pupil_detectors import Detector2D
+contour=_ns['contour']; valid=_ns['valid']; lid=_ns['lid']; ransac=_ns['ransac']
+
+# ---- eyelid detectors ported from eyelid_trace.py / lash_improves_lid.py (the existing methods) ----
+def _lash_suppress(band):
+    """Suppress thin dark eyelashes before fitting (fast morphological stand-in for the rank-p filter
+    in lash_improves_lid.py): horizontal grayscale closing fills dark lash lines with bright surround."""
+    return cv2.morphologyEx(band,cv2.MORPH_CLOSE,cv2.getStructuringElement(cv2.MORPH_RECT,(13,3)))
+
+def _fit_parabola_constrained(xs,ys,cx,amax=0.004,smax=0.45,thr=6.0,n=400):
+    """RANSAC parabola with an anatomical shape PRIOR (the eyelid is a gently curved, near-horizontal
+    arc): reject samples whose curvature |a| or whose tilt (slope at the eye center) is implausible.
+    This is what makes the lid fit stable frame-to-frame instead of latching onto slanted lash edges."""
+    xs=np.asarray(xs,float); ys=np.asarray(ys,float); N=len(xs)
+    if N<15: return None
+    rng=np.random.default_rng(0); best=None; bc=0
+    for _ in range(n):
+        i=rng.choice(N,3,replace=False)
+        try: c=np.polyfit(xs[i],ys[i],2)
+        except Exception: continue
+        if abs(c[0])>amax: continue                    # curvature prior
+        if abs(2*c[0]*cx+c[1])>smax: continue          # tilt prior (slope at eye center)
+        inl=np.abs(np.polyval(c,xs)-ys)<thr
+        if inl.sum()>bc: bc=inl.sum(); best=inl
+    if best is None or bc<max(15,0.35*N): return None
+    return np.polyfit(xs[best],ys[best],2)
+
+def _eyeball_level(img,cx,cy,Rr):
+    L=img[int(cy-25):int(cy+25), int(cx-1.45*Rr):int(cx-1.12*Rr)]
+    R=img[int(cy-25):int(cy+25), int(cx+1.12*Rr):int(cx+1.45*Rr)]
+    v=np.concatenate([L.ravel(),R.ravel()]) if L.size and R.size else img.ravel()
+    return float(np.median(v))
+
+def slit_fit(img,cx,cy,Rr,run=4,frac=0.6):
+    """Lash-base SLIT (lid-eyeball contact): per column walk UP from the pupil top; the first SUSTAINED
+    dark run (the lash BAND, not a single lash) marks the slit at its bottom. Lands on the real lid
+    margin, unlike 'contact' which takes the lowest edge just above the pupil. Constrained-parabola fit."""
+    H,W=img.shape; sm=cv2.GaussianBlur(img,(5,5),0)
+    T=frac*_eyeball_level(sm,cx,cy,Rr)
+    ytop=int(max(1,cy-2.2*Rr)); ystart=int(cy-Rr-3); xs=[]; ys=[]
+    for x in range(int(max(0,cx-1.05*Rr)),int(min(W,cx+1.05*Rr))):
+        y=ystart; d=0; slit=None
+        while y>ytop:
+            if sm[y,x]<T:
+                d+=1
+                if d>=run: slit=y+run; break
+            else: d=0
+            y-=1
+        if slit is not None: xs.append(x); ys.append(slit)
+    return _fit_parabola_constrained(xs,ys,cx,amax=0.006,smax=0.6)
+
+def lid_fit(gray,cx,cy,Rr,upper=True,pick="strong",lash=False,thr=40):
+    """Per-column Sobel-y edge + RANSAC parabola (eyelid_trace method). pick='strong' = max gradient
+    (lid margin); pick='contact' = LOWEST strong edge = the lid-eyeball slit closest to the eye."""
+    H,W=gray.shape; xlo,xhi=int(max(0,cx-1.3*Rr)),int(min(W,cx+1.3*Rr))
+    if upper:
+        # contact pick takes the LOWEST edge, so the band must stop ABOVE the pupil top (else it
+        # lands inside the pupil); the strongest-edge pick can use the wider band down to cy-0.15Rr.
+        rlo,rhi=0,int(cy-(0.95 if pick=="contact" else 0.15)*Rr)
+    else:
+        rlo,rhi=int(cy+0.15*Rr),H
+    if rhi-rlo<10 or xhi-xlo<10: return None
+    band=gray[rlo:rhi,xlo:xhi]
+    if band.size==0: return None
+    if lash: band=_lash_suppress(band)
+    band=cv2.GaussianBlur(band,(5,5),0)
+    sob=cv2.Sobel(band,cv2.CV_32F,0,1,ksize=5)        # +ve = dark-above / bright-below
+    v=sob if upper else -sob
+    xs=[];ys=[]
+    for j in range(band.shape[1]):
+        col=v[:,j]
+        if pick=="contact":
+            idx=np.where(col>thr)[0]
+            if idx.size: xs.append(xlo+j); ys.append(rlo+int(idx[-1]))   # lowest strong edge = slit
+        else:
+            k=int(np.argmax(col))
+            if col[k]>thr: xs.append(xlo+j); ys.append(rlo+k)            # strongest edge = margin
+    return _fit_parabola_constrained(xs,ys,cx)
+SCALE=0.25; NANG=360
+
+def detect_stuck_pixels(path,n_sample=40,dev_thr=28,std_thr=10):
+    """Find HOT (stuck-bright) and DEAD (stuck-dark) sensor pixels: sample frames over time, a stuck
+    pixel is a persistent spatial outlier (|value - local median| large) with near-zero temporal
+    variation. Returns (hot_yx, dead_yx). These are hardware faults with no signal -> safe to repair."""
+    cap=cv2.VideoCapture(path); n=int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    idx=np.linspace(max(0,int(n*0.05)),max(1,int(n*0.85)),n_sample).astype(int); fr=[]
+    for i in idx:
+        cap.set(cv2.CAP_PROP_POS_FRAMES,int(i)); ok,f=cap.read()
+        if ok: fr.append(cv2.cvtColor(f,cv2.COLOR_BGR2GRAY))
+    cap.release()
+    if len(fr)<8: return np.zeros((0,2),int),np.zeros((0,2),int)
+    st=np.stack(fr).astype(np.float32); med=np.median(st,axis=0); std=st.std(axis=0)
+    sp=cv2.medianBlur(med.astype(np.uint8),5).astype(np.float32); dev=med-sp
+    hot=np.argwhere((dev>dev_thr)&(std<std_thr)); dead=np.argwhere((dev<-dev_thr)&(std<std_thr))
+    return hot.astype(int), dead.astype(int)
+
+def flatten_illum(gray,cx,cy,ax,ang,glint_th,strength,f=0.25,scope="global",depth_scale=200,manual_up=None):
+    """Flat-field illumination correction: estimate the smooth lighting across the eye with the pupil
+    and glints removed, then divide it out. Eyelid SHADOW (too dark) is lifted and the GLARE halo
+    (too light) is tamed, so ONE dark-offset threshold reads the same everywhere. Pupil stays dark
+    (low reflectance survives the divide). scope='global' corrects the whole frame; scope='band'
+    applies the lift ONLY to the superior shadow band (between the lid and the pupil), leaving the
+    rest of the image untouched. Done at low res (fast); nothing is fabricated on the pupil."""
+    H,Wd=gray.shape; Rr=max(ax)/2
+    gs=cv2.resize(gray,None,fx=f,fy=f,interpolation=cv2.INTER_AREA)
+    pm=np.zeros(gs.shape,np.uint8)
+    cv2.ellipse(pm,(int(cx*f),int(cy*f)),(int((ax[0]/2+18)*f),int((ax[1]/2+18)*f)),ang,0,360,255,-1)
+    _,gm=cv2.threshold(gs,max(glint_th-10,0),255,cv2.THRESH_BINARY); gm=cv2.dilate(gm,np.ones((5,5),np.uint8))
+    mask=cv2.bitwise_or(pm,gm); inp=cv2.inpaint(gs,mask,7,cv2.INPAINT_TELEA)
+    Ls=cv2.GaussianBlur(inp.astype(np.float32),(0,0),max(Rr*f*0.6,6))
+    L=cv2.resize(Ls,(Wd,H),interpolation=cv2.INTER_LINEAR); target=float(np.median(L))
+    delta=gray.astype(np.float32)*(target/(L+1.0))-gray.astype(np.float32)
+    a=ax[0]/2.0; b=ax[1]/2.0
+    if scope=="band":                                  # lift the whole superior arch
+        m=np.zeros((H,Wd),np.float32)
+        cv2.ellipse(m,(int(cx),int(cy)),(int(a*1.7),int(b*1.7)),ang,0,360,1.0,-1)
+        cv2.ellipse(m,(int(cx),int(cy)),(int(a*1.03),int(b*1.03)),ang,0,360,0.0,-1)
+        m[int(cy):,:]=0; m=cv2.GaussianBlur(m,(0,0),max(b*0.08,3)); delta=delta*m
+    elif scope=="shadow":                              # SLIT-anchored shadow correction (brighten-only)
+        up=manual_up if manual_up is not None else slit_fit(gray,cx,cy,max(a,b))   # manual lid wins
+        eb=_eyeball_level(cv2.GaussianBlur(gray,(5,5),0),cx,cy,max(a,b))   # unshadowed iris reference
+        m=np.zeros((H,Wd),np.uint8); xlo,xhi=int(max(0,cx-1.1*a)),int(min(Wd,cx+1.1*a))
+        slitY=np.full(Wd,-1,int)
+        if up is not None:
+            for x in range(xlo,xhi):
+                ys=int(np.polyval(up,x))
+                if 0<=ys<int(cy): m[ys:int(cy),x]=1; slitY[x]=ys   # crescent: slit -> pupil-center level
+        else:
+            cv2.ellipse(m,(int(cx),int(cy)),(int(a*1.7),int(b*1.7)),ang,180,360,1,-1)
+        cv2.ellipse(m,(int(cx),int(cy)),(int(a*1.02),int(b*1.02)),ang,0,360,0,-1)   # keep off the pupil
+        mf=cv2.GaussianBlur(m.astype(np.float32),(0,0),max(b*0.05,3))
+        for x in np.where(slitY>=0)[0]: mf[:slitY[x],x]=0          # hard cut: nothing ABOVE the slit
+        # lift each shadowed pixel toward the iris level -> corrects the WHOLE shadow across the slit,
+        # strongest where it is darkest (a natural gradient), brighten-only.
+        delta=np.maximum(0.0, eb-gray.astype(np.float32))*mf
+    elif scope=="model":                               # PHYSICS MODEL: lid edge + light direction (from the glint)
+        # The lid margin (slit) is a raised edge; a directional IR source casts its shadow onto the
+        # spherical iris. The cast shadow is SHALLOW on the side toward the light and LONG on the grazing
+        # (anti-light) side. We read the light direction from the corneal glint, then model the shadow
+        # depth per column growing toward the anti-light side -- so we can fill it even where the pupil
+        # hides the shadow's lower end (which direct measurement cannot).
+        up=manual_up if manual_up is not None else slit_fit(gray,cx,cy,max(a,b))   # manual lid wins
+        eb=_eyeball_level(cv2.GaussianBlur(gray,(5,5),0),cx,cy,max(a,b))
+        _,gm2=cv2.threshold(gray,max(glint_th,200),255,cv2.THRESH_BINARY); ysg,xsg=np.where(gm2>0)
+        sgn=1.0 if (not xsg.size or xsg.mean()>=cx) else -1.0   # light side (+x=right by default)
+        m=np.zeros((H,Wd),np.float32); xlo,xhi=int(max(0,cx-1.1*a)),int(min(Wd,cx+1.1*a)); R=max(a,b)
+        slitY=np.full(Wd,-1,int)
+        if up is not None:
+            for x in range(xlo,xhi):
+                ys=int(np.polyval(up,x))
+                if not (0<=ys<int(cy)): continue
+                slitY[x]=ys
+                t=np.clip((cx-x)*sgn/(1.3*R),0.0,1.0)          # 0 toward light, 1 on the grazing side
+                depth=int(depth_scale*(0.12+0.88*t))           # grazing side gets the long shadow
+                ye=min(int(cy),ys+max(depth,1))
+                yy=np.arange(ys,ye); m[ys:ye,x]=1.0-(yy-ys)/max(depth,1)   # penumbra: strong at lid, fading down
+        cv2.ellipse(m,(int(cx),int(cy)),(int(a*1.02),int(b*1.02)),ang,0,360,0.0,-1)
+        mf=cv2.GaussianBlur(m,(0,0),max(b*0.03,2))
+        for x in np.where(slitY>=0)[0]: mf[:slitY[x],x]=0       # hard cut: NOTHING above the (manual) slit
+        delta=np.maximum(0.0, eb-gray.astype(np.float32))*mf
+    return np.clip(gray.astype(np.float32)+strength*delta,0,255).astype(np.uint8)
+
+def grad_edge_boundary(img,cx,cy,A,B,phi,glint_th=200,win=28,min_grad=1.5,nang=360):
+    """Gradient/edge boundary: along each radial ray, in a narrow band around the fitted ellipse radius,
+    take the steepest dark->bright transition (sub-pixel). Independent of any brightness THRESHOLD (so the
+    non-circularity does not depend on dark-offset), and it steps over a glint's bright core to the true
+    edge. Returns pts and a per-point low-gradient 'miss' (edge too weak -> unreliable)."""
+    H,W=img.shape; blur=cv2.GaussianBlur(img,(0,0),1.5).astype(np.float32)
+    angs=np.linspace(0,2*np.pi,nang,endpoint=False); pts=[]; gm=[]
+    for th in angs:
+        rho=1.0/np.sqrt((np.cos(th-phi)/A)**2+(np.sin(th-phi)/B)**2)
+        rs=np.arange(rho-win,rho+win); xs=cx+rs*np.cos(th); ys=cy+rs*np.sin(th)
+        ok=(xs>=1)&(xs<W-1)&(ys>=1)&(ys<H-1)
+        if ok.sum()<8: continue
+        xi=xs[ok].astype(int); yi=ys[ok].astype(int); rr=rs[ok]
+        gr=np.gradient(blur[yi,xi]); gr[img[yi,xi]>glint_th]=0        # ignore glint core
+        k=int(np.argmax(gr))
+        if gr[k]<min_grad: pts.append((cx+rr[k]*np.cos(th),cy+rr[k]*np.sin(th))); gm.append(True); continue
+        if 0<k<len(gr)-1:
+            den=gr[k-1]-2*gr[k]+gr[k+1]; d=0.5*(gr[k-1]-gr[k+1])/den if abs(den)>1e-6 else 0.0; rstar=rr[k]+d
+        else: rstar=rr[k]
+        pts.append((cx+rstar*np.cos(th),cy+rstar*np.sin(th))); gm.append(False)
+    return np.array(pts,float), np.array(gm,bool)
+
+def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_pct=8, flatten=False, flat_strength=1.0, manual_up=None, flat_scope="global", conf_thr=35, depth_scale=200, boundary="intensity", track_manual=False, track_base=0.0):
+    raw=gray                                       # keep the ORIGINAL (pre-flatten) for confidence scoring
+    sm=cv2.resize(gray,None,fx=SCALE,fy=SCALE,interpolation=cv2.INTER_AREA)
+    r=det.detect(sm); el=r.get('ellipse',{}); conf=r.get('confidence',0)
+    o=dict(ok=False,conf=conf,img=gray)
+    if conf<0.55: return o   # inspector gate: show marginal detections (0.55-0.7) flagged, not blanked
+    cx,cy=[c/SCALE for c in el['center']]; ax=[a/SCALE for a in el['axes']]; ang=el['angle']
+    # manual lid TRACKING: the curve sits EXACTLY on the user's clicks on the frame they drew it, and only
+    # moves as the eyelid moves AWAY from there. So we track the CHANGE in lash-base since the click frame:
+    # applied offset = (current slit-vs-manual) - baseline(at click frame). o['track_off'] feeds the baseline.
+    mu=manual_up
+    if manual_up is not None and track_manual:
+        auto=slit_fit(gray,cx,cy,max(ax)/2)
+        if auto is not None:
+            xs=np.linspace(cx-max(ax)/2,cx+max(ax)/2,40)
+            off=float(np.median(np.polyval(auto,xs)-np.polyval(manual_up,xs)))
+            o['track_off']=off
+            mu=np.array(manual_up,float).copy(); mu[2]+=(off-track_base)   # relative to the click frame (0 there)
+    if flatten:                                   # lift shadow / tame glare so the dark-offset reads evenly
+        gray=flatten_illum(gray,cx,cy,ax,ang,glint_th,flat_strength,scope=flat_scope,depth_scale=depth_scale,manual_up=mu)
+        sm=cv2.resize(gray,None,fx=SCALE,fy=SCALE,interpolation=cv2.INTER_AREA)
+        r2=det.detect(sm); el2=r2.get('ellipse')
+        if el2 and r2.get('confidence',0)>=0.5:   # re-fit on the corrected frame
+            el=el2; conf=r2['confidence']; cx,cy=[c/SCALE for c in el['center']]; ax=[a/SCALE for a in el['axes']]; ang=el['angle']
+        o['conf']=conf
+    o['img']=gray; Rr=max(ax)/2
+    if boundary=="gradient":                        # edge-based boundary (no brightness threshold)
+        pts,gm=grad_edge_boundary(gray,cx,cy,ax[0]/2.0,ax[1]/2.0,np.radians(ang),glint_th=glint_th)
+        if len(pts)<30: return o
+        clean=True
+    else:                                            # intensity/threshold boundary (the validated contour)
+        c,dark=contour(gray,cx,cy,ax,ang,dark_offset=dark_off,glint_thresh=glint_th)
+        if c is None or len(c)<50: return o
+        clean=valid(gray,c,dark)   # quality FLAG, not a gate: in the inspector we always draw what we found
+        pts=c.reshape(-1,2).astype(float); gm=np.zeros(len(pts),bool)
+    dx=pts[:,0]-cx; dy=pts[:,1]-cy; ap=(np.degrees(np.arctan2(dy,dx))%360); rp=np.hypot(dx,dy)
+    # radius vs the fitted ellipse: s=1 on the ellipse, s>1 = contour bulged outward (used by shadow mode)
+    a2=max(ax[0]/2.0,1); b2=max(ax[1]/2.0,1); th=np.radians(ang)
+    xpp=dx*np.cos(th)+dy*np.sin(th); ypp=-dx*np.sin(th)+dy*np.cos(th)
+    s=np.sqrt((xpp/a2)**2+(ypp/b2)**2)
+    # glare = no data: a boundary point sitting on/next to a bright glint is occluded -> MISSING.
+    # glare_pad px of dilation sets how far from a glint counts; the clean edge away from glints stays valid.
+    _,gl=cv2.threshold(gray,glint_th,255,cv2.THRESH_BINARY)
+    k=int(glare_pad)+2       # +2 base so the dark undershoot RING around a glint (compression ringing) is covered
+    gl=cv2.dilate(gl,np.ones((2*k+1,2*k+1),np.uint8))
+    xi=np.clip(pts[:,0].astype(int),0,gray.shape[1]-1); yi=np.clip(pts[:,1].astype(int),0,gray.shape[0]-1)
+    miss=(gl[yi,xi]>0)|gm       # glint-covered OR (gradient mode) weak-edge points are missing
+    # ---- eyelid handling: selectable methods, tracked per frame (test live) ----
+    up=lo=None
+    if mu is not None:           # human-placed lid curve (optionally tracked) OVERRIDES the auto fit
+        up=mu; o['mu']=mu
+        miss|=pts[:,1]<np.polyval(up,pts[:,0])
+    elif lid_mode=="shadow":     # upper-lid SHADOW bleeds the dark region up; reject superior bulge past the ellipse
+        up=lid(gray,cx,cy,Rr,True)                       # reference line only
+        miss|=(dy<-0.25*Rr)&(s>1.0+reject_pct/100.0)
+    elif lid_mode=="slit":       # lash-base lid-eyeball contact (recommended)
+        up=slit_fit(gray,cx,cy,Rr)
+        if up is not None: miss|=pts[:,1]<np.polyval(up,pts[:,0])
+    elif lid_mode in ("lid","lid+lash","contact"):       # RANSAC parabola fit (eyelid_trace / lash_improves_lid)
+        lash=(lid_mode=="lid+lash"); pick="contact" if lid_mode=="contact" else "strong"
+        up=lid_fit(gray,cx,cy,Rr,True,pick,lash)
+        lo=lid_fit(gray,cx,cy,Rr,False,"strong",lash)
+        if up is not None: miss|=pts[:,1]<np.polyval(up,pts[:,0])      # above upper lid = occluded (red)
+        if lo is not None: miss|=pts[:,1]>np.polyval(lo,pts[:,0])      # below lower lid = occluded (red)
+    # ---- confidence zones: how REAL is the edge? measured on the RAW (pre-flatten) frame, because
+    # brightening a shadow reconstructs signal it doesn't have ("absence of light = absence of info").
+    # confidence = radial contrast (iris just outside minus pupil just inside). Low where shadow/glare
+    # killed the true edge. conf: 2=high (trust), 1=low (reconstructed/uncertain), 0=missing.
+    ux=dx/np.maximum(rp,1.0); uy=dy/np.maximum(rp,1.0)
+    def _s(img,xx,yy):
+        xi=np.clip(np.round(xx).astype(int),0,img.shape[1]-1); yi=np.clip(np.round(yy).astype(int),0,img.shape[0]-1)
+        return img[yi,xi].astype(np.float32)
+    inner=np.median(np.stack([_s(raw,pts[:,0]-ux*d,pts[:,1]-uy*d) for d in (4,7,10)]),axis=0)
+    outer=np.median(np.stack([_s(raw,pts[:,0]+ux*d,pts[:,1]+uy*d) for d in (4,7,10)]),axis=0)
+    contrast=outer-inner
+    cpt=np.where(contrast>=conf_thr,2,1); cpt[miss]=0
+    R=np.full(NANG,np.nan); b=np.floor(ap).astype(int)%NANG
+    for k in range(NANG):
+        s=(b==k)&(~miss)
+        if s.any(): R[k]=np.median(rp[s])
+    vm=np.isfinite(R)
+    hi=100*(cpt==2).sum()/max(len(cpt),1)
+    o.update(ok=True,clean=clean,cx=cx,cy=cy,pts=pts,miss=miss,cpt=cpt,up=up,lo=lo,Rr=Rr,hiconf=hi,
+             nc=100*np.nanstd(R)/np.nanmean(R) if vm.sum()>30 else np.nan,
+             cov=100*vm.mean(), dia=2*np.nanmean(R) if vm.any() else np.nan)
+    return o
+
+def section(title):
+    g=W.QGroupBox(title); g.setStyleSheet("QGroupBox{color:#222;font-weight:bold;border:1px solid #c4c4c4;border-radius:4px;margin-top:9px;padding-top:12px;background:#fafafa;}QGroupBox::title{subcontrol-origin:margin;left:8px;}")
+    return g
+
+class Main(W.QMainWindow):
+    def __init__(self):
+        super().__init__(); self.setWindowTitle("Iris Inspector (MAUI-style)"); self.resize(1320,820)
+        self.setStyleSheet("QMainWindow{background:#eceff1;} QWidget{color:#222;} QLabel{color:#222;} "
+                           "QPushButton{background:#ffffff;color:#222;border:1px solid #b6bcc2;border-radius:4px;padding:6px;} "
+                           "QPushButton:hover{background:#e3f0fb;border-color:#5b9bd5;} "
+                           "QSpinBox,QProgressBar,QComboBox{background:#ffffff;color:#222;border:1px solid #b6bcc2;padding:2px;} "
+                           "QComboBox QAbstractItemView{background:#ffffff;color:#222;selection-background-color:#e3f0fb;selection-color:#222;} "
+                           "QCheckBox{color:#222;} QSlider::groove:horizontal{background:#cfd4d8;height:5px;border-radius:2px;} "
+                           "QSlider::handle:horizontal{background:#2e7dd1;width:14px;margin:-5px 0;border-radius:7px;}")
+        self.cap=None; self.n=0; self.fi=0; self.path=None
+        self.det=Detector2D(properties={"pupil_size_min":20,"pupil_size_max":250})
+        cw=W.QWidget(); self.setCentralWidget(cw); H=W.QHBoxLayout(cw)
+
+        # ---------- left control panel ----------
+        panel=W.QWidget(); panel.setFixedWidth(340); pv=W.QVBoxLayout(panel); H.addWidget(panel)
+        gi=section("INPUT"); giv=W.QVBoxLayout(gi)
+        b=W.QPushButton("+  Open video..."); b.clicked.connect(self.openVid); giv.addWidget(b)
+        self.lblFile=W.QLabel("(no video)"); self.lblFile.setStyleSheet("color:#1565a8;"); self.lblFile.setWordWrap(True); giv.addWidget(self.lblFile)
+        pv.addWidget(gi)
+
+        gd=section("PUPIL DETECTION"); gdv=W.QFormLayout(gd)
+        self.slDark=W.QSlider(C.Qt.Horizontal); self.slDark.setRange(5,70); self.slDark.setValue(25); self.slDark.valueChanged.connect(self.redraw)
+        self.lblDark=W.QLabel("25"); hb=self._row(self.slDark,self.lblDark); gdv.addRow("dark offset",hb)
+        self.slGl=W.QSlider(C.Qt.Horizontal); self.slGl.setRange(120,255); self.slGl.setValue(200); self.slGl.valueChanged.connect(self.redraw)
+        self.lblGl=W.QLabel("200"); gdv.addRow("glint thresh",self._row(self.slGl,self.lblGl))
+        self.slGlare=W.QSlider(C.Qt.Horizontal); self.slGlare.setRange(0,20); self.slGlare.setValue(3); self.slGlare.valueChanged.connect(self.redraw)
+        self.lblGlare=W.QLabel("3"); gdv.addRow("glare mask ± px",self._row(self.slGlare,self.lblGlare))
+        self.spMin=W.QSpinBox(); self.spMin.setRange(5,200); self.spMin.setValue(20); self.spMin.valueChanged.connect(self.remakeDet)
+        self.spMax=W.QSpinBox(); self.spMax.setRange(50,400); self.spMax.setValue(250); self.spMax.valueChanged.connect(self.remakeDet)
+        gdv.addRow("pupil size min",self.spMin); gdv.addRow("pupil size max",self.spMax)
+        self.cbBound=W.QComboBox(); self.cbBound.addItems(["intensity","gradient"]); self.cbBound.setCurrentText("gradient"); self.cbBound.currentTextChanged.connect(self.redraw)
+        gdv.addRow("boundary method",self.cbBound)
+        self.cbMode=W.QComboBox(); self.cbMode.addItems(["off","shadow","slit","lid","lid+lash","contact"]); self.cbMode.setCurrentText("slit"); self.cbMode.currentTextChanged.connect(self.redraw)
+        gdv.addRow("eyelid mode",self.cbMode)
+        self.manual_up=None; self.manual_pts=[]; self.manual_base=0.0; self._need_base=False
+        self.zoom=1.0; self.cx_v=None; self.cy_v=None; self._cropXY=(0,0); self._panstart=None
+        bpl=W.QPushButton("✎ place lid (click pts)"); bpl.setCheckable(True); bpl.toggled.connect(self._manualToggle); self.bPlaceLid=bpl
+        bcl=W.QPushButton("clear"); bcl.clicked.connect(self._manualClear)
+        gdv.addRow(self._row2(bpl,bcl))
+        self.cbTrackLid=W.QCheckBox("track manual lid with eyelid"); self.cbTrackLid.setChecked(True); self.cbTrackLid.stateChanged.connect(self.redraw)
+        gdv.addRow(self.cbTrackLid)
+        self.slRej=W.QSlider(C.Qt.Horizontal); self.slRej.setRange(2,30); self.slRej.setValue(8); self.slRej.valueChanged.connect(self.redraw)
+        self.lblRej=W.QLabel("8"); gdv.addRow("shadow reject %",self._row(self.slRej,self.lblRej))
+        self.cbFlat=W.QCheckBox("flatten illumination (shadow/glare)"); self.cbFlat.setChecked(True); self.cbFlat.stateChanged.connect(self.redraw)
+        gdv.addRow(self.cbFlat)
+        self.cbScope=W.QComboBox(); self.cbScope.addItems(["global","slit-band","shadow-lift","shadow-model"]); self.cbScope.currentTextChanged.connect(self.redraw)
+        gdv.addRow("flatten scope",self.cbScope)
+        self.slDepth=W.QSlider(C.Qt.Horizontal); self.slDepth.setRange(20,400); self.slDepth.setValue(200); self.slDepth.valueChanged.connect(self.redraw)
+        self.lblDepth=W.QLabel("200"); gdv.addRow("shadow depth px (model)",self._row(self.slDepth,self.lblDepth))
+        self.slFlat=W.QSlider(C.Qt.Horizontal); self.slFlat.setRange(0,100); self.slFlat.setValue(100); self.slFlat.valueChanged.connect(self.redraw)
+        self.lblFlat=W.QLabel("100"); gdv.addRow("flatten strength %",self._row(self.slFlat,self.lblFlat))
+        self.cbConf=W.QCheckBox("show confidence zones (amber=low)"); self.cbConf.stateChanged.connect(self.redraw)
+        gdv.addRow(self.cbConf)
+        self.cbDelta=W.QCheckBox("show flatten Δ (red=brightened/blue=darkened)"); self.cbDelta.stateChanged.connect(self.redraw)
+        gdv.addRow(self.cbDelta)
+        self.slConf=W.QSlider(C.Qt.Horizontal); self.slConf.setRange(5,90); self.slConf.setValue(35); self.slConf.valueChanged.connect(self.redraw)
+        self.lblConfT=W.QLabel("35"); gdv.addRow("min edge contrast",self._row(self.slConf,self.lblConfT))
+        self.cbMiss=W.QCheckBox("show missing (red)"); self.cbMiss.setChecked(True); self.cbMiss.stateChanged.connect(self.redraw)
+        self.cbLid=W.QCheckBox("show eyelid line"); self.cbLid.setChecked(True); self.cbLid.stateChanged.connect(self.redraw)
+        self.cbCen=W.QCheckBox("show center"); self.cbCen.setChecked(True); self.cbCen.stateChanged.connect(self.redraw)
+        self.cbStuck=W.QCheckBox("mark stuck pixels (repaired, cyan)"); self.cbStuck.setChecked(True); self.cbStuck.stateChanged.connect(self.redraw)
+        for c in (self.cbMiss,self.cbLid,self.cbCen,self.cbStuck): gdv.addRow(c)
+        pv.addWidget(gd)
+
+        gm=section("MEASUREMENTS"); gmv=W.QVBoxLayout(gm)
+        self.lblNC=W.QLabel("non-circularity: --"); self.lblNC.setStyleSheet("color:#1b7d1b;font-size:15px;font-weight:bold;")
+        self.lblDia=W.QLabel("diameter: -- px"); self.lblDia.setStyleSheet("color:#b4620a;font-size:15px;font-weight:bold;")
+        self.lblCov=W.QLabel("coverage: -- %"); self.lblCov.setStyleSheet("color:#1565a8;font-size:15px;font-weight:bold;")
+        self.lblHi=W.QLabel("high-confidence: -- %"); self.lblHi.setStyleSheet("color:#7a5a00;font-size:13px;font-weight:bold;")
+        self.lblConf=W.QLabel("confidence: --"); self.lblConf.setStyleSheet("color:#666;")
+        for l in (self.lblNC,self.lblDia,self.lblCov,self.lblHi,self.lblConf): gmv.addWidget(l)
+        pv.addWidget(gm)
+
+        go=section("TRACK / OUTPUT"); gov=W.QVBoxLayout(go)
+        bt=W.QPushButton("Track all frames -> CSV"); bt.clicked.connect(self.trackAll); gov.addWidget(bt)
+        be=W.QPushButton("Export overlay video"); be.clicked.connect(self.exportVid); gov.addWidget(be)
+        self.prog=W.QProgressBar(); self.prog.setValue(0); gov.addWidget(self.prog)
+        self.lblStat=W.QLabel("ready"); self.lblStat.setWordWrap(True); gov.addWidget(self.lblStat)
+        pv.addWidget(go); pv.addStretch(1)
+
+        # ---------- right: video + playback ----------
+        right=W.QVBoxLayout(); H.addLayout(right,1)
+        self.view=W.QLabel("open a video"); self.view.setAlignment(C.Qt.AlignCenter); self.view.setStyleSheet("background:#000;color:#666;")
+        self.view.setMinimumSize(640,480); self.view.setSizePolicy(W.QSizePolicy.Expanding,W.QSizePolicy.Expanding); right.addWidget(self.view,1)
+        self.view.mousePressEvent=self.onViewClick
+        self.view.wheelEvent=self.onWheel
+        self.view.mouseMoveEvent=self.onViewDrag
+        self.view.mouseDoubleClickEvent=self.onViewDouble
+        self.view.mouseReleaseEvent=self.onViewRelease
+        pc=W.QHBoxLayout(); right.addLayout(pc)
+        for t,fn in [("|<",lambda:self.goto(0)),("< prev",lambda:self.goto(self.fi-1)),
+                     ("play",self.togglePlay),("next >",lambda:self.goto(self.fi+1)),
+                     ("-100",lambda:self.goto(self.fi-100)),("+100",lambda:self.goto(self.fi+100))]:
+            bb=W.QPushButton(t); bb.clicked.connect(fn); pc.addWidget(bb)
+            if t=="play": self.bPlay=bb
+        self.slFrame=W.QSlider(C.Qt.Horizontal); self.slFrame.setRange(0,1); self.slFrame.valueChanged.connect(self.onSlide); pc.addWidget(self.slFrame,1)
+        self.lblFrame=W.QLabel("-/-"); pc.addWidget(self.lblFrame)
+        self.timer=C.QTimer(); self.timer.setInterval(66); self.timer.timeout.connect(lambda:self.goto(self.fi+1)); self.playing=False
+        # live sync so Claude can see the current view + parameters without screenshots
+        self.liveDir=os.path.join(HERE,"_live"); self._live_vis=None; self._live_state={}
+        self.syncTimer=C.QTimer(); self.syncTimer.setSingleShot(True); self.syncTimer.timeout.connect(self._writeLive)
+        # command channel ("backdoor"): Claude writes _live/cmd.json to drive the app while the user runs it
+        self._cmdid=None
+        try:
+            cp=os.path.join(self.liveDir,"cmd.json")
+            if os.path.exists(cp): self._cmdid=json.load(open(cp)).get("id")   # ignore any pre-existing command
+        except Exception: pass
+        self.cmdTimer=C.QTimer(); self.cmdTimer.setInterval(400); self.cmdTimer.timeout.connect(self._pollCmd); self.cmdTimer.start()
+        C.QTimer.singleShot(0,self._restore)           # restore last session (params + manual lid + video) after show
+    def _pollCmd(self):
+        """Backdoor: execute a command written by Claude to _live/cmd.json (jump frame, step, set a param)."""
+        try:
+            p=os.path.join(self.liveDir,"cmd.json")
+            if not os.path.exists(p): return
+            cmd=json.load(open(p))
+            if cmd.get("id")==self._cmdid: return      # already ran this one
+            self._cmdid=cmd.get("id"); self._applyCmd(cmd)
+        except Exception as e:
+            self.lblStat.setText("cmd error: %s"%e)
+    def _applyCmd(self,cmd):
+        a=cmd.get("action"); args=cmd.get("args",{}) or {}
+        if a=="goto": self.goto(int(args.get("frame",self.fi)))
+        elif a=="step": self.goto(self.fi+int(args.get("delta",1)))
+        elif a=="set":
+            sl={"dark_offset":self.slDark,"glint_thresh":self.slGl,"glare_mask_px":self.slGlare,
+                "shadow_reject_pct":self.slRej,"flatten_strength_pct":self.slFlat,"min_edge_contrast":self.slConf,
+                "shadow_depth_px":self.slDepth,"pupil_size_min":self.spMin,"pupil_size_max":self.spMax}
+            cb={"eyelid_mode":self.cbMode,"flatten_scope":self.cbScope,"boundary":self.cbBound}
+            ck={"flatten":self.cbFlat,"confidence_zones":self.cbConf,"show_delta":self.cbDelta,
+                "show_missing":self.cbMiss,"show_eyelid":self.cbLid,"show_center":self.cbCen,"mark_stuck":self.cbStuck}
+            for k,v in args.items():
+                if k in sl: sl[k].setValue(int(v))
+                elif k in cb: cb[k].setCurrentText(str(v))
+                elif k in ck: ck[k].setChecked(bool(v))
+            self.redraw()
+        elif a=="clear_lid": self._manualClear()
+    def _restore(self):
+        """Reload the last session from _live/state.json so my relaunches don't wipe the user's work
+        (params, manual lid points, video, frame). Everything is set with signals blocked, then one redraw."""
+        try:
+            p=os.path.join(self.liveDir,"state.json")
+            if not os.path.exists(p): return
+            st=json.load(open(p)); pa=st.get("params",{})
+            W.QApplication.processEvents()
+            for w in (self.slDark,self.slGl,self.slGlare,self.slRej,self.slFlat,self.slConf,self.slDepth,
+                      self.spMin,self.spMax,self.cbMode,self.cbScope,self.cbBound,self.cbTrackLid,self.cbFlat,self.cbConf,self.cbDelta,
+                      self.cbMiss,self.cbLid,self.cbCen): w.blockSignals(True)
+            self.slDark.setValue(pa.get("dark_offset",25)); self.slGl.setValue(pa.get("glint_thresh",200))
+            self.slGlare.setValue(pa.get("glare_mask_px",3)); self.slRej.setValue(pa.get("shadow_reject_pct",8))
+            self.slFlat.setValue(pa.get("flatten_strength_pct",100)); self.slConf.setValue(pa.get("min_edge_contrast",35))
+            self.slDepth.setValue(pa.get("shadow_depth_px",200))
+            self.spMin.setValue(pa.get("pupil_size_min",20)); self.spMax.setValue(pa.get("pupil_size_max",250))
+            self.cbMode.setCurrentText(pa.get("eyelid_mode","slit")); self.cbScope.setCurrentText(pa.get("flatten_scope","global")); self.cbBound.setCurrentText(pa.get("boundary","gradient")); self.cbTrackLid.setChecked(pa.get("track_manual_lid",True))
+            self.cbFlat.setChecked(pa.get("flatten",True)); self.cbConf.setChecked(pa.get("confidence_zones",False))
+            ml=pa.get("manual_lid",{}); self.manual_pts=[tuple(pt) for pt in ml.get("points",[])]; self._fitManual(); self._need_base=True   # re-anchor the lid to the clicks at the shown frame
+            for w in (self.slDark,self.slGl,self.slGlare,self.slRej,self.slFlat,self.slConf,self.slDepth,
+                      self.spMin,self.spMax,self.cbMode,self.cbScope,self.cbBound,self.cbTrackLid,self.cbFlat,self.cbConf,self.cbDelta,
+                      self.cbMiss,self.cbLid,self.cbCen): w.blockSignals(False)
+            self.remakeDet()
+            vp=st.get("video_path")
+            if vp and os.path.exists(vp):
+                self.load(vp); self.goto(int(st.get("frame",0)))
+            self.lblStat.setText("restored last session")
+        except Exception as e:
+            self.lblStat.setText("restore skipped: %s"%e)
+
+    def _row(self,a,b):
+        w=W.QWidget(); h=W.QHBoxLayout(w); h.setContentsMargins(0,0,0,0); h.addWidget(a); h.addWidget(b); return w
+    def _row2(self,a,b):
+        w=W.QWidget(); h=W.QHBoxLayout(w); h.setContentsMargins(0,0,0,0); h.addWidget(a,2); h.addWidget(b,1); return w
+    # ---- manual lid placement (human-in-the-loop) ----
+    def _manualToggle(self,on):
+        self.bPlaceLid.setText("✎ placing… (click pts)" if on else "✎ place lid (click pts)")
+    def _manualClear(self,*_):
+        self.manual_pts=[]; self.manual_up=None; self.manual_base=0.0; self._need_base=False; self.redraw()
+    def _fitManual(self):
+        if len(self.manual_pts)>=3:
+            xs=np.array([p[0] for p in self.manual_pts],float); ys=np.array([p[1] for p in self.manual_pts],float)
+            try: self.manual_up=np.polyfit(xs,ys,2)
+            except Exception: self.manual_up=None
+        else: self.manual_up=None
+        self._need_base=True   # recompute the tracking baseline at THIS frame so the lid sits on the clicks here
+    def _labelToImg(self,px,py):
+        if not hasattr(self,'_visHW'): return None,None
+        ch,cw=self._visHW; lw,lh=self.view.width(),self.view.height()
+        sc=min(lw/cw,lh/ch); ox,oy=(lw-cw*sc)/2,(lh-ch*sc)/2; x0,y0=self._cropXY
+        return x0+(px-ox)/sc, y0+(py-oy)/sc
+    def _crop(self,vis):
+        H,W=vis.shape[:2]; z=max(1.0,self.zoom)
+        cw=int(round(W/z)); ch=int(round(H/z))
+        cx=self.cx_v if self.cx_v is not None else W/2; cy=self.cy_v if self.cy_v is not None else H/2
+        x0=int(min(max(0,cx-cw/2),max(0,W-cw))); y0=int(min(max(0,cy-ch/2),max(0,H-ch)))
+        self._cropXY=(x0,y0); self._visHW=(ch,cw)
+        return vis[y0:y0+ch, x0:x0+cw]
+    def onViewClick(self,e):
+        if e.button()==C.Qt.MiddleButton:                      # start pan
+            cx=self.cx_v if self.cx_v is not None else self._visHW[1]/2+self._cropXY[0]
+            cy=self.cy_v if self.cy_v is not None else self._visHW[0]/2+self._cropXY[1]
+            self._panstart=(e.pos().x(),e.pos().y(),cx,cy); return
+        if not self.bPlaceLid.isChecked(): return
+        ix,iy=self._labelToImg(e.pos().x(),e.pos().y())
+        if ix is None: return
+        if e.button()==C.Qt.RightButton:
+            if self.manual_pts: self.manual_pts.pop()
+        else: self.manual_pts.append((ix,iy))
+        self._fitManual(); self.redraw()
+    def onViewDrag(self,e):
+        if self._panstart is None or self.zoom<=1.0: return
+        lw,lh=self.view.width(),self.view.height(); ch,cw=self._visHW; sc=min(lw/cw,lh/ch)
+        sx,sy,cx0,cy0=self._panstart
+        self.cx_v=cx0-(e.pos().x()-sx)/sc; self.cy_v=cy0-(e.pos().y()-sy)/sc; self.redraw()
+    def onViewRelease(self,e):
+        self._panstart=None
+    def onWheel(self,e):
+        ix,iy=self._labelToImg(e.pos().x(),e.pos().y()); d=e.angleDelta().y()
+        self.zoom=min(8.0,max(1.0,self.zoom*(1.25 if d>0 else 0.8)))
+        if self.zoom<=1.0: self.cx_v=self.cy_v=None
+        elif ix is not None: self.cx_v,self.cy_v=ix,iy
+        self.redraw()
+    def onViewDouble(self,e):
+        self.zoom=1.0; self.cx_v=self.cy_v=None; self._panstart=None; self.redraw()
+    def remakeDet(self,*_):
+        self.det=Detector2D(properties={"pupil_size_min":self.spMin.value(),"pupil_size_max":self.spMax.value()}); self.redraw()
+    def openVid(self):
+        d=C.QSettings("Komisaruk","IrisInspect").value("lastdir",r"C:\Komisaruk_Lab\Studies\Iris Study\iris\RAW")
+        p,_=W.QFileDialog.getOpenFileName(self,"Open eye video",d,"Video (*.mp4 *.avi *.mov)")
+        if not p: return
+        C.QSettings("Komisaruk","IrisInspect").setValue("lastdir",os.path.dirname(p))
+        self.load(p)
+    def load(self,p):
+        self.path=p; self.cap=cv2.VideoCapture(p); self.n=int(self.cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        self.fps=self.cap.get(cv2.CAP_PROP_FPS) or 30; self.lblFile.setText(os.path.basename(p))
+        self.slFrame.setRange(0,max(1,self.n-1))
+        self._ensureDeadmap(p)                         # dead/hot-pixel map (cached per video)
+        # videos start with setup frames where no pupil is detectable -> jump to the first good frame
+        self.lblStat.setText("finding first pupil frame..."); W.QApplication.processEvents()
+        first=0
+        for i in range(0,min(self.n,5000),20):
+            g=self.frame(i)
+            if g is None: break
+            if analyze(g,self.det,self.slDark.value(),self.slGl.value(),self.slGlare.value(),self.cbMode.currentText(),self.slRej.value(),self.cbFlat.isChecked(),self.slFlat.value()/100.0)['ok']: first=i; break
+        self.lblStat.setText("ready (first pupil frame %d; repaired %d hot + %d dead px)"%(first,self.n_hot,self.n_dead)); self.goto(first)
+    def _ensureDeadmap(self,p):
+        """Load or build the stuck-pixel map for this video, cached so it's computed once per recording."""
+        self.deadpts=np.zeros((0,2),int); self.n_hot=self.n_dead=0
+        try:
+            cdir=os.path.join(HERE,"_cache"); os.makedirs(cdir,exist_ok=True)
+            key="dead_"+"".join(c if c.isalnum() else "_" for c in (os.path.basename(p)+"_"+str(self.n)))+".npz"
+            cf=os.path.join(cdir,key)
+            if os.path.exists(cf):
+                z=np.load(cf); hot,dead=z['hot'],z['dead']
+            else:
+                self.lblStat.setText("scanning for dead/hot pixels (once per video)..."); W.QApplication.processEvents()
+                hot,dead=detect_stuck_pixels(p); np.savez(cf,hot=hot,dead=dead)
+            self.n_hot,self.n_dead=len(hot),len(dead)
+            self.deadpts=np.vstack([hot,dead]).astype(int) if (len(hot)+len(dead))>0 else np.zeros((0,2),int)
+        except Exception as e:
+            self.lblStat.setText("dead-pixel scan skipped: %s"%e)
+    def frame(self,i):
+        # cv2 seeking (set POS_FRAMES) is UNRELIABLE on this H.264 (bad keyframe index from the Cloner
+        # capture): it returns wrong/failed frames, which made consecutive frames flicker ok/fail. Reading
+        # sequentially with NO seek is the only reliable path, so we decode FORWARD from the current
+        # position whenever possible, and only reopen+decode-from-start for backward/far jumps.
+        if self.cap is None: return None
+        i=int(max(0,min(self.n-1,i))); fr=None; ok=False
+        pos=int(self.cap.get(cv2.CAP_PROP_POS_FRAMES))
+        if i<pos:                                    # backward -> reopen and decode from 0 (seek is unreliable)
+            self.cap.release(); self.cap=cv2.VideoCapture(self.path); pos=0
+        for _ in range(i-pos+1):                      # decode forward to i (no seek)
+            ok,fr=self.cap.read()
+            if not ok: break
+        if not ok or fr is None: return None
+        g=cv2.cvtColor(fr,cv2.COLOR_BGR2GRAY)
+        if getattr(self,'deadpts',None) is not None and len(self.deadpts):   # repair stuck pixels (local median)
+            H,Wd=g.shape
+            for y,x in self.deadpts:
+                y0,y1=max(0,y-3),min(H,y+4); x0,x1=max(0,x-3),min(Wd,x+4)
+                g[y,x]=int(np.median(g[y0:y1,x0:x1]))
+        return g
+    def _warm(self,i,n=8):
+        # Detector2D is stateful: it locks onto the pupil over several CONSECUTIVE frames. After a jump
+        # the first frames read confidence 0 until it warms. Feed the n preceding frames so the target
+        # detects reliably on the first try.
+        for j in range(max(0,i-n),i):
+            gj=self.frame(j)
+            if gj is not None:
+                self.det.detect(cv2.resize(gj,None,fx=SCALE,fy=SCALE,interpolation=cv2.INTER_AREA))
+    def goto(self,i):
+        if self.cap is None: return
+        i=int(max(0,min(self.n-1,i)));
+        if i!=getattr(self,'_lastgoto',-99)+1: self._warm(i)   # jump -> warm the stateful detector first
+        self._lastgoto=i; self.fi=i
+        g=self.frame(i)
+        if g is None: return
+        self.cur=g; self.redraw()
+        self.slFrame.blockSignals(True); self.slFrame.setValue(i); self.slFrame.blockSignals(False)
+        self.lblFrame.setText("%d/%d"%(i,self.n))
+    def onSlide(self,v):
+        if v!=self.fi: self.goto(v)
+    def togglePlay(self):
+        self.playing=not self.playing; self.bPlay.setText("pause" if self.playing else "play")
+        (self.timer.start if self.playing else self.timer.stop)()
+    def redraw(self,*_):
+        self.lblDark.setText(str(self.slDark.value())); self.lblGl.setText(str(self.slGl.value())); self.lblGlare.setText(str(self.slGlare.value())); self.lblRej.setText(str(self.slRej.value())); self.lblFlat.setText(str(self.slFlat.value())); self.lblConfT.setText(str(self.slConf.value())); self.lblDepth.setText(str(self.slDepth.value()))
+        if self.cap is None or not hasattr(self,'cur'): return
+        scope={"slit-band":"band","shadow-lift":"shadow","shadow-model":"model"}.get(self.cbScope.currentText(),"global")
+        a=analyze(self.cur,self.det,self.slDark.value(),self.slGl.value(),self.slGlare.value(),self.cbMode.currentText(),self.slRej.value(),self.cbFlat.isChecked(),self.slFlat.value()/100.0,self.manual_up,scope,self.slConf.value(),self.slDepth.value(),self.cbBound.currentText(),self.cbTrackLid.isChecked(),self.manual_base)
+        if self._need_base and a.get('track_off') is not None:   # capture baseline at the click frame -> lid sits on the clicks here
+            self.manual_base=a['track_off']; self._need_base=False; C.QTimer.singleShot(0,self.redraw)
+        delta_mode=self.cbDelta.isChecked() and self.cbFlat.isChecked()
+        if delta_mode:                                 # show WHERE flatten changed the image (heatmap)
+            d=a.get('img',self.cur).astype(np.int16)-self.cur.astype(np.int16)
+            vis=cv2.applyColorMap(np.clip(d+128,0,255).astype(np.uint8),cv2.COLORMAP_JET)
+            cv2.putText(vis,"flatten change: red=brightened  green=none  blue=darkened",(20,30),cv2.FONT_HERSHEY_SIMPLEX,0.7,(255,255,255),2)
+        else:
+            vis=cv2.cvtColor(a.get('img',self.cur),cv2.COLOR_GRAY2BGR)
+        if a['ok']:
+            pts=a['pts']; miss=a['miss']; cpt=a.get('cpt'); showc=self.cbConf.isChecked()
+            if not delta_mode:
+                for j,(px,py) in enumerate(pts):
+                    if miss[j]:
+                        if self.cbMiss.isChecked(): cv2.circle(vis,(int(px),int(py)),2,(0,0,255),-1)
+                    elif showc and cpt is not None and cpt[j]==1:
+                        cv2.circle(vis,(int(px),int(py)),2,(0,170,255),-1)   # amber = low confidence (reconstructed)
+                    else: cv2.circle(vis,(int(px),int(py)),2,(0,255,0),-1)
+            if self.cbCen.isChecked(): cv2.drawMarker(vis,(int(a['cx']),int(a['cy'])),(0,0,255),cv2.MARKER_CROSS,20,2)
+            if self.cbLid.isChecked():
+                xr=np.arange(int(a['cx']-1.3*a['Rr']),int(a['cx']+1.3*a['Rr']))
+                for co in (a['up'],a['lo']):
+                    if co is not None:
+                        for x,y in zip(xr,np.polyval(co,xr).astype(int)):
+                            if 0<=y<vis.shape[0]: cv2.circle(vis,(x,y),1,(0,255,255),-1)
+            # manual lid: draw the EFFECTIVE curve (tracked if tracking is on, else the drawn one), magenta
+            drawcurve=a.get('mu') if a.get('mu') is not None else self.manual_up
+            if drawcurve is not None:
+                xr=np.arange(int(a['cx']-1.3*a['Rr']),int(a['cx']+1.3*a['Rr']))
+                for x,y in zip(xr,np.polyval(drawcurve,xr).astype(int)):
+                    if 0<=y<vis.shape[0]: cv2.circle(vis,(x,y),1,(255,0,255),-1)
+            for (mx,my) in self.manual_pts: cv2.circle(vis,(int(mx),int(my)),3,(255,120,200),-1)  # original anchor pts
+            q="" if a.get('clean',True) else "   [low quality]"
+            self.lblNC.setText("non-circularity: %s %%%s"%(("%.1f"%a['nc'] if np.isfinite(a['nc']) else "--"),q))
+            self.lblDia.setText("diameter: %s px"%("%.0f"%a['dia'] if np.isfinite(a['dia']) else "--"))
+            self.lblCov.setText("coverage: %.0f %%  (red=missing)"%a['cov'])
+            self.lblHi.setText("high-confidence: %.0f %%  (amber=low)"%a.get('hiconf',0))
+        else:
+            self.lblNC.setText("non-circularity: --"); self.lblDia.setText("diameter: --"); self.lblCov.setText("coverage: -- (no pupil/blink)"); self.lblHi.setText("high-confidence: --")
+        self.lblConf.setText("confidence: %.2f"%a['conf'])
+        if self.cbStuck.isChecked() and getattr(self,'deadpts',None) is not None and len(self.deadpts):
+            for y,x in self.deadpts: cv2.drawMarker(vis,(int(x),int(y)),(255,255,0),cv2.MARKER_TILTED_CROSS,12,2)  # cyan = repaired
+        self.showImg(self._crop(vis))
+        # stash current view + state and schedule a debounced live-sync write
+        self._live_vis=vis; self._live_state={
+            "video":os.path.basename(self.path) if self.path else None,"video_path":self.path,"frame":self.fi,"n_frames":self.n,
+            "stuck_pixels":{"hot":int(getattr(self,'n_hot',0)),"dead":int(getattr(self,'n_dead',0))},
+            "params":{"dark_offset":self.slDark.value(),"glint_thresh":self.slGl.value(),"glare_mask_px":self.slGlare.value(),
+                      "eyelid_mode":self.cbMode.currentText(),"shadow_reject_pct":self.slRej.value(),
+                      "flatten":self.cbFlat.isChecked(),"flatten_strength_pct":self.slFlat.value(),"flatten_scope":self.cbScope.currentText(),
+                      "confidence_zones":self.cbConf.isChecked(),"min_edge_contrast":self.slConf.value(),"shadow_depth_px":self.slDepth.value(),"boundary":self.cbBound.currentText(),"track_manual_lid":self.cbTrackLid.isChecked(),
+                      "pupil_size_min":self.spMin.value(),"pupil_size_max":self.spMax.value(),
+                      "manual_lid":{"active":self.manual_up is not None,"n_points":len(self.manual_pts),"placing":self.bPlaceLid.isChecked(),
+                                    "points":[[round(float(x),1),round(float(y),1)] for x,y in self.manual_pts],
+                                    "up_coef":[float(c) for c in self.manual_up] if self.manual_up is not None else None,"base":float(self.manual_base)}},
+            "measure":{"ok":bool(a['ok']),"confidence":round(float(a['conf']),3),
+                       "noncirc_pct":round(float(a['nc']),2) if a['ok'] and np.isfinite(a['nc']) else None,
+                       "diameter_px":round(float(a['dia']),1) if a['ok'] and np.isfinite(a['dia']) else None,
+                       "coverage_pct":round(float(a['cov']),1) if a['ok'] else None}}
+        self.syncTimer.start(300)
+    def _writeLive(self):
+        try:
+            os.makedirs(self.liveDir,exist_ok=True)
+            v=self._live_vis
+            if v is not None:
+                if v.shape[1]>960:
+                    sc=960.0/v.shape[1]; v=cv2.resize(v,None,fx=sc,fy=sc,interpolation=cv2.INTER_AREA)
+                cv2.imwrite(os.path.join(self.liveDir,"view.png"),v)
+            self._live_state["updated"]=C.QDateTime.currentDateTime().toString(C.Qt.ISODate)
+            json.dump(self._live_state,open(os.path.join(self.liveDir,"state.json"),"w"),indent=2)
+        except Exception:
+            pass
+    def showImg(self,bgr):
+        rgb=cv2.cvtColor(bgr,cv2.COLOR_BGR2RGB); h,w,_=rgb.shape
+        qi=G.QImage(rgb.data,w,h,3*w,G.QImage.Format_RGB888)
+        self.view.setPixmap(G.QPixmap.fromImage(qi).scaled(self.view.size(),C.Qt.KeepAspectRatio,C.Qt.SmoothTransformation))
+    def resizeEvent(self,e):
+        if self.cap is not None and hasattr(self,'cur'): self.redraw()
+        super().resizeEvent(e)
+    def trackAll(self):
+        if self.cap is None: return
+        p,_=W.QFileDialog.getSaveFileName(self,"Save CSV",self.path.replace(".mp4","_track.csv"),"CSV (*.csv)")
+        if not p: return
+        do=self.slDark.value(); gl=self.slGl.value(); gp=self.slGlare.value(); lm=self.cbMode.currentText(); rj=self.slRej.value(); fl=self.cbFlat.isChecked(); fs=self.slFlat.value()/100.0; sc={"slit-band":"band","shadow-lift":"shadow","shadow-model":"model"}.get(self.cbScope.currentText(),"global"); ct=self.slConf.value(); dp=self.slDepth.value(); bd=self.cbBound.currentText(); tm=self.cbTrackLid.isChecked(); rows=[]; self.prog.setRange(0,self.n)
+        for i in range(self.n):
+            g=self.frame(i)
+            if g is None: break
+            a=analyze(g,self.det,do,gl,gp,lm,rj,fl,fs,self.manual_up,sc,ct,dp,bd,tm,self.manual_base)
+            rows.append("%d,%.3f,%s,%s,%s,%s"%(i,i/self.fps,
+                "%.1f"%a['cx'] if a['ok'] else "","%.1f"%a['cy'] if a['ok'] else "",
+                "%.2f"%a['nc'] if a['ok'] and np.isfinite(a['nc']) else "","%.0f"%a['cov'] if a['ok'] else ""))
+            if i%25==0: self.prog.setValue(i); self.lblStat.setText("tracking %d/%d"%(i,self.n)); W.QApplication.processEvents()
+        open(p,"w").write("frame,t_s,cx,cy,noncirc_pct,coverage_pct\n"+"\n".join(rows))
+        self.prog.setValue(self.n); self.lblStat.setText("saved "+os.path.basename(p)); self.goto(self.fi)
+    def exportVid(self):
+        if self.cap is None: return
+        p,_=W.QFileDialog.getSaveFileName(self,"Save overlay",self.path.replace(".mp4","_overlay.mp4"),"MP4 (*.mp4)")
+        if not p: return
+        do=self.slDark.value(); gl=self.slGl.value(); gp=self.slGlare.value(); lm=self.cbMode.currentText(); rj=self.slRej.value(); fl=self.cbFlat.isChecked(); fs=self.slFlat.value()/100.0; sc={"slit-band":"band","shadow-lift":"shadow","shadow-model":"model"}.get(self.cbScope.currentText(),"global"); ct=self.slConf.value(); dp=self.slDepth.value(); bd=self.cbBound.currentText(); tm=self.cbTrackLid.isChecked(); g0=self.frame(0); h,w=g0.shape
+        vw=cv2.VideoWriter(p,cv2.VideoWriter_fourcc(*'mp4v'),self.fps,(w,h)); self.prog.setRange(0,self.n)
+        for i in range(self.n):
+            g=self.frame(i)
+            if g is None: break
+            a=analyze(g,self.det,do,gl,gp,lm,rj,fl,fs,self.manual_up,sc,ct,dp,bd,tm,self.manual_base); vis=cv2.cvtColor(a.get('img',g),cv2.COLOR_GRAY2BGR)
+            if a['ok']:
+                for j,(px,py) in enumerate(a['pts']): cv2.circle(vis,(int(px),int(py)),2,(0,0,255) if a['miss'][j] else (0,255,0),-1)
+                cv2.drawMarker(vis,(int(a['cx']),int(a['cy'])),(0,0,255),cv2.MARKER_CROSS,20,2)
+                cv2.putText(vis,"f%d nc %s cov %.0f%%"%(i,"%.1f"%a['nc'] if np.isfinite(a['nc']) else "--",a['cov']),(20,30),cv2.FONT_HERSHEY_SIMPLEX,0.8,(0,255,255),2)
+            vw.write(vis)
+            if i%25==0: self.prog.setValue(i); self.lblStat.setText("exporting %d/%d"%(i,self.n)); W.QApplication.processEvents()
+        vw.release(); self.prog.setValue(self.n); self.lblStat.setText("saved "+os.path.basename(p)); self.goto(self.fi)
+
+if __name__=="__main__":
+    app=W.QApplication(sys.argv); m=Main(); m.show(); sys.exit(app.exec_())
