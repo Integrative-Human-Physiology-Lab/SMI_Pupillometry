@@ -25,7 +25,7 @@ promise but were left unfinished. Status key:
 | Radial data display | FlashlightDataForBarry→master | 🔁 | Superseded by the non-circularity / radius(angle) readout. |
 | **LabChart↔video SYNC splice** `labchart_video_splice.m` | base | ✅ MATLAB, works | **Port to Python.** Reads the video's AUDIO track, downsamples to the LabChart rate, aligns to the SYNC channel — exactly our sync step (BN +522s). HIGH value; integrate as the sync stage. |
 | Zhaofeng-He eyelid shape model `eyelid_detection_test.py` (D1/D2/D3 histogram match to expected lid parabola) | master | ✅ **completed 2026-12-18** in `iris_inspect_qt.lid_fit` (`lid` / `lid+lash` modes) | He et al. 2009 TPAMI Sec. 2.3 implemented in full: rank-7/p=2 lash filter, He edge polarity (lid skin bright above iris/pupil), one point per column, histogram filter vs M1–M3 (read off Fig. 9a; the paper's learned models are unpublished), parabola. Pupil boundary blanked first (He localizes the pupil before the lids). BN 200–400: 5.3 px from the manual lid vs 0/33 frames found by the old RANSAC fit. |
-| `rankp_test.py` rank-p lash filter | master | ✅ | Ported as fast horizontal-close lash suppression. |
+| `rankp_test.py` rank-p lash filter | master | ✅ | Ported as the true He rank filter (L=7, p=2) in `_lash_suppress` (was a horizontal-close stand-in until 2026-12-18). |
 | Eyes-mostly-closed bugfix (SVC) | base | ✅ | In base branch. |
 | Radial plot autoscale (2026) | base | ✅ | In base branch. |
 | Polynomial-regression pupil fit | Aneesha/bugFix | ⚠️ **buggy** ("still has bugs, but fixed a couple") | Alternative boundary fit; likely superseded by the gradient/sub-pixel edge boundary. Review, probably drop. |
