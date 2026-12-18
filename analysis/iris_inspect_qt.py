@@ -17,10 +17,42 @@ from pupil_detectors import Detector2D
 contour=_ns['contour']; valid=_ns['valid']; lid=_ns['lid']; ransac=_ns['ransac']
 
 # ---- eyelid detectors ported from eyelid_trace.py / lash_improves_lid.py (the existing methods) ----
-def _lash_suppress(band):
-    """Suppress thin dark eyelashes before fitting (fast morphological stand-in for the rank-p filter
-    in lash_improves_lid.py): horizontal grayscale closing fills dark lash lines with bright surround."""
-    return cv2.morphologyEx(band,cv2.MORPH_CLOSE,cv2.getStructuringElement(cv2.MORPH_RECT,(13,3)))
+# The lid modes ('lid', 'lid+lash', 'contact') are He et al. 2009 eyelid localization, Sec. 2.3
+# (Z. He, T. Tan, Z. Sun, X. Qiu, "Toward Accurate and Fast Iris Segmentation for Iris Biometrics",
+# IEEE TPAMI 31(9):1670-1684; PDF in C:\Komisaruk_Lab\Studies\Iris Study\):
+#   1 ROI around the iris  2 1-D horizontal rank filter, L=7, p=2 (lashes)  3 vertical edge, ONE point
+#   per column  4 HISTOGRAM FILTER: shape similarity vs 3 lid models, keep points near the peak
+#   5 least-squares parabola.  Step 4 was missing (RANSAC stood in); now implemented as in the paper.
+def _lash_suppress(band,L=7,p=2):
+    """He 2009 step 2: 1-D horizontal rank-p filter. Each pixel becomes the p-th BRIGHTEST of the L pixels
+    in its row window (Fig. 8a: 104 80 51 5 6 53 121 -> 104). Eyelashes are thin, near-vertical dark
+    lines, so they vanish while the near-horizontal lid edge survives."""
+    h=L//2; b=np.pad(band,((0,0),(h,h)),mode='edge'); w=band.shape[1]
+    return np.sort(np.stack([b[:,i:i+w] for i in range(L)]),axis=0)[L-p]
+
+# He 2009 step 4 models. The paper LEARNS three upper-lid models by clustering hand-labelled lids and does
+# not publish them; these three are read off its Fig. 9a (columns -100..100 about the pupil centre, image
+# rows), as the original eyelid_detection_test.py prototype did: M2 symmetric arc, M1/M3 tilted.
+# Units: Fig. 9 units, 100 units = one iris radius. Lower lid: the paper uses three other learned models;
+# here the upper models mirrored (assumption, not from the paper).
+HE_MODELS=((0.0002,0.16),(0.001,0.0),(0.0002,-0.16))     # (curvature, tilt) per model, y grows DOWN
+IRIS_PER_PUPIL=1.75   # no limbus yet: iris radius ~ 1.75 x pupil radius sets the model scale (approx.)
+
+def he_histogram_filter(xs,ys,cx,Riris,upper=True,keep=5.0):
+    """He 2009 step 4. For each model M_i, D_i = M_i - E_raw per column. If E_raw has M_i's shape, D_i is
+    a horizontal line -> one sharp histogram peak; the model with the highest (Gaussian-smoothed) peak is
+    the shape guess, and only points with D within +-keep units of that peak are kept. Returns (mask, model)."""
+    xs=np.asarray(xs,float); ys=np.asarray(ys,float)
+    if len(xs)<15: return None,None
+    s=max(Riris,1.0)/100.0; u=(xs-cx)/s; E=ys/s
+    sg=1.0 if upper else -1.0      # image y grows DOWN: upper lid y=+a*u^2 (top at centre), lower y=-a*u^2
+    g=np.exp(-0.5*np.arange(-3,4)**2); g/=g.sum(); best=None
+    for k,(a,t) in enumerate(HE_MODELS):
+        D=(sg*a*u*u+t*u)-E
+        bins=np.arange(np.floor(D.min())-1,np.ceil(D.max())+2,1.0)
+        h=np.convolve(np.histogram(D,bins)[0].astype(float),g,mode='same'); j=int(np.argmax(h))
+        if best is None or h[j]>best[0]: best=(h[j],k,0.5*(bins[j]+bins[j+1]),D)
+    return np.abs(best[3]-best[2])<=keep, best[1]
 
 def _fit_parabola_constrained(xs,ys,cx,amax=0.004,smax=0.45,thr=6.0,n=400):
     """RANSAC parabola with an anatomical shape PRIOR (the eyelid is a gently curved, near-horizontal
@@ -64,9 +96,11 @@ def slit_fit(img,cx,cy,Rr,run=4,frac=0.6):
         if slit is not None: xs.append(x); ys.append(slit)
     return _fit_parabola_constrained(xs,ys,cx,amax=0.006,smax=0.6)
 
-def lid_fit(gray,cx,cy,Rr,upper=True,pick="strong",lash=False,thr=40):
-    """Per-column Sobel-y edge + RANSAC parabola (eyelid_trace method). pick='strong' = max gradient
-    (lid margin); pick='contact' = LOWEST strong edge = the lid-eyeball slit closest to the eye."""
+def lid_fit(gray,cx,cy,Rr,upper=True,pick="strong",lash=False,thr=40,he=True,keep=5.0,info=None,ell=None,on_pupil=0.03):
+    """He 2009 eyelid localization: ROI -> (lash) rank filter -> per-column Sobel-y edge (one point per
+    column) -> histogram filter -> parabola. pick='strong' = max gradient (lid margin); pick='contact' =
+    LOWEST strong edge = the lid-eyeball slit closest to the eye. he=False = the old RANSAC fit (comparison
+    only). info (dict) receives raw/kept points and the chosen model, for display."""
     H,W=gray.shape; xlo,xhi=int(max(0,cx-1.3*Rr)),int(min(W,cx+1.3*Rr))
     if upper:
         # contact pick takes the LOWEST edge, so the band must stop ABOVE the pupil top (else it
@@ -80,7 +114,17 @@ def lid_fit(gray,cx,cy,Rr,upper=True,pick="strong",lash=False,thr=40):
     if lash: band=_lash_suppress(band)
     band=cv2.GaussianBlur(band,(5,5),0)
     sob=cv2.Sobel(band,cv2.CV_32F,0,1,ksize=5)        # +ve = dark-above / bright-below
-    v=sob if upper else -sob
+    if pick=="contact": v=sob if upper else -sob       # lash-band bottom (our own rule, not He)
+    else: v=-sob if upper else sob   # He polarity: lid SKIN (bright, lashes rank-filtered out) meets darker
+                                     # iris/pupil. The old dark-above sign found the lash band TOP, 45 px off.
+    if ell is not None and pick!="contact":
+        # He localizes the pupil BEFORE the lids (Sec. 2.2 -> 2.3), so the pupil boundary is never lid
+        # evidence. It has the same polarity as a lid edge, so blank the gradient ON the fitted pupil
+        # ellipse (|s-1|<on_pupil) before the per-column pick; the column's next edge (the lid) can then
+        # win. A lid covering the pupil cuts across INSIDE the ellipse, so it survives.
+        ea,eb,ph=ell; yy,xx=np.mgrid[rlo:rhi,xlo:xhi].astype(np.float32); dx=xx-cx; dy=yy-cy
+        s=np.sqrt(((dx*np.cos(ph)+dy*np.sin(ph))/ea)**2+((-dx*np.sin(ph)+dy*np.cos(ph))/eb)**2)
+        v=np.where(np.abs(s-1.0)<on_pupil,0.0,v)
     xs=[];ys=[]
     for j in range(band.shape[1]):
         col=v[:,j]
@@ -90,7 +134,12 @@ def lid_fit(gray,cx,cy,Rr,upper=True,pick="strong",lash=False,thr=40):
         else:
             k=int(np.argmax(col))
             if col[k]>thr: xs.append(xlo+j); ys.append(rlo+k)            # strongest edge = margin
-    return _fit_parabola_constrained(xs,ys,cx)
+    if not he: return _fit_parabola_constrained(xs,ys,cx)
+    xs=np.asarray(xs,float); ys=np.asarray(ys,float)
+    m,model=he_histogram_filter(xs,ys,cx,IRIS_PER_PUPIL*Rr,upper,keep)
+    if m is None or m.sum()<15: return None
+    if info is not None: info.update(raw=np.stack([xs,ys],1),kept=m,model=model)
+    return np.polyfit(xs[m],ys[m],2)
 SCALE=0.25; NANG=360
 
 def detect_stuck_pixels(path,n_sample=40,dev_thr=28,std_thr=10):
@@ -255,10 +304,11 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
     elif lid_mode=="slit":       # lash-base lid-eyeball contact (recommended)
         up=slit_fit(gray,cx,cy,Rr)
         if up is not None: miss|=pts[:,1]<np.polyval(up,pts[:,0])
-    elif lid_mode in ("lid","lid+lash","contact"):       # RANSAC parabola fit (eyelid_trace / lash_improves_lid)
+    elif lid_mode in ("lid","lid+lash","contact"):       # He 2009 eyelid localization (see lid_fit)
         lash=(lid_mode=="lid+lash"); pick="contact" if lid_mode=="contact" else "strong"
-        up=lid_fit(gray,cx,cy,Rr,True,pick,lash)
-        lo=lid_fit(gray,cx,cy,Rr,False,"strong",lash)
+        ell=(ax[0]/2.0,ax[1]/2.0,np.radians(ang))       # the pupil, localized first, is not lid evidence
+        up=lid_fit(gray,cx,cy,Rr,True,pick,lash,ell=ell)
+        lo=lid_fit(gray,cx,cy,Rr,False,"strong",lash,ell=ell)
         if up is not None: miss|=pts[:,1]<np.polyval(up,pts[:,0])      # above upper lid = occluded (red)
         if lo is not None: miss|=pts[:,1]>np.polyval(lo,pts[:,0])      # below lower lid = occluded (red)
     # ---- confidence zones: how REAL is the edge? measured on the RAW (pre-flatten) frame, because
