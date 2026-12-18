@@ -975,7 +975,7 @@ class Main(W.QMainWindow):
         C.QSettings("Komisaruk","IrisInspect").setValue("lastdir",os.path.dirname(p))
         self.load(p)
     def load(self,p):
-        self.path=p; self.cap=cv2.VideoCapture(p); self.n=int(self.cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        self.path=p; self.cap=cv2.VideoCapture(p); self.n=int(self.cap.get(cv2.CAP_PROP_FRAME_COUNT)); self._pos=0
         self.fps=self.cap.get(cv2.CAP_PROP_FPS) or 30; self.lblFile.setText(os.path.basename(p))
         self.slFrame.setRange(0,max(1,self.n-1))
         self._ensureDeadmap(p)                         # dead/hot-pixel map (cached per video)
@@ -1000,7 +1000,7 @@ class Main(W.QMainWindow):
             self._drawTimeline(); return
         try:
             import calib_pass as cp
-            z=np.load(cf); self.calib=dict(blink=z['blink'],events=z['events'])
+            z=np.load(cf); self.calib=dict(blink=z['blink'],events=z['events'],fp=(z['bright'],z['dark']))   # fp: per-frame fingerprint for verified seeking
             # defects re-derived from the saved whole-recording pixel statistics (blob classification), so
             # older caches upgrade without re-running the pass
             hot,dead,blobs=cp.defect_blobs(z['pix_mean_dev'],z['pix_std']); self.calib['blobs']=blobs
@@ -1070,26 +1070,60 @@ class Main(W.QMainWindow):
         except Exception as e:
             self.lblStat.setText("dead-pixel scan skipped: %s"%e)
     def frame(self,i):
-        # cv2 seeking (set POS_FRAMES) is UNRELIABLE on this H.264 (bad keyframe index from the Cloner
-        # capture): it returns wrong/failed frames, which made consecutive frames flicker ok/fail. Reading
-        # sequentially with NO seek is the only reliable path, so we decode FORWARD from the current
-        # position whenever possible, and only reopen+decode-from-start for backward/far jumps.
+        # cv2 seeking was found UNRELIABLE on the Cloner H.264 (wrong frames), so this decoded forward only.
+        # 2026-12-18: the actual failure is an OFF-BY-ONE. BN has keyframes every 60 frames and no B-frames;
+        # cv2 POS_FRAMES seeks return intact frames, exact up to ~frame 25000 and ONE EARLY after (timestamp
+        # rounding). With a calibration pass we have a per-frame fingerprint (eye-region brightness + dark
+        # area), so a seek is VERIFIED and corrected: fast (~0.1 s) and exact. Without one: forward decoding.
         if self.cap is None: return None
         i=int(max(0,min(self.n-1,i))); fr=None; ok=False
-        pos=int(self.cap.get(cv2.CAP_PROP_POS_FRAMES))
-        if i<pos:                                    # backward -> reopen and decode from 0 (seek is unreliable)
-            self.cap.release(); self.cap=cv2.VideoCapture(self.path); pos=0
-        for _ in range(i-pos+1):                      # decode forward to i (no seek)
-            ok,fr=self.cap.read()
-            if not ok: break
-        if not ok or fr is None: return None
-        g=cv2.cvtColor(fr,cv2.COLOR_BGR2GRAY)
+        pos=getattr(self,'_pos',None)
+        if pos is None or self.cap is None: pos=int(self.cap.get(cv2.CAP_PROP_POS_FRAMES))
+        if not (pos<=i<pos+90):                       # a jump: verified seek if we can, else decode from start
+            g0=self._seekVerified(i) if getattr(self,'calib',None) is not None and 'fp' in self.calib else None
+            if g0 is not None: fr=g0; ok=True
+            else:
+                if i<pos: self.cap.release(); self.cap=cv2.VideoCapture(self.path); pos=0
+        if fr is None:
+            for _ in range(i-pos+1):                  # decode forward to i
+                ok,fr=self.cap.read()
+                if not ok: break
+            self._pos=i+1
+        if not ok or fr is None: self._pos=None; return None
+        g=cv2.cvtColor(fr,cv2.COLOR_BGR2GRAY) if fr.ndim==3 else fr
         if getattr(self,'deadpts',None) is not None and len(self.deadpts):   # repair stuck pixels (local median)
             H,Wd=g.shape
             for y,x in self.deadpts:
                 y0,y1=max(0,y-3),min(H,y+4); x0,x1=max(0,x-3),min(Wd,x+4)
                 g[y,x]=int(np.median(g[y0:y1,x0:x1]))
         return g
+    def _fingerprint(self,fr):
+        import calib_pass as cp
+        g4=cv2.resize(cv2.cvtColor(fr,cv2.COLOR_BGR2GRAY),None,fx=0.25,fy=0.25,interpolation=cv2.INTER_AREA); r=cp._roi(g4)
+        return float(r.mean()),float((r<cp.DARK_T).mean())
+    def _seekVerified(self,i):
+        """Seek near i, identify which frame we actually got from the calibration fingerprint (+-3), then
+        read forward to i. Returns the BGR frame, or None (caller falls back to forward decoding)."""
+        br,dk=self.calib['fp']
+        for attempt in range(2):
+            tgt=max(0,i-2)                              # land a little early: we can only read FORWARD
+            self.cap.set(cv2.CAP_PROP_POS_FRAMES,tgt); ok,fr=self.cap.read()
+            if not ok: return None
+            b,d=self._fingerprint(fr); best=None
+            for k in range(-3,4):
+                j=tgt+k
+                if 0<=j<len(br):
+                    e=abs(b-br[j])+abs(d-dk[j])
+                    if best is None or e<best[1]: best=(j,e)
+            if best is None or best[1]>2e-3: return None   # no confident match -> safe path
+            j=best[0]
+            if j>i: continue                            # landed past the target (shouldn't happen): retry lower
+            while j<i:
+                ok,fr=self.cap.read()
+                if not ok: return None
+                j+=1
+            self._pos=i+1; return fr
+        return None
     def _warm(self,i,n=8):
         # Detector2D is stateful: it locks onto the pupil over several CONSECUTIVE frames. After a jump
         # the first frames read confidence 0 until it warms. Feed the n preceding frames so the target
