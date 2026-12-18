@@ -406,6 +406,12 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
     o['centers']=ctrs; o['det_c']=(cx,cy)
     cx,cy=ctrs.get(center,ctrs['detector'])
     dx=pts[:,0]-cx; dy=pts[:,1]-cy; ap=(np.degrees(np.arctan2(dy,dx))%360); rp=np.hypot(dx,dy)
+    # ---- eye OPENNESS from lid geometry (palpebral aperture at the pupil column / limbus diameter, as
+    # Nousias et al. 2022 normalise by iris diameter) and how much of the pupil the upper lid covers ----
+    Ri=Riris if Riris else IRIS_PER_PUPIL*Rr
+    yu=float(np.polyval(up,cx)) if up is not None else None; yl=float(np.polyval(lo,cx)) if lo is not None else None
+    o['openness']=(yl-yu)/(2*Ri) if (yu is not None and yl is not None) else None
+    o['lid_cover']=float(np.clip((yu-(cy-Rr))/(2*Rr),0,1)) if yu is not None else None
     # ---- the OTHER boundary method, same lids/glare/centre, for side-by-side comparison ----
     if compare:
         alt="intensity" if boundary=="gradient" else "gradient"; B2=_bound(alt)
@@ -523,6 +529,11 @@ class Main(W.QMainWindow):
         gi=section("INPUT"); giv=W.QVBoxLayout(gi)
         b=W.QPushButton("+  Open video..."); b.clicked.connect(self.openVid); giv.addWidget(b)
         self.lblFile=W.QLabel("(no video)"); self.lblFile.setStyleSheet("color:#1565a8;"); self.lblFile.setWordWrap(True); giv.addWidget(self.lblFile)
+        self.bCalib=W.QPushButton("Run calibration pass (blinks + pixel map)"); self.bCalib.clicked.connect(self._startCalib)
+        self.bCalib.setToolTip("One forward pass over the whole video, cached per recording: blink events (full/partial)\n"
+                               "and a dead/hot/warm pixel map from whole-recording statistics. ~10 min for 27 min of video.")
+        giv.addWidget(self.bCalib)
+        self.lblCalib=W.QLabel("calibration: --"); self.lblCalib.setWordWrap(True); self.lblCalib.setStyleSheet("color:#6b7280;font-size:11px;"); giv.addWidget(self.lblCalib)
         pv.addWidget(gi)
         steps=W.QWidget(); sv=W.QVBoxLayout(steps); sv.setContentsMargins(0,0,6,0)
         scroll=W.QScrollArea(); scroll.setWidgetResizable(True); scroll.setFrameShape(W.QFrame.NoFrame)
@@ -632,7 +643,10 @@ class Main(W.QMainWindow):
         self.lblLimb=W.QLabel("limbus: --"); self.lblLimb.setStyleSheet("color:#2a7ab0;")
         self.lblAlt=W.QLabel("other method: --"); self.lblAlt.setStyleSheet("color:#c2610c;")
         self.lblCtr=W.QLabel("centre: --"); self.lblCtr.setStyleSheet("color:#666;")
-        for l in (self.lblNC,self.lblDia,self.lblCov,self.lblHi,self.lblConf,self.lblAlt,self.lblCtr,self.lblLimb): gmv.addWidget(l)
+        self.lblOpen=W.QLabel("eye openness: --"); self.lblOpen.setStyleSheet("color:#6a3d9a;")
+        self.lblOpen.setToolTip("openness = upper-to-lower lid distance at the pupil column / limbus diameter (needs both lids:\n"
+                                "an auto lid mode, e.g. lid [He]); pupil under upper lid = fraction of the pupil height covered.")
+        for l in (self.lblNC,self.lblDia,self.lblCov,self.lblHi,self.lblConf,self.lblOpen,self.lblAlt,self.lblCtr,self.lblLimb): gmv.addWidget(l)
         pv.addWidget(gm)
 
         go=section("TRACK / OUTPUT"); gov=W.QVBoxLayout(go); gov.setSpacing(4)
@@ -667,8 +681,14 @@ class Main(W.QMainWindow):
                      ("-100",lambda:self.goto(self.fi-100)),("+100",lambda:self.goto(self.fi+100))]:
             bb=W.QPushButton(t); bb.clicked.connect(fn); pc.addWidget(bb)
             if t=="play": self.bPlay=bb
+        for t,fn in [("< blink",lambda:self._jumpBlink(-1)),("blink >",lambda:self._jumpBlink(+1))]:
+            bb=W.QPushButton(t); bb.clicked.connect(fn); bb.setToolTip("jump to the previous/next detected blink"); pc.addWidget(bb)
         self.slFrame=W.QSlider(C.Qt.Horizontal); self.slFrame.setRange(0,1); self.slFrame.valueChanged.connect(self.onSlide); pc.addWidget(self.slFrame,1)
         self.lblFrame=W.QLabel("-/-"); pc.addWidget(self.lblFrame)
+        # blink timeline (from the calibration pass): red = full blink, orange = partial; click to jump
+        self.tl=W.QLabel(); self.tl.setFixedHeight(14); self.tl.setStyleSheet("background:#e6e9ec;"); right.addWidget(self.tl)
+        self.tl.mousePressEvent=self._tlClick; self.tl.setToolTip("blinks: red = full, orange = partial (click to jump)")
+        self.calib=None; self.calibProc=None; self.calibTimer=C.QTimer(); self.calibTimer.setInterval(1000); self.calibTimer.timeout.connect(self._pollCalib)
         self.timer=C.QTimer(); self.timer.setInterval(66); self.timer.timeout.connect(lambda:self.goto(self.fi+1)); self.playing=False
         # live sync so Claude can see the current view + parameters without screenshots
         self.liveDir=os.path.join(HERE,"_live"); self._live_vis=None; self._live_state={}
@@ -819,7 +839,8 @@ class Main(W.QMainWindow):
             self.axR.set_title(t+"      (about centre: %s)"%self.cbCenter.currentText(),fontsize=8.5)
         else:
             for l in (self.lnP,self.lnA): l.set_data([],[])
-            self.axR.set_title("no pupil",fontsize=8.5)
+            for l in (self.lnPm,self.lnAm): l.set_ydata([np.nan]*2)
+            self.axR.set_title("no pupil" if not self._blinkAt(self.fi) else "no pupil (blink)",fontsize=8.5)
         self.figc.draw_idle()
     LID_MODES=(("off","off"),("shadow","shadow"),("slit","slit"),("lid","lid [He]"),("lid+lash","lid+lash [He]"),("contact","contact"))
     def _mode(self): return self.cbMode.currentData()
@@ -958,6 +979,7 @@ class Main(W.QMainWindow):
         self.fps=self.cap.get(cv2.CAP_PROP_FPS) or 30; self.lblFile.setText(os.path.basename(p))
         self.slFrame.setRange(0,max(1,self.n-1))
         self._ensureDeadmap(p)                         # dead/hot-pixel map (cached per video)
+        self._loadCalib(p)                             # blinks + whole-recording pixel map, if computed
         # videos start with setup frames where no pupil is detectable -> jump to the first good frame
         self.lblStat.setText("finding first pupil frame..."); W.QApplication.processEvents()
         first=0
@@ -967,6 +989,70 @@ class Main(W.QMainWindow):
             pa=self._params(); pa.update(manual_up=None)      # same boundary method/params as the view; lid irrelevant here
             if analyze(g,self.det,**pa)['ok']: first=i; break
         self.lblStat.setText("ready (first pupil frame %d; repaired %d hot + %d dead px)"%(first,self.n_hot,self.n_dead)); self.goto(first)
+    # ---- calibration pass (calib_pass.py): blinks + whole-recording pixel map, cached per video ----
+    def _calibFile(self,p=None):
+        p=p or self.path; key="calib_"+"".join(c if c.isalnum() else "_" for c in (os.path.basename(p)+"_"+str(self.n)))+".npz"
+        return os.path.join(HERE,"_cache",key)
+    def _loadCalib(self,p):
+        self.calib=None; cf=self._calibFile(p)
+        if not os.path.exists(cf):
+            self.lblCalib.setText("calibration: not run for this video (blinks unknown; old 40-frame pixel map in use)")
+            self._drawTimeline(); return
+        try:
+            import calib_pass as cp
+            z=np.load(cf); self.calib=dict(blink=z['blink'],events=z['events'])
+            # defects re-derived from the saved whole-recording pixel statistics (blob classification), so
+            # older caches upgrade without re-running the pass
+            hot,dead,blobs=cp.defect_blobs(z['pix_mean_dev'],z['pix_std']); self.calib['blobs']=blobs
+            # the whole-recording map replaces the 40-frame, seek-based one
+            self.deadpts=np.vstack([hot,dead]).astype(int) if (len(hot)+len(dead))>0 else np.zeros((0,2),int)
+            self.n_hot,self.n_dead=len(hot),len(dead)
+            nh=sum(1 for b in blobs if b[3]>0); nd=len(blobs)-nh
+            ev=self.calib['events']; nf=int((ev[:,2]==2).sum()) if len(ev) else 0; npar=int((ev[:,2]==1).sum()) if len(ev) else 0
+            mins=self.n/max(self.fps,1)/60
+            self.lblCalib.setText("calibration: %d full + %d partial blinks (%.1f/min); sensor defects: %d (%d hot, %d dead), %d px repaired"
+                                  %(nf,npar,(nf+npar)/max(mins,1e-6),len(blobs),nh,nd,len(hot)+len(dead)))
+        except Exception as e:
+            self.lblCalib.setText("calibration load failed: %s"%e)
+        self._drawTimeline()
+    def _startCalib(self):
+        if self.path is None or self.calibProc is not None: return
+        import subprocess
+        os.makedirs(os.path.join(HERE,"_cache"),exist_ok=True); self._calibProg=os.path.join(HERE,"_cache","calib_progress.json")
+        if os.path.exists(self._calibProg): os.remove(self._calibProg)
+        py=sys.executable.replace("pythonw.exe","python.exe")
+        self.calibProc=subprocess.Popen([py,os.path.join(HERE,"calib_pass.py"),self.path,self._calibFile(),self._calibProg],
+                                        creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+        self.bCalib.setEnabled(False); self.lblCalib.setText("calibration: running..."); self.calibTimer.start()
+    def _pollCalib(self):
+        try:
+            pr=json.load(open(self._calibProg))
+            self.lblCalib.setText("calibration: frame %d/%d, ~%.0f s left"%(pr['frame'],pr['n'],pr.get('eta',0)))
+        except Exception: pass
+        if self.calibProc is not None and self.calibProc.poll() is not None:
+            ok=self.calibProc.returncode==0; self.calibProc=None; self.calibTimer.stop(); self.bCalib.setEnabled(True)
+            if ok: self._loadCalib(self.path); self.redraw()
+            else: self.lblCalib.setText("calibration FAILED (see console)")
+    def _blinkAt(self,i):
+        if self.calib is None or i<0 or i>=len(self.calib['blink']): return 0
+        return int(self.calib['blink'][i])
+    def _jumpBlink(self,d):
+        if self.calib is None or not len(self.calib['events']): return
+        st=self.calib['events'][:,0]
+        nxt=st[st>self.fi+1] if d>0 else st[st<self.fi-1]
+        if len(nxt): self.goto(int(nxt[0] if d>0 else nxt[-1]))
+    def _tlClick(self,e):
+        if self.n>1: self.goto(int(e.pos().x()/max(self.tl.width(),1)*(self.n-1)))
+    def _drawTimeline(self):
+        w=max(self.tl.width(),10); h=self.tl.height(); img=np.full((h,w,3),(236,233,230),np.uint8)
+        if self.calib is not None and self.n>1:
+            for s,e,k in self.calib['events']:
+                x0=int(s/(self.n-1)*(w-1)); x1=max(x0+1,int(e/(self.n-1)*(w-1))+1)
+                img[:,x0:x1]=(40,40,220) if k==2 else (20,150,245)      # BGR: red full, orange partial
+        if self.n>1:
+            x=int(self.fi/(self.n-1)*(w-1)); img[:,max(0,x-1):x+1]=(200,90,20)
+        rgb=cv2.cvtColor(img,cv2.COLOR_BGR2RGB); qi=G.QImage(rgb.data,w,h,3*w,G.QImage.Format_RGB888)
+        self.tl.setPixmap(G.QPixmap.fromImage(qi.copy()))
     def _ensureDeadmap(self,p):
         """Load or build the stuck-pixel map for this video, cached so it's computed once per recording."""
         self.deadpts=np.zeros((0,2),int); self.n_hot=self.n_dead=0
@@ -1021,7 +1107,7 @@ class Main(W.QMainWindow):
         if g is None: return
         self.cur=g; self.redraw()
         self.slFrame.blockSignals(True); self.slFrame.setValue(i); self.slFrame.blockSignals(False)
-        self.lblFrame.setText("%d/%d"%(i,self.n))
+        self.lblFrame.setText("%d/%d"%(i,self.n)); self._drawTimeline()
     def onSlide(self,v):
         if v!=self.fi: self.goto(v)
     def togglePlay(self):
@@ -1094,6 +1180,14 @@ class Main(W.QMainWindow):
         else:
             self.lblNC.setText("non-circularity: --"); self.lblDia.setText("diameter: --"); self.lblCov.setText("coverage: -- (no pupil/blink)"); self.lblHi.setText("high-confidence: --")
         self.lblConf.setText("confidence: %.2f"%a['conf'])
+        bk=self._blinkAt(self.fi)
+        if bk:                                          # blink from the calibration pass: say so on the frame
+            txt="BLINK (excluded from measures)" if bk==2 else "PARTIAL BLINK (lid over pupil; masked, flagged)"
+            cv2.putText(vis,txt,(30,60),cv2.FONT_HERSHEY_SIMPLEX,1.4,(0,0,0),6); cv2.putText(vis,txt,(30,60),cv2.FONT_HERSHEY_SIMPLEX,1.4,(0,80,255) if bk==1 else (0,0,255),3)
+        op=a.get('openness') if a['ok'] else None; lc=a.get('lid_cover') if a['ok'] else None
+        self.lblOpen.setText("eye openness: %s   |   pupil under upper lid: %s%s"%(
+            "%.2f iris-diam"%op if op is not None else "--", "%.0f %%"%(100*lc) if lc is not None else "--",
+            "" if self.calib is not None else "   (run calibration for blinks)"))
         alt=a.get('alt') if a['ok'] else None
         self.lblAlt.setText("%s (other): non-circ %.2f %%, cov %.0f %%"%(alt['method'],alt['nc'],alt['cov']) if alt is not None and 'nc' in alt
                             else ("other method: off" if not self.cbCompare.isChecked() else "other method: --"))
@@ -1131,6 +1225,9 @@ class Main(W.QMainWindow):
                        "noncirc_pct":round(float(a['nc']),2) if a['ok'] and np.isfinite(a['nc']) else None,
                        "diameter_px":round(float(a['dia']),1) if a['ok'] and np.isfinite(a['dia']) else None,
                        "coverage_pct":round(float(a['cov']),1) if a['ok'] else None,
+                       "blink":self._blinkAt(self.fi),
+                       "openness":round(a['openness'],3) if a['ok'] and a.get('openness') is not None else None,
+                       "lid_cover":round(a['lid_cover'],3) if a['ok'] and a.get('lid_cover') is not None else None,
                        "limbus_R_px":round(a['limbus']['R'],1) if a['ok'] and a.get('limbus') is not None else None}}
         self.syncTimer.start(300)
     def _writeLive(self):
@@ -1151,7 +1248,7 @@ class Main(W.QMainWindow):
         self.view.setPixmap(G.QPixmap.fromImage(qi).scaled(self.view.size(),C.Qt.KeepAspectRatio,C.Qt.SmoothTransformation))
     def resizeEvent(self,e):
         if self.cap is not None and hasattr(self,'cur'): self.redraw()
-        super().resizeEvent(e)
+        super().resizeEvent(e); C.QTimer.singleShot(0,self._drawTimeline)
     def trackAll(self):
         if self.cap is None: return
         p,_=W.QFileDialog.getSaveFileName(self,"Save CSV",self.path.replace(".mp4","_track.csv"),"CSV (*.csv)")
@@ -1163,12 +1260,15 @@ class Main(W.QMainWindow):
             pa['manual_up']=self._lidFor(g); a=analyze(g,self.det,**pa)
             tr=self._manualOn() and self.cbTrackLid.isChecked() and self.lid_ref is not None
             dx,dy,sc,lost=self._lidShift
-            rows.append("%d,%.3f,%s,%s,%s,%s,%s,%s,%s"%(i,i/self.fps,
-                "%.1f"%a['cx'] if a['ok'] else "","%.1f"%a['cy'] if a['ok'] else "",
-                "%.2f"%a['nc'] if a['ok'] and np.isfinite(a['nc']) else "","%.0f"%a['cov'] if a['ok'] else "",
-                "%.0f"%dy if tr else "","%.3f"%sc if tr else "","%d"%lost if tr else ""))
+            bk=self._blinkAt(i); ok=a['ok'] and bk!=2       # full blink: measures left blank (no pupil to measure)
+            op=a.get('openness') if a['ok'] else None; lc=a.get('lid_cover') if a['ok'] else None
+            rows.append("%d,%.3f,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s"%(i,i/self.fps,
+                "%.1f"%a['cx'] if ok else "","%.1f"%a['cy'] if ok else "",
+                "%.2f"%a['nc'] if ok and np.isfinite(a['nc']) else "","%.0f"%a['cov'] if ok else "",
+                "%.0f"%dy if tr else "","%.3f"%sc if tr else "","%d"%lost if tr else "",
+                ("%d"%bk) if self.calib is not None else "","%.3f"%op if op is not None else "","%.3f"%lc if lc is not None else ""))
             if i%25==0: self.prog.setValue(i); self.lblStat.setText("tracking %d/%d"%(i,self.n)); W.QApplication.processEvents()
-        open(p,"w").write("frame,t_s,cx,cy,noncirc_pct,coverage_pct,lid_dy_px,lid_match,lid_lost\n"+"\n".join(rows))
+        open(p,"w").write("frame,t_s,cx,cy,noncirc_pct,coverage_pct,lid_dy_px,lid_match,lid_lost,blink,openness_irisdiam,lid_cover\n"+"\n".join(rows))
         self.prog.setValue(self.n); self.lblStat.setText("saved "+os.path.basename(p)); self.goto(self.fi)
     def exportVid(self):
         if self.cap is None: return
