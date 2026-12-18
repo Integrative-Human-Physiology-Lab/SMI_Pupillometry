@@ -91,6 +91,29 @@ def audio_bursts(rec, folder):
     return np.where((e[1:] > et) & (e[:-1] <= et))[0]/1000.0, len(a)/1000.0
 
 
+def beep_audio(rec, folder, sr=8000):
+    """|audio| at 8 kHz of all parts joined, for precise beep onsets (the 1 kHz-envelope edges fire ~0.1 s early)."""
+    tmp = os.path.join(OUT, "_b.wav"); ins = []
+    for v in rec['parts']: ins += ["-i", os.path.join(folder, v['file'])]
+    n = len(rec['parts']); fc = "".join("[%d:a]" % k for k in range(n))+"concat=n=%d:v=0:a=1[a]" % n
+    subprocess.run(["ffmpeg", "-y", "-v", "error"]+ins+["-filter_complex", fc, "-map", "[a]", "-ac", "1", "-ar", str(sr), tmp], check=True)
+    from scipy.io import wavfile
+    r, x = wavfile.read(tmp); os.remove(tmp); return np.abs(x.astype(np.float32)), r
+
+
+def refine_onsets(absa, sr, se, off):
+    """offset so the LabChart marker sits on the beep ONSET (first sample > 20 % of the beep peak, +-0.4 s)."""
+    lags = []
+    for u in se:
+        v = u+off; i0 = int((v-0.4)*sr); i1 = int((v+0.4)*sr)
+        if i0 < 0 or i1 > len(absa): continue
+        s_ = absa[i0:i1]; pk = s_.max()
+        if pk < 20*np.median(absa[max(0, i0-sr):i0]+1): continue
+        lags.append((i0+int(np.argmax(s_ > 0.2*pk)))/sr-v)
+    if len(lags) < 3: return off, None, 0
+    lags = np.array(lags); return off+float(np.median(lags)), float(np.std(lags)), len(lags)
+
+
 def vote(ae, se, tol=1.5):
     """best offsets (video = record + off) by matched-pulse count; returns top distinct candidates"""
     if len(ae) < 4 or len(se) < 4: return []
@@ -156,6 +179,14 @@ def build(subject):
                 except Exception: se = np.zeros(0)
                 c = vote(ae, se)
                 R['sync'].append(dict(record=k, sync_pulses=len(se), candidates=c))
+            absa, bsr = beep_audio(rec, folder)
+            for s in R['sync']:
+                if s['candidates']:
+                    se = rising_edges(adi_f.channels[si].get_data(s['record']+1))
+                    o2, sd, nb = refine_onsets(absa, bsr, se, s['candidates'][0]['offset'])
+                    s['candidates'][0]['offset_coarse'] = s['candidates'][0]['offset']
+                    s['candidates'][0]['offset'] = round(o2, 4); s['candidates'][0]['onset_sd_s'] = sd; s['candidates'][0]['onset_n'] = nb
+            del absa
             # trust a record's offset if it is clear: >= 6 matched, slope ~1, and a clear margin to the runner-up
             for s in R['sync']:
                 c = s['candidates']; s['ok'] = bool(c and c[0]['matched'] >= 6 and abs(c[0]['slope']-1) < 0.01 and
@@ -208,8 +239,8 @@ def summary(man):
                  "+".join(v['file'] for v in R['parts']), R['frames'], R['fps'], R['duration']/60))
         for s in R.get('sync', []):
             c = s['candidates']
-            if c: L.append("- sync vs record #%d: offset %+.2f s, %d/%d pulses matched, slope %.4f, resid %.2f s%s; runner-up %s -> %s" % (
-                s['record'], c[0]['offset'], c[0]['matched'], s['sync_pulses'], c[0]['slope'], c[0]['resid_s'], "" if s['ok'] else " (**unclear**)",
+            if c: L.append("- sync vs record #%d: offset %+.3f s (beep-onset sd %s ms), %d/%d pulses matched, slope %.4f, resid %.3f s%s; runner-up %s -> %s" % (
+                s['record'], c[0]['offset'], ("%.0f" % (1000*c[0]['onset_sd_s'])) if c[0].get('onset_sd_s') is not None else "?", c[0]['matched'], s['sync_pulses'], c[0]['slope'], c[0]['resid_s'], "" if s['ok'] else " (**unclear**)",
                 ("%+.1f s (%d)" % (c[1]['offset'], c[1]['matched'])) if len(c) > 1 else "none", s['offset_source']))
             else: L.append("- sync vs record #%d: no match (%d pulses) -> %s" % (s['record'], s['sync_pulses'], s['offset_source']))
         on = [b for b in R['blocks'] if b['on_video']]
