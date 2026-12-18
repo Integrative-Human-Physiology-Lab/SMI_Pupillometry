@@ -149,6 +149,58 @@ def vote(ae, se, tol=1.5):
     return out
 
 
+def part_audio(folder, part, sr=8000):
+    tmp = os.path.join(OUT, "_p.wav")
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", os.path.join(folder, part['file']), "-map", "0:a:0", "-ac", "1", "-ar", str(sr), tmp], check=True)
+    from scipy.io import wavfile
+    r, x = wavfile.read(tmp); os.remove(tmp); return np.abs(x.astype(np.float32)), r
+
+
+def part_fit(rec, folder, records_se, offsets):
+    """Per video PART: time-in-part = c_part + b * labchart_time (shared slope b = clock-rate ratio, own intercept
+    per part, per LabChart record). Measured on each part's OWN audio: joining the parts' audio shifts ~45 ms at
+    every split (AAC padding), and LabChart vs recorder clocks differ 16-46 ppm (BN: 1-3 ms/min).
+    records_se: {record: marker times}; offsets: {record: coarse offset in joined time}. Returns fit dict."""
+    fps = rec['fps']; obs = []          # (record, part index, labchart t, onset time-in-part)
+    for pi, v in enumerate(rec['parts']):
+        ps = v['first_frame']/fps; dur = v['frames']/fps; absa, sr = part_audio(folder, v)
+        for rk, se in records_se.items():
+            for u in se:
+                loc = u+offsets[rk]-ps
+                if loc < 0.5 or loc > dur-0.5: continue
+                i0 = int((loc-0.4)*sr); i1 = int((loc+0.4)*sr)
+                if i0 < 0 or i1 > len(absa): continue
+                x = absa[i0:i1]; pk = x.max()
+                if pk < 20*np.median(absa[max(0, i0-sr):i0]+1): continue
+                obs.append((rk, pi, float(u), (i0+int(np.argmax(x > 0.2*pk)))/sr))
+        del absa
+    if len(obs) < 4: return None
+    O = np.array(obs); keys = sorted(set((int(r), int(q)) for r, q in O[:, :2]))
+    A = np.zeros((len(O), 1+len(keys))); A[:, 0] = O[:, 2]
+    for j, k in enumerate(keys): A[(O[:, 0] == k[0]) & (O[:, 1] == k[1]), 1+j] = 1
+    sol, *_ = np.linalg.lstsq(A, O[:, 3], rcond=None); res = O[:, 3]-A@sol
+    out = dict(slope=float(sol[0]), drift_ppm=round((sol[0]-1)*1e6, 1), resid_sd_ms=round(float(res.std())*1000, 1), n=len(O),
+               intercepts=[dict(record=k[0], part=k[1], c=float(sol[1+j]), n=int(((O[:, 0] == k[0]) & (O[:, 1] == k[1])).sum()),
+                                resid_ms=round(float(res[(O[:, 0] == k[0]) & (O[:, 1] == k[1])].std())*1000, 1)) for j, k in enumerate(keys)])
+    return out
+
+
+def to_frame(rec, fit, record, t, fallback_offset):
+    """LabChart time t (record) -> (part index, frame in the JOINED recording), or None if not on video."""
+    fps = rec['fps']; ics = {(d['record'], d['part']): d['c'] for d in fit['intercepts']} if fit else {}
+    b = fit['slope'] if fit else 1.0
+    for pi, v in enumerate(rec['parts']):
+        c = ics.get((record, pi))
+        if c is None:                                          # no events in this part for this record:
+            ref = [(q, cc) for (r, q), cc in ics.items() if r == record]   # chain from a fitted part (contiguous)
+            if ref:
+                q, cc = ref[0]; c = cc - sum(rec['parts'][k]['frames'] for k in range(q, pi))/fps if pi > q else cc + sum(rec['parts'][k]['frames'] for k in range(pi, q))/fps
+            else: c = fallback_offset - v['first_frame']/fps
+        loc = c+b*t
+        if 0 <= loc < v['frames']/fps: return pi, int(round(v['first_frame']+loc*fps))
+    return None
+
+
 def build(subject):
     os.makedirs(OUT, exist_ok=True)
     folder = os.path.join(RAW, subject); vids, recs = recordings(folder)
@@ -201,6 +253,8 @@ def build(subject):
                     dt = (datetime.datetime.fromisoformat(recl[s['record']]['start'])-datetime.datetime.fromisoformat(recl[okr[0]['record']]['start'])).total_seconds()
                     s['offset'] = round(okr[0]['offset']+dt, 3); s['offset_source'] = 'derived from record %d start time' % okr[0]['record']
             fps = rec['fps']
+            sync_recs = {s['record']: rising_edges(adi_f.channels[si].get_data(s['record']+1)) for s in R['sync'] if s['offset_source'] == 'sync'}
+            R['timing'] = part_fit(rec, folder, sync_recs, {k: next(x['offset'] for x in R['sync'] if x['record'] == k) for k in sync_recs})
             for s in R['sync']:
                 if s['offset'] is None: continue
                 cms = man['labchart']['records'][s['record']]['comments']
@@ -211,7 +265,14 @@ def build(subject):
                     if end is not None: nxt = [(t2, x2) for t2, x2 in nxt if t2 <= end]     # this block's marks only
                     if end is None: end = t+(360 if 'Slow' in x else 300 if 'Baseline' in x else 60)
                     on = next((t2 for t2, x2 in nxt if 'Start Stim' in x2), None); off = next((t2 for t2, x2 in nxt if 'Stop Stim' in x2), None)
-                    a = (t-LEAD+s['offset'])*fps; b = (end+s['offset'])*fps; lab_f = (t+s['offset'])*fps
+                    fit = R['timing'] if (R['timing'] and any(d['record'] == s['record'] for d in R['timing']['intercepts'])) else None
+                    if fit is None and R['timing'] and s['offset_source'] != 'sync':   # derived record: shift the fitted intercepts
+                        ref = R['timing']['intercepts'][0]; dsh = s['offset']-next(x['offset'] for x in R['sync'] if x['record'] == ref['record'])
+                        fit = dict(slope=R['timing']['slope'], intercepts=[dict(d, record=s['record'], c=d['c']+dsh) for d in R['timing']['intercepts'] if d['record'] == ref['record']])
+                    def F(tt):
+                        r_ = to_frame(rec, fit, s['record'], tt, s['offset'])
+                        return r_[1] if r_ else (tt+s['offset'])*fps
+                    a = F(t-LEAD); b = F(end); lab_f = F(t)
                     inside = b > 0 and a < rec['frames']
                     blk = dict(name=x, record=s['record'], offset_source=s['offset_source'], label_s=t, end_s=end, stim_on_s=on, stim_off_s=off,
                                first=int(max(0, round(a))), last=int(min(rec['frames']-1, round(b))), label_frame=int(round(lab_f)),
@@ -243,6 +304,9 @@ def summary(man):
                 s['record'], c[0]['offset'], ("%.0f" % (1000*c[0]['onset_sd_s'])) if c[0].get('onset_sd_s') is not None else "?", c[0]['matched'], s['sync_pulses'], c[0]['slope'], c[0]['resid_s'], "" if s['ok'] else " (**unclear**)",
                 ("%+.1f s (%d)" % (c[1]['offset'], c[1]['matched'])) if len(c) > 1 else "none", s['offset_source']))
             else: L.append("- sync vs record #%d: no match (%d pulses) -> %s" % (s['record'], s['sync_pulses'], s['offset_source']))
+        T = R.get('timing')
+        if T: L.append("- timing model per video part: clock drift %+.1f ppm, residual sd %.1f ms over %d events; intercepts: %s" % (
+            T['drift_ppm'], T['resid_sd_ms'], T['n'], ", ".join("rec%d/part%d (%d ev, %.0f ms)" % (d['record'], d['part'], d['n'], d['resid_ms']) for d in T['intercepts'])))
         on = [b for b in R['blocks'] if b['on_video']]
         if on:
             L.append("\n| block | record | video min | frames | stim on/off (s after label) | notes |\n|---|---|---|---|---|---|")
