@@ -898,7 +898,7 @@ class Main(W.QMainWindow):
         elif have: self.lblLidNote.setText("Auto eyelid '%s' in use; manual lid (%d pts) kept but switched off."%(self._mode(),len(self.manual_pts)))
         elif self.manual_pts: self.lblLidNote.setText("%d of 3 lid points placed; the auto eyelid is used until then."%len(self.manual_pts))
         else: self.lblLidNote.setText("Auto eyelid '%s' in use. Place ≥3 points on the lid to override it."%self._mode())
-    CTR_COLS=((0,0,255),(255,0,255),(0,200,255),(255,255,0),(0,255,0),(180,180,180))   # BGR per centre method
+    CTR_COLS=((0,0,255),(255,0,255),(0,200,255),(160,255,160),(0,255,0),(180,180,180))   # BGR per centre method (pure cyan is reserved for repaired sensor pixels)
     def _plotProfile(self,a):
         """r(theta) for the shown method (green) and the other (orange) about the SAME chosen centre."""
         ang=np.arange(NANG)+0.5
@@ -1383,7 +1383,8 @@ class Main(W.QMainWindow):
         else: self.lblCtr.setText("centre: --")
         self._plotProfile(a)
         if self.cbStuck.isChecked() and getattr(self,'deadpts',None) is not None and len(self.deadpts):
-            for y,x in self.deadpts: cv2.drawMarker(vis,(int(x),int(y)),(255,255,0),cv2.MARKER_TILTED_CROSS,12,2)  # cyan = repaired
+            dp=self.deadpts; ok=(dp[:,0]>=0)&(dp[:,0]<vis.shape[0])&(dp[:,1]>=0)&(dp[:,1]<vis.shape[1])
+            vis[dp[ok,0],dp[ok,1]]=(255,255,0)            # the repaired pixels themselves, pure cyan (no markers)
         self.showImg(self._crop(vis))
         # stash current view + state and schedule a debounced live-sync write
         self._live_vis=vis; self._live_state={
