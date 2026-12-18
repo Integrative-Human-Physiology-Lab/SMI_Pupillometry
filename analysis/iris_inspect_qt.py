@@ -9,6 +9,9 @@ Deps: PyQt5, opencv-python, pupil-detectors, numpy.
 """
 import sys, os, cv2, json, numpy as np
 from PyQt5 import QtWidgets as W, QtGui as G, QtCore as C
+import matplotlib; matplotlib.use("Qt5Agg")
+from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg
+from matplotlib.figure import Figure
 
 HERE=os.path.dirname(os.path.abspath(__file__))
 _ba=open(os.path.join(HERE,"batch_all.py"),encoding="utf-8").read().split("allrows=[]")[0]
@@ -325,7 +328,7 @@ def grad_edge_boundary(img,cx,cy,A,B,phi,glint_th=200,win=28,min_grad=1.5,nang=3
         pts.append((cx+rstar*np.cos(th),cy+rstar*np.sin(th))); gm.append(False)
     return np.array(pts,float), np.array(gm,bool)
 
-def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_pct=8, flatten=False, flat_strength=1.0, manual_up=None, flat_scope="global", conf_thr=35, depth_scale=200, boundary="gradient", track_manual=False, track_base=0.0, grad_win=28, grad_min=1.5, limbus=True, he_shape=None, he_ver="2008"):
+def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_pct=8, flatten=False, flat_strength=1.0, manual_up=None, flat_scope="global", conf_thr=35, depth_scale=200, boundary="gradient", track_manual=False, track_base=0.0, grad_win=28, grad_min=1.5, limbus=True, he_shape=None, he_ver="2008", center="detector", compare=False):
     raw=gray                                       # keep the ORIGINAL (pre-flatten) for confidence scoring
     sm=cv2.resize(gray,None,fx=SCALE,fy=SCALE,interpolation=cv2.INTER_AREA)
     r=det.detect(sm); el=r.get('ellipse',{}); conf=r.get('confidence',0)
@@ -351,49 +354,63 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
             el=el2; conf=r2['confidence']; cx,cy=[c/SCALE for c in el['center']]; ax=[a/SCALE for a in el['axes']]; ang=el['angle']
         o['conf']=conf
     o['img']=gray; Rr=max(ax)/2
-    if boundary=="gradient":                        # edge-based boundary (no brightness threshold)
-        pts,gm=grad_edge_boundary(gray,cx,cy,ax[0]/2.0,ax[1]/2.0,np.radians(ang),glint_th=glint_th,win=int(grad_win),min_grad=grad_min)
-        if len(pts)<30: return o
-        clean=True
-    else:                                            # intensity/threshold boundary (the validated contour)
-        c,dark=contour(gray,cx,cy,ax,ang,dark_offset=dark_off,glint_thresh=glint_th)
-        if c is None or len(c)<50: return o
-        clean=valid(gray,c,dark)   # quality FLAG, not a gate: in the inspector we always draw what we found
-        pts=c.reshape(-1,2).astype(float); gm=np.zeros(len(pts),bool)
-    dx=pts[:,0]-cx; dy=pts[:,1]-cy; ap=(np.degrees(np.arctan2(dy,dx))%360); rp=np.hypot(dx,dy)
-    # radius vs the fitted ellipse: s=1 on the ellipse, s>1 = contour bulged outward (used by shadow mode)
-    a2=max(ax[0]/2.0,1); b2=max(ax[1]/2.0,1); th=np.radians(ang)
-    xpp=dx*np.cos(th)+dy*np.sin(th); ypp=-dx*np.sin(th)+dy*np.cos(th)
-    s=np.sqrt((xpp/a2)**2+(ypp/b2)**2)
+    def _bound(method):
+        """Boundary points by one method -> (pts, weak-edge mask, clean flag) or None."""
+        if method=="gradient":                      # edge-based boundary (no brightness threshold)
+            p_,g_=grad_edge_boundary(gray,cx,cy,ax[0]/2.0,ax[1]/2.0,np.radians(ang),glint_th=glint_th,win=int(grad_win),min_grad=grad_min)
+            return None if len(p_)<30 else (p_,g_,True)
+        c_,dark=contour(gray,cx,cy,ax,ang,dark_offset=dark_off,glint_thresh=glint_th)   # intensity/threshold
+        if c_ is None or len(c_)<50: return None
+        p_=c_.reshape(-1,2).astype(float)
+        return p_,np.zeros(len(p_),bool),valid(gray,c_,dark)   # clean = quality FLAG, not a gate
+    B=_bound(boundary)
+    if B is None: return o
+    pts,gm,clean=B
     # glare = no data: a boundary point sitting on/next to a bright glint is occluded -> MISSING.
     # glare_pad px of dilation sets how far from a glint counts; the clean edge away from glints stays valid.
     _,gl=cv2.threshold(gray,glint_th,255,cv2.THRESH_BINARY)
     k=int(glare_pad)+2       # +2 base so the dark undershoot RING around a glint (compression ringing) is covered
     gl=cv2.dilate(gl,np.ones((2*k+1,2*k+1),np.uint8))
-    xi=np.clip(pts[:,0].astype(int),0,gray.shape[1]-1); yi=np.clip(pts[:,1].astype(int),0,gray.shape[0]-1)
-    miss=(gl[yi,xi]>0)|gm       # glint-covered OR (gradient mode) weak-edge points are missing
     # ---- limbus (on the RAW frame): the eye's fixed scale; sets He's model scale ----
     L=limbus_fit(raw,cx,cy,Rr,glint_th) if limbus else None
     o['limbus']=L; Riris=L['R'] if L is not None else None
-    # ---- eyelid handling: selectable methods, tracked per frame (test live) ----
+    # ---- eyelid curves: selectable methods, tracked per frame (test live) ----
     up=lo=None
     if mu is not None:           # human-placed lid curve (optionally tracked) OVERRIDES the auto fit
         up=mu; o['mu']=mu
-        miss|=pts[:,1]<np.polyval(up,pts[:,0])
     elif lid_mode=="shadow":     # upper-lid SHADOW bleeds the dark region up; reject superior bulge past the ellipse
         up=lid(gray,cx,cy,Rr,True)                       # reference line only
-        miss|=(dy<-0.25*Rr)&(s>1.0+reject_pct/100.0)
     elif lid_mode=="slit":       # lash-base lid-eyeball contact (recommended)
         up=slit_fit(gray,cx,cy,Rr)
-        if up is not None: miss|=pts[:,1]<np.polyval(up,pts[:,0])
     elif lid_mode in ("lid","lid+lash","contact"):       # He 2008/2009 eyelid localization (see lid_fit)
         lash=(lid_mode=="lid+lash"); pick="contact" if lid_mode=="contact" else "strong"
         ell=(ax[0]/2.0,ax[1]/2.0,np.radians(ang))       # the pupil, localized first, is not lid evidence
         lb=(L['lx'],L['R']) if L is not None else None
         up=lid_fit(gray,cx,cy,Rr,True,pick,lash,ell=ell,Riris=Riris,shape=he_shape,he_ver=he_ver,limb=lb)
         lo=lid_fit(gray,cx,cy,Rr,False,"strong",lash,ell=ell,Riris=Riris,shape=he_shape,he_ver=he_ver,limb=lb)
-        if up is not None: miss|=pts[:,1]<np.polyval(up,pts[:,0])      # above upper lid = occluded (red)
-        if lo is not None: miss|=pts[:,1]>np.polyval(lo,pts[:,0])      # below lower lid = occluded (red)
+    def _occluded(p_,g_):
+        """MISSING mask for any boundary: glare, weak edge (gradient), and the eyelids above/below."""
+        xi=np.clip(p_[:,0].astype(int),0,gray.shape[1]-1); yi=np.clip(p_[:,1].astype(int),0,gray.shape[0]-1)
+        m_=(gl[yi,xi]>0)|g_
+        if mu is None and lid_mode=="shadow":
+            ddx=p_[:,0]-cx; ddy=p_[:,1]-cy; a2=max(ax[0]/2.0,1); b2=max(ax[1]/2.0,1); th_=np.radians(ang)
+            s_=np.sqrt(((ddx*np.cos(th_)+ddy*np.sin(th_))/a2)**2+((-ddx*np.sin(th_)+ddy*np.cos(th_))/b2)**2)
+            m_|=(ddy<-0.25*Rr)&(s_>1.0+reject_pct/100.0)   # superior bulge past the ellipse = lid shadow
+        else:
+            if up is not None: m_|=p_[:,1]<np.polyval(up,p_[:,0])   # above upper lid = occluded (red)
+            if lo is not None: m_|=p_[:,1]>np.polyval(lo,p_[:,0])   # below lower lid = occluded (red)
+        return m_
+    miss=_occluded(pts,gm)
+    # ---- centre: every method computed on the VALID points (compare them); the chosen one is used ----
+    ctrs=pupil_centers(pts[~miss],(cx,cy),ax,ang)
+    o['centers']=ctrs; o['det_c']=(cx,cy)
+    cx,cy=ctrs.get(center,ctrs['detector'])
+    dx=pts[:,0]-cx; dy=pts[:,1]-cy; ap=(np.degrees(np.arctan2(dy,dx))%360); rp=np.hypot(dx,dy)
+    # ---- the OTHER boundary method, same lids/glare/centre, for side-by-side comparison ----
+    if compare:
+        alt="intensity" if boundary=="gradient" else "gradient"; B2=_bound(alt)
+        if B2 is not None:
+            p2,g2,_=B2; m2=_occluded(p2,g2); o['alt']=dict(method=alt,pts=p2,miss=m2)
     # ---- confidence zones: how REAL is the edge? measured on the RAW (pre-flatten) frame, because
     # brightening a shadow reconstructs signal it doesn't have ("absence of light = absence of info").
     # confidence = radial contrast (iris just outside minus pupil just inside). Low where shadow/glare
@@ -406,16 +423,74 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
     outer=np.median(np.stack([_s(raw,pts[:,0]+ux*d,pts[:,1]+uy*d) for d in (4,7,10)]),axis=0)
     contrast=outer-inner
     cpt=np.where(contrast>=conf_thr,2,1); cpt[miss]=0
-    R=np.full(NANG,np.nan); b=np.floor(ap).astype(int)%NANG
-    for k in range(NANG):
-        s=(b==k)&(~miss)
-        if s.any(): R[k]=np.median(rp[s])
+    R=radius_profile(ap,rp,miss)
     vm=np.isfinite(R)
     hi=100*(cpt==2).sum()/max(len(cpt),1)
     o.update(ok=True,clean=clean,cx=cx,cy=cy,pts=pts,miss=miss,cpt=cpt,up=up,lo=lo,Rr=Rr,hiconf=hi,
              nc=100*np.nanstd(R)/np.nanmean(R) if vm.sum()>30 else np.nan,
-             cov=100*vm.mean(), dia=2*np.nanmean(R) if vm.any() else np.nan)
+             cov=100*vm.mean(), dia=2*np.nanmean(R) if vm.any() else np.nan, prof=R, method=boundary)
+    if 'alt' in o:                                  # the other method's profile, about the SAME centre
+        p2=o['alt']['pts']; d2x=p2[:,0]-cx; d2y=p2[:,1]-cy
+        R2=radius_profile(np.degrees(np.arctan2(d2y,d2x))%360,np.hypot(d2x,d2y),o['alt']['miss'])
+        v2=np.isfinite(R2)
+        o['alt'].update(prof=R2,nc=100*np.nanstd(R2)/np.nanmean(R2) if v2.sum()>30 else np.nan,cov=100*v2.mean())
     return o
+
+def radius_profile(ap,rp,miss):
+    """r(theta) in 1-degree bins (median of the valid points in each bin); NaN where no valid data."""
+    R=np.full(NANG,np.nan); b=np.floor(ap).astype(int)%NANG
+    for k in range(NANG):
+        s=(b==k)&(~miss)
+        if s.any(): R[k]=np.median(rp[s])
+    return R
+
+CENTER_METHODS=("detector","circle fit","ellipse fit","He pull-push","harmonic k1=0","point centroid")
+def pupil_centers(P,det_c,ax,ang):
+    """Pupil centre by several methods, all from the VALID boundary points P (missing never used), so they
+    can be compared. r(theta), and so non-circularity, is measured about the chosen one; a wrong centre adds
+    a spurious 1-lobe (k1) term to every frame.
+      detector       Detector2D ellipse centre (1/4-scale image, its own fit)
+      circle fit     geometric least squares: the centre minimising the spread of radii (Gauss-Newton)
+      ellipse fit    centre of cv2.fitEllipse on the points
+      He pull-push   He et al. 2009 Sec. 2.2.1 eq. 6-10: springs from the centre to every edge point,
+                     rest length = mean radius, k=1/N; iterate until the forces balance (centre part only:
+                     the paper also re-detects edge points each round)
+      harmonic k1=0  shift the centre by the k1 Fourier term of r(theta) (gap-aware least squares, k<=3,
+                     damped) until the 1-lobe term vanishes
+      point centroid plain mean of the points (biased toward the side with more points; shown as a warning)"""
+    c={"detector":tuple(det_c)}
+    if len(P)<20:
+        for k in CENTER_METHODS[1:]: c[k]=c["detector"]
+        return c
+    P=np.asarray(P,float); x,y=P[:,0],P[:,1]
+    # circle fit: algebraic (Kasa) start, then geometric Gauss-Newton
+    A=np.c_[2*x,2*y,np.ones(len(x))]; (a,b,_),*_=np.linalg.lstsq(A,x*x+y*y,rcond=None)
+    for _ in range(20):
+        d=np.hypot(x-a,y-b); d=np.maximum(d,1e-6); Rm=d.mean()
+        J=np.c_[(a-x)/d-np.mean((a-x)/d),(b-y)/d-np.mean((b-y)/d)]; res=d-Rm
+        step,*_=np.linalg.lstsq(J,-res,rcond=None); a+=step[0]; b+=step[1]
+        if np.hypot(*step)<1e-3: break
+    c["circle fit"]=(float(a),float(b))
+    try: (ex,ey),_,_=cv2.fitEllipse(P.astype(np.float32)); c["ellipse fit"]=(float(ex),float(ey))
+    except Exception: c["ellipse fit"]=c["circle fit"]
+    # He pull-push (eq. 6-10): f_i = -k(Rbar - r_i) e_i, k = 1/N, F = sum f_i; O' += F
+    ox,oy=det_c; N=len(x)
+    for _ in range(200):
+        r=np.hypot(x-ox,y-oy); r=np.maximum(r,1e-6); ex_=(x-ox)/r; ey_=(y-oy)/r; Rb=r.mean()
+        Fx=np.sum(-(1.0/N)*(Rb-r)*ex_); Fy=np.sum(-(1.0/N)*(Rb-r)*ey_); ox+=Fx; oy+=Fy
+        if np.hypot(Fx,Fy)<1e-3: break
+    c["He pull-push"]=(float(ox),float(oy))
+    # harmonic k1 = 0
+    hx,hy=det_c   # k<=3 and damped steps: with a lid gap, more harmonics are underdetermined (k1 trades off
+    for _ in range(60):  # against them) and the undamped k<=8 version diverged on a synthetic gapped pupil
+        t=np.arctan2(y-hy,x-hx); r=np.hypot(x-hx,y-hy)
+        M=np.stack([np.ones_like(t)]+[f(k*t) for k in range(1,4) for f in (np.cos,np.sin)],1)
+        co,*_=np.linalg.lstsq(M,r,rcond=None); st=np.array([co[1],co[2]])*0.5
+        n=np.hypot(*st); st=st*min(1.0,5.0/max(n,1e-9)); hx+=st[0]; hy+=st[1]
+        if n<1e-3: break
+    c["harmonic k1=0"]=(float(hx),float(hy))
+    c["point centroid"]=(float(x.mean()),float(y.mean()))
+    return c
 
 def section(title):
     g=W.QGroupBox(title); g.setStyleSheet("QGroupBox{color:#222;font-weight:bold;border:1px solid #c4c4c4;border-radius:4px;margin-top:9px;padding-top:12px;background:#fafafa;}QGroupBox::title{subcontrol-origin:margin;left:8px;}")
@@ -484,6 +559,12 @@ class Main(W.QMainWindow):
         self.slMinG,self.lblMinG=self._srow(f3,"   min edge strength",1,100,15,lambda v:"%.1f"%(v/10.0))
         self.slDark,self.lblDark=self._srow(f3,"   dark offset",5,70,25)                  # intensity only
         self.lblBoundHelp=hint(f3)
+        self.cbCenter=W.QComboBox(); self.cbCenter.addItems(list(CENTER_METHODS)); self.cbCenter.currentIndexChanged.connect(self.redraw)
+        self.cbCenter.setToolTip("Centre that r(theta) and non-circularity are measured about. All are computed from the\n"
+                                 "VALID boundary points; a wrong centre adds a false 1-lobe term. See 'all centre estimates'.")
+        self._add(f3,"centre",self.cbCenter)
+        self.cbCompare=W.QCheckBox("compute the other method too (plot + overlay)"); self.cbCompare.setChecked(True); self.cbCompare.stateChanged.connect(self.redraw)
+        self._add(f3,None,self.cbCompare)
         sv.addWidget(g3)
 
         # 4 · OCCLUSION: boundary points hidden by glare or eyelid become MISSING (red), never guessed
@@ -534,9 +615,11 @@ class Main(W.QMainWindow):
         self.cbLid=W.QCheckBox("eyelid line"); self.cbLid.setChecked(True)
         self.cbCen=W.QCheckBox("center"); self.cbCen.setChecked(True)
         self.cbShowLimb=W.QCheckBox("limbus (blue circle, its edge points)"); self.cbShowLimb.setChecked(True)
+        self.cbShowAlt=W.QCheckBox("other boundary method (orange)"); self.cbShowAlt.setChecked(True)
+        self.cbShowCtrs=W.QCheckBox("all centre estimates (labelled)")
         self.cbStuck=W.QCheckBox("repaired stuck pixels (cyan)"); self.cbStuck.setChecked(True)
         self.cbDelta=W.QCheckBox("flatten Δ heatmap"); self.cbDelta.setToolTip("red = brightened, blue = darkened by flatten")
-        for c in (self.cbMiss,self.cbLid,self.cbCen,self.cbShowLimb,self.cbStuck,self.cbDelta):
+        for c in (self.cbMiss,self.cbLid,self.cbCen,self.cbShowCtrs,self.cbShowAlt,self.cbShowLimb,self.cbStuck,self.cbDelta):
             c.stateChanged.connect(self.redraw); self._add(f6,None,c)
         sv.addWidget(g6); sv.addStretch(1)
 
@@ -547,7 +630,9 @@ class Main(W.QMainWindow):
         self.lblHi=W.QLabel("high-confidence: -- %"); self.lblHi.setStyleSheet("color:#7a5a00;font-size:13px;font-weight:bold;")
         self.lblConf=W.QLabel("confidence: --"); self.lblConf.setStyleSheet("color:#666;")
         self.lblLimb=W.QLabel("limbus: --"); self.lblLimb.setStyleSheet("color:#2a7ab0;")
-        for l in (self.lblNC,self.lblDia,self.lblCov,self.lblHi,self.lblConf,self.lblLimb): gmv.addWidget(l)
+        self.lblAlt=W.QLabel("other method: --"); self.lblAlt.setStyleSheet("color:#c2610c;")
+        self.lblCtr=W.QLabel("centre: --"); self.lblCtr.setStyleSheet("color:#666;")
+        for l in (self.lblNC,self.lblDia,self.lblCov,self.lblHi,self.lblConf,self.lblAlt,self.lblCtr,self.lblLimb): gmv.addWidget(l)
         pv.addWidget(gm)
 
         go=section("TRACK / OUTPUT"); gov=W.QVBoxLayout(go); gov.setSpacing(4)
@@ -561,7 +646,16 @@ class Main(W.QMainWindow):
         # ---------- right: video + playback ----------
         right=W.QVBoxLayout(); H.addLayout(right,1)
         self.view=W.QLabel("open a video"); self.view.setAlignment(C.Qt.AlignCenter); self.view.setStyleSheet("background:#000;color:#666;")
-        self.view.setMinimumSize(640,480); self.view.setSizePolicy(W.QSizePolicy.Expanding,W.QSizePolicy.Expanding); right.addWidget(self.view,1)
+        self.view.setMinimumSize(640,420); self.view.setSizePolicy(W.QSizePolicy.Expanding,W.QSizePolicy.Expanding); right.addWidget(self.view,1)
+        # boundary radius r(theta) for BOTH boundary methods about the chosen centre (gaps = missing data)
+        self.fig=Figure(figsize=(8,2.2),dpi=90,facecolor="#fafafa"); self.figc=FigureCanvasQTAgg(self.fig)
+        self.figc.setFixedHeight(210); right.addWidget(self.figc)
+        self.axR=self.fig.add_axes([0.06,0.2,0.92,0.68])
+        self.lnP,=self.axR.plot([],[],'-',color="#1a9e1a",lw=1.4); self.lnA,=self.axR.plot([],[],'-',color="#e07b14",lw=1.2)
+        self.lnPm=self.axR.axhline(np.nan,color="#1a9e1a",lw=0.8,ls=':'); self.lnAm=self.axR.axhline(np.nan,color="#e07b14",lw=0.8,ls=':')
+        self.axR.set_xlim(0,360); self.axR.set_xticks(range(0,361,45)); self.axR.tick_params(labelsize=8)
+        self.axR.set_xlabel("angle (deg; 0 = right, 90 = down, 270 = up)",fontsize=8); self.axR.set_ylabel("radius px",fontsize=8)
+        self.axR.grid(alpha=0.3)
         self.view.mousePressEvent=self.onViewClick
         self.view.wheelEvent=self.onWheel
         self.view.mouseMoveEvent=self.onViewDrag
@@ -606,11 +700,12 @@ class Main(W.QMainWindow):
                 "shadow_reject_pct":self.slRej,"flatten_strength_pct":self.slFlat,"min_edge_contrast":self.slConf,
                 "shadow_depth_px":self.slDepth,"pupil_size_min":self.spMin,"pupil_size_max":self.spMax,
                 "grad_window_px":self.slWin}
-            cb={"flatten_scope":self.cbScope,"boundary":self.cbBound}
+            cb={"flatten_scope":self.cbScope,"boundary":self.cbBound,"center_method":self.cbCenter}
             if "eyelid_mode" in args: self._setMode(str(args.pop("eyelid_mode")))
             if "he_shape" in args: self.cbHeShape.setCurrentIndex(1 if str(args.pop("he_shape")).startswith("my") else 0)
             if "he_filter" in args: self.cbHeVer.setCurrentIndex(1 if str(args.pop("he_filter")).startswith("2009") else 0)
-            ck_extra={"detect_limbus":self.cbLimb,"show_limbus":self.cbShowLimb}
+            ck_extra={"detect_limbus":self.cbLimb,"show_limbus":self.cbShowLimb,"compare_boundary":self.cbCompare,
+                      "show_other_boundary":self.cbShowAlt,"show_centers":self.cbShowCtrs}
             for k in list(args):
                 if k in ck_extra: ck_extra[k].setChecked(bool(args.pop(k)))
             ck={"flatten":self.cbFlat,"confidence_zones":self.cbConf,"show_delta":self.cbDelta,
@@ -633,8 +728,11 @@ class Main(W.QMainWindow):
             W.QApplication.processEvents()
             ws=(self.slDark,self.slGl,self.slGlare,self.slRej,self.slFlat,self.slConf,self.slDepth,self.slWin,self.slMinG,
                 self.spMin,self.spMax,self.cbMode,self.cbScope,self.cbBound,self.cbTrackLid,self.cbUseManual,self.cbFlat,self.cbConf,self.cbDelta,
-                self.cbMiss,self.cbLid,self.cbCen,self.cbStuck,self.cbLimb,self.cbShowLimb,self.cbHeShape,self.cbHeVer)
+                self.cbMiss,self.cbLid,self.cbCen,self.cbStuck,self.cbLimb,self.cbShowLimb,self.cbHeShape,self.cbHeVer,
+                self.cbCenter,self.cbCompare,self.cbShowAlt,self.cbShowCtrs)
             for w in ws: w.blockSignals(True)
+            self.cbCenter.setCurrentText(pa.get("center_method","detector")); self.cbCompare.setChecked(pa.get("compare_boundary",True))
+            self.cbShowAlt.setChecked(pa.get("show_other_boundary",True)); self.cbShowCtrs.setChecked(pa.get("show_centers",False))
             self.cbHeVer.setCurrentIndex(1 if str(pa.get("he_filter","2008")).startswith("2009") else 0)
             self.cbLimb.setChecked(pa.get("detect_limbus",True)); self.cbShowLimb.setChecked(pa.get("show_limbus",True))
             self.cbHeShape.setCurrentIndex(0 if str(pa.get("he_shape","my")).startswith("Fig") else 1)
@@ -703,6 +801,26 @@ class Main(W.QMainWindow):
         elif have: self.lblLidNote.setText("Auto eyelid '%s' in use; manual lid (%d pts) kept but switched off."%(self._mode(),len(self.manual_pts)))
         elif self.manual_pts: self.lblLidNote.setText("%d of 3 lid points placed; the auto eyelid is used until then."%len(self.manual_pts))
         else: self.lblLidNote.setText("Auto eyelid '%s' in use. Place ≥3 points on the lid to override it."%self._mode())
+    CTR_COLS=((0,0,255),(255,0,255),(0,200,255),(255,255,0),(0,255,0),(180,180,180))   # BGR per centre method
+    def _plotProfile(self,a):
+        """r(theta) for the shown method (green) and the other (orange) about the SAME chosen centre."""
+        ang=np.arange(NANG)+0.5
+        if a.get('ok'):
+            P=a['prof']; self.lnP.set_data(ang,P); self.lnPm.set_ydata([np.nanmean(P)]*2)
+            alt=a.get('alt')
+            if alt is not None and 'prof' in alt:
+                A2=alt['prof']; self.lnA.set_data(ang,A2); self.lnAm.set_ydata([np.nanmean(A2)]*2)
+            else: self.lnA.set_data([],[]); self.lnAm.set_ydata([np.nan]*2)
+            vals=np.concatenate([P[np.isfinite(P)]]+([alt['prof'][np.isfinite(alt['prof'])]] if alt is not None and 'prof' in alt else []))
+            if vals.size:
+                lo,hi=np.percentile(vals,1),np.percentile(vals,99); pad=max(3.0,0.15*(hi-lo)); self.axR.set_ylim(lo-pad,hi+pad)
+            t="%s  non-circ %.2f%%  cov %.0f%%"%(a['method'],a['nc'],a['cov'])
+            if alt is not None and 'prof' in alt: t+="      |      %s  non-circ %.2f%%  cov %.0f%%"%(alt['method'],alt['nc'],alt['cov'])
+            self.axR.set_title(t+"      (about centre: %s)"%self.cbCenter.currentText(),fontsize=8.5)
+        else:
+            for l in (self.lnP,self.lnA): l.set_data([],[])
+            self.axR.set_title("no pupil",fontsize=8.5)
+        self.figc.draw_idle()
     LID_MODES=(("off","off"),("shadow","shadow"),("slit","slit"),("lid","lid [He]"),("lid+lash","lid+lash [He]"),("contact","contact"))
     def _mode(self): return self.cbMode.currentData()
     def _setMode(self,key):
@@ -725,7 +843,8 @@ class Main(W.QMainWindow):
                     track_manual=False,track_base=0.0,      # lid tracking is done here (_lidFor), not by slit_fit
                     grad_win=self.slWin.value(),grad_min=self.slMinG.value()/10.0,
                     limbus=self.cbLimb.isChecked(),he_shape=self._heShape(),
-                    he_ver="2009" if self.cbHeVer.currentIndex()==1 else "2008")
+                    he_ver="2009" if self.cbHeVer.currentIndex()==1 else "2008",
+                    center=self.cbCenter.currentText())        # compare: only the live view (see redraw)
     def _row2(self,a,b):
         w=W.QWidget(); h=W.QHBoxLayout(w); h.setContentsMargins(0,0,0,0); h.addWidget(a,2); h.addWidget(b,1); return w
     # ---- manual lid placement (human-in-the-loop) ----
@@ -915,7 +1034,7 @@ class Main(W.QMainWindow):
         if self._need_base:                            # points just placed/changed: THIS frame is the click frame
             self._need_base=False
             if self.manual_up is not None: self._captureLidRef(self.cur)
-        a=analyze(self.cur,self.det,**self._params(self.cur))
+        a=analyze(self.cur,self.det,**self._params(self.cur),compare=self.cbCompare.isChecked())
         if self._manualOn() and self.cbTrackLid.isChecked() and self.lid_ref is not None:
             dx,dy,sc,lost=self._lidShift
             self.lblLidNote.setText(self.lblLidNote.text()+"\nTracking vs click frame %d: shift x %+.0f, y %+.0f px, match %.2f%s"
@@ -942,6 +1061,14 @@ class Main(W.QMainWindow):
             if L is not None and self.cbShowLimb.isChecked() and not delta_mode:
                 cv2.circle(vis,(int(L['lx']),int(L['ly'])),int(L['R']),(255,170,40),2)
                 for (lx_,ly_),k in zip(L['pts'],L['inl']): cv2.circle(vis,(int(lx_),int(ly_)),2,(255,170,40) if k else (120,120,120),-1)
+            alt=a.get('alt')
+            if alt is not None and self.cbShowAlt.isChecked() and not delta_mode:   # other method, orange (grey = missing)
+                for (px,py),mm in zip(alt['pts'],alt['miss']): cv2.circle(vis,(int(px),int(py)),1,(120,120,120) if mm else (20,130,240),-1)
+            if self.cbShowCtrs.isChecked():                 # every centre estimate, labelled
+                for i,(nm,(qx,qy)) in enumerate(a.get('centers',{}).items()):
+                    col=self.CTR_COLS[i%len(self.CTR_COLS)]
+                    cv2.drawMarker(vis,(int(round(qx)),int(round(qy))),col,cv2.MARKER_TILTED_CROSS,14,2)
+                    cv2.putText(vis,nm,(int(qx)+10,int(qy)-8+16*i),cv2.FONT_HERSHEY_SIMPLEX,0.45,col,1)
             if self.cbCen.isChecked(): cv2.drawMarker(vis,(int(a['cx']),int(a['cy'])),(0,0,255),cv2.MARKER_CROSS,20,2)
             if self.cbLid.isChecked():
                 xr=np.arange(int(a['cx']-1.3*a['Rr']),int(a['cx']+1.3*a['Rr']))
@@ -967,6 +1094,16 @@ class Main(W.QMainWindow):
         else:
             self.lblNC.setText("non-circularity: --"); self.lblDia.setText("diameter: --"); self.lblCov.setText("coverage: -- (no pupil/blink)"); self.lblHi.setText("high-confidence: --")
         self.lblConf.setText("confidence: %.2f"%a['conf'])
+        alt=a.get('alt') if a['ok'] else None
+        self.lblAlt.setText("%s (other): non-circ %.2f %%, cov %.0f %%"%(alt['method'],alt['nc'],alt['cov']) if alt is not None and 'nc' in alt
+                            else ("other method: off" if not self.cbCompare.isChecked() else "other method: --"))
+        if a['ok'] and 'det_c' in a:
+            ddx=a['cx']-a['det_c'][0]; ddy=a['cy']-a['det_c'][1]
+            sp=np.array(list(a['centers'].values())); sp=sp[[k!="point centroid" for k in a['centers']]]
+            self.lblCtr.setText("centre: %s, %+.1f,%+.1f px from detector; methods spread %.1f px"%(self.cbCenter.currentText(),ddx,ddy,
+                                np.hypot(*(sp.max(0)-sp.min(0)))))
+        else: self.lblCtr.setText("centre: --")
+        self._plotProfile(a)
         if self.cbStuck.isChecked() and getattr(self,'deadpts',None) is not None and len(self.deadpts):
             for y,x in self.deadpts: cv2.drawMarker(vis,(int(x),int(y)),(255,255,0),cv2.MARKER_TILTED_CROSS,12,2)  # cyan = repaired
         self.showImg(self._crop(vis))
@@ -982,6 +1119,8 @@ class Main(W.QMainWindow):
                       "show_delta":self.cbDelta.isChecked(),"show_missing":self.cbMiss.isChecked(),"show_eyelid":self.cbLid.isChecked(),
                       "show_center":self.cbCen.isChecked(),"mark_stuck":self.cbStuck.isChecked(),
                       "detect_limbus":self.cbLimb.isChecked(),"show_limbus":self.cbShowLimb.isChecked(),"he_shape":self.cbHeShape.currentText(),"he_filter":self.cbHeVer.currentText(),
+                      "center_method":self.cbCenter.currentText(),"compare_boundary":self.cbCompare.isChecked(),
+                      "show_other_boundary":self.cbShowAlt.isChecked(),"show_centers":self.cbShowCtrs.isChecked(),
                       "pupil_size_min":self.spMin.value(),"pupil_size_max":self.spMax.value(),
                       "manual_lid":{"active":self.manual_up is not None,"n_points":len(self.manual_pts),"placing":self.bPlaceLid.isChecked(),
                                     "points":[[round(float(x),1),round(float(y),1)] for x,y in self.manual_pts],
