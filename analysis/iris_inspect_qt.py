@@ -355,14 +355,18 @@ class Main(W.QMainWindow):
         self.slGlare,self.lblGlare=self._srow(f4,"glare mask ± px",0,20,3)
         self.manual_up=None; self.manual_pts=[]; self.manual_base=0.0; self._need_base=False
         self.zoom=1.0; self.cx_v=None; self.cy_v=None; self._cropXY=(0,0); self._panstart=None
-        bpl=W.QPushButton("✎ place lid (click pts)"); bpl.setCheckable(True); bpl.toggled.connect(self._manualToggle); self.bPlaceLid=bpl
-        bcl=W.QPushButton("clear"); bcl.clicked.connect(self._manualClear)
-        self._add(f4,"manual lid",self._row2(bpl,bcl))
-        self.cbTrackLid=W.QCheckBox("track manual lid with eyelid"); self.cbTrackLid.setChecked(True); self.cbTrackLid.stateChanged.connect(self.redraw)
-        self._add(f4,None,self.cbTrackLid)
+        # eyelid: automatic detector, optionally overridden by a human-placed lid. Switching the override off
+        # keeps the clicked points, so auto methods and the manual lid can be compared back and forth.
         self.cbMode=W.QComboBox(); self.cbMode.addItems(["off","shadow","slit","lid","lid+lash","contact"]); self.cbMode.setCurrentText("slit"); self.cbMode.currentTextChanged.connect(self.redraw)
         self._add(f4,"auto eyelid",self.cbMode)
         self.slRej,self.lblRej=self._srow(f4,"   shadow reject %",2,30,8)
+        bpl=W.QPushButton("✎ place lid (click pts)"); bpl.setCheckable(True); bpl.toggled.connect(self._manualToggle); self.bPlaceLid=bpl
+        bcl=W.QPushButton("clear"); bcl.clicked.connect(self._manualClear)
+        self._add(f4,"manual lid",self._row2(bpl,bcl))
+        self.cbUseManual=W.QCheckBox("use manual lid (overrides auto)"); self.cbUseManual.setChecked(True); self.cbUseManual.stateChanged.connect(self.redraw)
+        self._add(f4,None,self.cbUseManual)
+        self.cbTrackLid=W.QCheckBox("   track manual lid with eyelid"); self.cbTrackLid.setChecked(True); self.cbTrackLid.stateChanged.connect(self.redraw)
+        self._add(f4,None,self.cbTrackLid)
         self.lblLidNote=hint(f4)
         sv.addWidget(g4)
 
@@ -455,7 +459,7 @@ class Main(W.QMainWindow):
             cb={"eyelid_mode":self.cbMode,"flatten_scope":self.cbScope,"boundary":self.cbBound}
             ck={"flatten":self.cbFlat,"confidence_zones":self.cbConf,"show_delta":self.cbDelta,
                 "show_missing":self.cbMiss,"show_eyelid":self.cbLid,"show_center":self.cbCen,"mark_stuck":self.cbStuck,
-                "track_manual_lid":self.cbTrackLid}
+                "track_manual_lid":self.cbTrackLid,"use_manual_lid":self.cbUseManual}
             for k,v in args.items():
                 if k=="grad_min_strength": self.slMinG.setValue(int(round(float(v)*10)))
                 elif k in sl: sl[k].setValue(int(v))
@@ -472,7 +476,7 @@ class Main(W.QMainWindow):
             st=json.load(open(p)); pa=st.get("params",{})
             W.QApplication.processEvents()
             ws=(self.slDark,self.slGl,self.slGlare,self.slRej,self.slFlat,self.slConf,self.slDepth,self.slWin,self.slMinG,
-                self.spMin,self.spMax,self.cbMode,self.cbScope,self.cbBound,self.cbTrackLid,self.cbFlat,self.cbConf,self.cbDelta,
+                self.spMin,self.spMax,self.cbMode,self.cbScope,self.cbBound,self.cbTrackLid,self.cbUseManual,self.cbFlat,self.cbConf,self.cbDelta,
                 self.cbMiss,self.cbLid,self.cbCen,self.cbStuck)
             for w in ws: w.blockSignals(True)
             self.slWin.setValue(pa.get("grad_window_px",28)); self.slMinG.setValue(int(round(pa.get("grad_min_strength",1.5)*10)))
@@ -483,7 +487,7 @@ class Main(W.QMainWindow):
             self.slFlat.setValue(pa.get("flatten_strength_pct",100)); self.slConf.setValue(pa.get("min_edge_contrast",35))
             self.slDepth.setValue(pa.get("shadow_depth_px",200))
             self.spMin.setValue(pa.get("pupil_size_min",20)); self.spMax.setValue(pa.get("pupil_size_max",250))
-            self.cbMode.setCurrentText(pa.get("eyelid_mode","slit")); self.cbScope.setCurrentText(pa.get("flatten_scope","global")); self.cbBound.setCurrentText(pa.get("boundary","gradient")); self.cbTrackLid.setChecked(pa.get("track_manual_lid",True))
+            self.cbMode.setCurrentText(pa.get("eyelid_mode","slit")); self.cbScope.setCurrentText(pa.get("flatten_scope","global")); self.cbBound.setCurrentText(pa.get("boundary","gradient")); self.cbTrackLid.setChecked(pa.get("track_manual_lid",True)); self.cbUseManual.setChecked(pa.get("use_manual_lid",True))
             self.cbFlat.setChecked(pa.get("flatten",True)); self.cbConf.setChecked(pa.get("confidence_zones",False))
             ml=pa.get("manual_lid",{}); self.manual_pts=[tuple(pt) for pt in ml.get("points",[])]; self._fitManual(); self._need_base=True   # re-anchor the lid to the clicks at the shown frame
             for w in ws: w.blockSignals(False)
@@ -528,19 +532,22 @@ class Main(W.QMainWindow):
         self._en(self.cbScope,fl); self._en(self.slFlat,fl)
         self._en(self.slDepth,fl and self.cbScope.currentText()=="shadow-model")
         self.cbDelta.setEnabled(fl)
-        man=self.manual_up is not None
+        have=self.manual_up is not None; man=self._manualOn()
         self._en(self.cbMode,not man)
         self._en(self.slRej,(not man) and self.cbMode.currentText()=="shadow")
-        self.cbTrackLid.setEnabled(man)
-        if man: self.lblLidNote.setText("Manual lid active (%d pts): it overrides the auto eyelid."%len(self.manual_pts))
+        self.cbUseManual.setEnabled(have); self.cbTrackLid.setEnabled(man)
+        if man: self.lblLidNote.setText("Using the manual lid (%d pts); it overrides the auto eyelid. Untick 'use manual lid' to compare auto methods; your points are kept."%len(self.manual_pts))
+        elif have: self.lblLidNote.setText("Auto eyelid '%s' in use; manual lid (%d pts) kept but switched off."%(self.cbMode.currentText(),len(self.manual_pts)))
         elif self.manual_pts: self.lblLidNote.setText("%d of 3 lid points placed; the auto eyelid is used until then."%len(self.manual_pts))
-        else: self.lblLidNote.setText("Auto eyelid in use. Place ≥3 points on the lid to override it.")
+        else: self.lblLidNote.setText("Auto eyelid '%s' in use. Place ≥3 points on the lid to override it."%self.cbMode.currentText())
+    def _manualOn(self):
+        return self.manual_up is not None and self.cbUseManual.isChecked()
     def _params(self):
         """Every analysis parameter from the UI, as analyze() kwargs: one place, used by view, track and export."""
         scope={"slit-band":"band","shadow-lift":"shadow","shadow-model":"model"}.get(self.cbScope.currentText(),"global")
         return dict(dark_off=self.slDark.value(),glint_th=self.slGl.value(),glare_pad=self.slGlare.value(),
                     lid_mode=self.cbMode.currentText(),reject_pct=self.slRej.value(),flatten=self.cbFlat.isChecked(),
-                    flat_strength=self.slFlat.value()/100.0,manual_up=self.manual_up,flat_scope=scope,
+                    flat_strength=self.slFlat.value()/100.0,manual_up=self.manual_up if self._manualOn() else None,flat_scope=scope,
                     conf_thr=self.slConf.value(),depth_scale=self.slDepth.value(),boundary=self.cbBound.currentText(),
                     track_manual=self.cbTrackLid.isChecked(),track_base=self.manual_base,
                     grad_win=self.slWin.value(),grad_min=self.slMinG.value()/10.0)
@@ -710,7 +717,7 @@ class Main(W.QMainWindow):
                         for x,y in zip(xr,np.polyval(co,xr).astype(int)):
                             if 0<=y<vis.shape[0]: cv2.circle(vis,(x,y),1,(0,255,255),-1)
             # manual lid: draw the EFFECTIVE curve (tracked if tracking is on, else the drawn one), magenta
-            drawcurve=a.get('mu') if a.get('mu') is not None else self.manual_up
+            drawcurve=a.get('mu') if a.get('mu') is not None else (self.manual_up if self._manualOn() else None)   # switched-off lid isn't drawn
             if drawcurve is not None:
                 xr=np.arange(int(a['cx']-1.3*a['Rr']),int(a['cx']+1.3*a['Rr']))
                 for x,y in zip(xr,np.polyval(drawcurve,xr).astype(int)):
@@ -734,7 +741,7 @@ class Main(W.QMainWindow):
             "params":{"dark_offset":self.slDark.value(),"glint_thresh":self.slGl.value(),"glare_mask_px":self.slGlare.value(),
                       "eyelid_mode":self.cbMode.currentText(),"shadow_reject_pct":self.slRej.value(),
                       "flatten":self.cbFlat.isChecked(),"flatten_strength_pct":self.slFlat.value(),"flatten_scope":self.cbScope.currentText(),
-                      "confidence_zones":self.cbConf.isChecked(),"min_edge_contrast":self.slConf.value(),"shadow_depth_px":self.slDepth.value(),"boundary":self.cbBound.currentText(),"track_manual_lid":self.cbTrackLid.isChecked(),
+                      "confidence_zones":self.cbConf.isChecked(),"min_edge_contrast":self.slConf.value(),"shadow_depth_px":self.slDepth.value(),"boundary":self.cbBound.currentText(),"track_manual_lid":self.cbTrackLid.isChecked(),"use_manual_lid":self.cbUseManual.isChecked(),
                       "grad_window_px":self.slWin.value(),"grad_min_strength":self.slMinG.value()/10.0,
                       "show_delta":self.cbDelta.isChecked(),"show_missing":self.cbMiss.isChecked(),"show_eyelid":self.cbLid.isChecked(),
                       "show_center":self.cbCen.isChecked(),"mark_stuck":self.cbStuck.isChecked(),
