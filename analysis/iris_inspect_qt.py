@@ -328,13 +328,23 @@ def grad_edge_boundary(img,cx,cy,A,B,phi,glint_th=200,win=28,min_grad=1.5,nang=3
         pts.append((cx+rstar*np.cos(th),cy+rstar*np.sin(th))); gm.append(False)
     return np.array(pts,float), np.array(gm,bool)
 
-def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_pct=8, flatten=False, flat_strength=1.0, manual_up=None, flat_scope="global", conf_thr=35, depth_scale=200, boundary="gradient", track_manual=False, track_base=0.0, grad_win=28, grad_min=1.5, limbus=True, he_shape=None, he_ver="2008", center="detector", compare=False, spike_px=6.0, lid_band=6.0):
+def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_pct=8, flatten=False, flat_strength=1.0, manual_up=None, flat_scope="global", conf_thr=35, depth_scale=200, boundary="gradient", track_manual=False, track_base=0.0, grad_win=28, grad_min=1.5, limbus=True, he_shape=None, he_ver="2008", center="detector", compare=False, spike_px=6.0, lid_band=6.0, min_conf=0.55, prev_el=None):
     raw=gray                                       # keep the ORIGINAL (pre-flatten) for confidence scoring
     sm=cv2.resize(gray,None,fx=SCALE,fy=SCALE,interpolation=cv2.INTER_AREA)
     r=det.detect(sm); el=r.get('ellipse',{}); conf=r.get('confidence',0)
     o=dict(ok=False,conf=conf,img=gray)
-    if conf<0.55: return o   # inspector gate: show marginal detections (0.55-0.7) flagged, not blanked
-    cx,cy=[c/SCALE for c in el['center']]; ax=[a/SCALE for a in el['axes']]; ang=el['angle']
+    # Detector2D is only the LOCATOR (our boundary methods measure the edge). It fails outright (conf 0) on ~10%
+    # of open-eye BN frames and its confidence depends on the frames it saw before (stateful). So when it fails
+    # or is unsure, reuse the last good ellipse from a few frames ago (prev_el; the pupil barely moves in
+    # 1/30 s) and judge the frame by OUR boundary QC below instead.
+    good=(conf>=min_conf and el and 'center' in el and min(el.get('axes',(0,0)))/SCALE>=20)
+    o['lowconf']=conf<0.55; o['locator']='detector'
+    if good:
+        cx,cy=[c/SCALE for c in el['center']]; ax=[a/SCALE for a in el['axes']]; ang=el['angle']
+    elif prev_el is not None:
+        (cx,cy),ax,ang=prev_el[0],list(prev_el[1]),prev_el[2]; o['locator']='carried'
+    else: return o
+    o['ellipse']=((cx,cy),tuple(ax),ang)
     # manual lid TRACKING: the curve sits EXACTLY on the user's clicks on the frame they drew it, and only
     # moves as the eyelid moves AWAY from there. So we track the CHANGE in lash-base since the click frame:
     # applied offset = (current slit-vs-manual) - baseline(at click frame). o['track_off'] feeds the baseline.
@@ -350,8 +360,9 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
         gray=flatten_illum(gray,cx,cy,ax,ang,glint_th,flat_strength,scope=flat_scope,depth_scale=depth_scale,manual_up=mu)
         sm=cv2.resize(gray,None,fx=SCALE,fy=SCALE,interpolation=cv2.INTER_AREA)
         r2=det.detect(sm); el2=r2.get('ellipse')
-        if el2 and r2.get('confidence',0)>=0.5:   # re-fit on the corrected frame
+        if el2 and r2.get('confidence',0)>=max(0.5,min_conf) and min(el2.get('axes',(0,0)))/SCALE>=20:   # re-fit on the corrected frame
             el=el2; conf=r2['confidence']; cx,cy=[c/SCALE for c in el['center']]; ax=[a/SCALE for a in el['axes']]; ang=el['angle']
+            o['locator']='detector'; o['ellipse']=((cx,cy),tuple(ax),ang)
         o['conf']=conf
     o['img']=gray; Rr=max(ax)/2
     def _bound(method):
@@ -452,6 +463,14 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
     o.update(ok=True,clean=clean,cx=cx,cy=cy,pts=pts,miss=miss,cpt=cpt,up=up,lo=lo,Rr=Rr,hiconf=hi,
              nc=100*np.nanstd(R)/np.nanmean(R) if vm.sum()>30 else np.nan,
              cov=100*vm.mean(), dia=2*np.nanmean(R) if vm.any() else np.nan, prof=R, method=boundary)
+    if o['locator']=='carried':
+        # carried-over locator: accept only if OUR boundary is sound; then refit the ellipse from this frame's
+        # own valid points so the next frame inherits an up-to-date position, not a stale one
+        if not (o['cov']>=40 and np.isfinite(o['nc']) and o['nc']<8 and (~miss).sum()>=60):
+            o['ok']=False; o['reject']='carried locator failed boundary QC'; return o
+        try:
+            (ex,ey),(ea,eb),eang=cv2.fitEllipse(pts[~miss].astype(np.float32)); o['ellipse']=((ex,ey),(ea,eb),eang)
+        except Exception: pass
     if 'alt' in o:                                  # the other method's profile, about the SAME centre
         p2=o['alt']['pts']; d2x=p2[:,0]-cx; d2y=p2[:,1]-cy
         R2=radius_profile(np.degrees(np.arctan2(d2y,d2x))%360,np.hypot(d2x,d2y),o['alt']['miss'])
@@ -584,6 +603,10 @@ class Main(W.QMainWindow):
         self.spMin=W.QSpinBox(); self.spMin.setRange(5,200); self.spMin.setValue(20); self.spMin.valueChanged.connect(self.remakeDet)
         self.spMax=W.QSpinBox(); self.spMax.setRange(50,400); self.spMax.setValue(250); self.spMax.valueChanged.connect(self.remakeDet)
         self._add(f1,"pupil size min",self.spMin); self._add(f1,"pupil size max",self.spMax)
+        self.slMinConf,self.lblMinConf=self._srow(f1,"detector min conf %",0,100,55)
+        self._rowOf[self.slMinConf][0].setToolTip("Detector2D only LOCATES the pupil. Below this confidence (or when it finds nothing) the\n"
+                                                  "last good ellipse from <=15 frames ago is used instead, and the frame must pass our own\n"
+                                                  "boundary QC (coverage >= 40 %, non-circularity < 8 %). Readout shows 'locator: carried'.")
         self.cbLimb=W.QCheckBox("detect limbus (iris edge = the eye's fixed scale)"); self.cbLimb.setChecked(True); self.cbLimb.stateChanged.connect(self.redraw)
         self.cbLimb.setToolTip("Side arcs only (lids cover the top/bottom); centre height held at the pupil's.\nIts radius scales He's lid shapes.")
         self._add(f1,None,self.cbLimb)
@@ -804,6 +827,7 @@ class Main(W.QMainWindow):
             self.cbCenter.setCurrentText(pa.get("center_method","detector")); self.cbCompare.setChecked(pa.get("compare_boundary",True))
             self.slSpike.blockSignals(True); self.slSpike.setValue(int(pa.get("spike_tol_px",6))); self.slSpike.blockSignals(False)
             self.slLidBand.blockSignals(True); self.slLidBand.setValue(int(pa.get("lid_margin_px",6))); self.slLidBand.blockSignals(False)
+            self.slMinConf.blockSignals(True); self.slMinConf.setValue(int(pa.get("detector_min_conf_pct",55))); self.slMinConf.blockSignals(False)
             self.slBlinkPad.blockSignals(True); self.slBlinkPad.setValue(int(pa.get("blink_margin",2))); self.lblBlinkPad.setText(str(self.slBlinkPad.value())); self.slBlinkPad.blockSignals(False)
             self.cbShowAlt.setChecked(pa.get("show_other_boundary",True)); self.cbShowCtrs.setChecked(pa.get("show_centers",False))
             self.cbHeVer.setCurrentIndex(1 if str(pa.get("he_filter","2008")).startswith("2009") else 0)
@@ -941,7 +965,8 @@ class Main(W.QMainWindow):
                     limbus=self.cbLimb.isChecked(),he_shape=self._heShape(),
                     he_ver="2009" if self.cbHeVer.currentIndex()==1 else "2008",
                     center=self.cbCenter.currentText(),        # compare: only the live view (see redraw)
-                    spike_px=float(self.slSpike.value()),lid_band=float(self.slLidBand.value()))
+                    spike_px=float(self.slSpike.value()),lid_band=float(self.slLidBand.value()),
+                    min_conf=self.slMinConf.value()/100.0)
     def _row2(self,a,b):
         w=W.QWidget(); h=W.QHBoxLayout(w); h.setContentsMargins(0,0,0,0); h.addWidget(a,2); h.addWidget(b,1); return w
     # ---- manual lid placement (human-in-the-loop) ----
@@ -1133,6 +1158,14 @@ class Main(W.QMainWindow):
         self.calib['blink']=lab
         self.calib['events']=np.array([(max(0,s-m),min(N-1,e+m),k) for s,e,k in self.calib['core']],int).reshape(-1,3)
         if hasattr(self,'cur'): self._drawTimeline(); self.redraw()
+    CARRY_FRAMES=15                                   # how far (frames) a good ellipse may be carried as locator
+    def _prevEl(self,i):
+        """Last good ellipse, if it is from within CARRY_FRAMES of frame i and i is not a full blink."""
+        pe=getattr(self,'_lastEl',None)
+        if pe is None or self._blinkAt(i)==2 or abs(i-pe[0])>self.CARRY_FRAMES: return None
+        return pe[1]
+    def _keepEl(self,a,i):
+        if a.get('ok') and a.get('ellipse') is not None: self._lastEl=(i,a['ellipse'])
     def _blinkAt(self,i):
         if self.calib is None or i<0 or i>=len(self.calib['blink']): return 0
         return int(self.calib['blink'][i])
@@ -1256,7 +1289,8 @@ class Main(W.QMainWindow):
         if self._need_base:                            # points just placed/changed: THIS frame is the click frame
             self._need_base=False
             if self.manual_up is not None: self._captureLidRef(self.cur)
-        a=analyze(self.cur,self.det,**self._params(self.cur),compare=self.cbCompare.isChecked()); self._lastA=a
+        a=analyze(self.cur,self.det,**self._params(self.cur),compare=self.cbCompare.isChecked(),prev_el=self._prevEl(self.fi)); self._lastA=a
+        self._keepEl(a,self.fi)
         if self._manualOn() and self.cbTrackLid.isChecked() and self.lid_ref is not None:
             dx,dy,sc,lost=self._lidShift
             self.lblLidNote.setText(self.lblLidNote.text()+"\nTracking vs click frame %d: shift x %+.0f, y %+.0f px, match %.2f%s"
@@ -1325,7 +1359,9 @@ class Main(W.QMainWindow):
                                  ("limbus: not found (He scale falls back to %.2f x pupil)"%IRIS_PER_PUPIL if self.cbLimb.isChecked() else "limbus: off"))
         else:
             self.lblNC.setText("non-circularity: --"); self.lblDia.setText("diameter: --"); self.lblCov.setText("coverage: -- (no pupil/blink)"); self.lblHi.setText("high-confidence: --")
-        self.lblConf.setText("confidence: %.2f"%a['conf'])
+        self.lblConf.setText("confidence: %.2f%s"%(a['conf'],
+            "   (locator: carried from frame %d)"%self._lastEl[0] if a.get('ok') and a.get('locator')=='carried' and getattr(self,'_lastEl',None) else
+            ("   (%s)"%a['reject'] if a.get('reject') else "")))
         bk=self._blinkAt(self.fi)
         if bk:                                          # blink from the calibration pass: say so on the frame
             txt={2:"BLINK (excluded from measures)",1:"PARTIAL BLINK (lid over pupil; masked, flagged)",
@@ -1361,7 +1397,7 @@ class Main(W.QMainWindow):
                       "show_delta":self.cbDelta.isChecked(),"show_missing":self.cbMiss.isChecked(),"show_eyelid":self.cbLid.isChecked(),
                       "show_center":self.cbCen.isChecked(),"mark_stuck":self.cbStuck.isChecked(),
                       "detect_limbus":self.cbLimb.isChecked(),"show_limbus":self.cbShowLimb.isChecked(),"he_shape":self.cbHeShape.currentText(),"he_filter":self.cbHeVer.currentText(),
-                      "center_method":self.cbCenter.currentText(),"compare_boundary":self.cbCompare.isChecked(),"blink_margin":self.slBlinkPad.value(),"spike_tol_px":self.slSpike.value(),"lid_margin_px":self.slLidBand.value(),
+                      "center_method":self.cbCenter.currentText(),"compare_boundary":self.cbCompare.isChecked(),"blink_margin":self.slBlinkPad.value(),"spike_tol_px":self.slSpike.value(),"lid_margin_px":self.slLidBand.value(),"detector_min_conf_pct":self.slMinConf.value(),
                       "show_other_boundary":self.cbShowAlt.isChecked(),"show_centers":self.cbShowCtrs.isChecked(),
                       "pupil_size_min":self.spMin.value(),"pupil_size_max":self.spMax.value(),
                       "manual_lid":{"active":self.manual_up is not None,"n_points":len(self.manual_pts),"placing":self.bPlaceLid.isChecked(),
@@ -1405,7 +1441,7 @@ class Main(W.QMainWindow):
         for i in range(self.n):
             g=self.frame(i)
             if g is None: break
-            pa['manual_up']=self._lidFor(g); a=analyze(g,self.det,**pa)
+            pa['manual_up']=self._lidFor(g); a=analyze(g,self.det,**pa,prev_el=self._prevEl(i)); self._keepEl(a,i)
             tr=self._manualOn() and self.cbTrackLid.isChecked() and self.lid_ref is not None
             dx,dy,sc,lost=self._lidShift
             bk=self._blinkAt(i); ok=a['ok'] and bk!=2       # full blink: measures left blank (no pupil to measure)
@@ -1414,9 +1450,10 @@ class Main(W.QMainWindow):
                 "%.1f"%a['cx'] if ok else "","%.1f"%a['cy'] if ok else "",
                 "%.2f"%a['nc'] if ok and np.isfinite(a['nc']) else "","%.0f"%a['cov'] if ok else "",
                 "%.0f"%dy if tr else "","%.3f"%sc if tr else "","%d"%lost if tr else "",
-                ("%d"%bk) if self.calib is not None else "","%.3f"%op if op is not None else "","%.3f"%lc if lc is not None else ""))
+                ("%d"%bk) if self.calib is not None else "","%.3f"%op if op is not None else "","%.3f"%lc if lc is not None else "")
+                +",%s,%.3f"%(a.get('locator','') if a['ok'] else "",a['conf']))
             if i%25==0: self.prog.setValue(i); self.lblStat.setText("tracking %d/%d"%(i,self.n)); W.QApplication.processEvents()
-        open(p,"w").write("frame,t_s,cx,cy,noncirc_pct,coverage_pct,lid_dy_px,lid_match,lid_lost,blink,openness_irisdiam,lid_cover\n"+"\n".join(rows))
+        open(p,"w").write("frame,t_s,cx,cy,noncirc_pct,coverage_pct,lid_dy_px,lid_match,lid_lost,blink,openness_irisdiam,lid_cover,locator,detector_conf\n"+"\n".join(rows))
         self.prog.setValue(self.n); self.lblStat.setText("saved "+os.path.basename(p)); self.goto(self.fi)
     def exportVid(self):
         if self.cap is None: return
@@ -1427,7 +1464,7 @@ class Main(W.QMainWindow):
         for i in range(self.n):
             g=self.frame(i)
             if g is None: break
-            pa['manual_up']=self._lidFor(g); a=analyze(g,self.det,**pa); vis=cv2.cvtColor(a.get('img',g),cv2.COLOR_GRAY2BGR)
+            pa['manual_up']=self._lidFor(g); a=analyze(g,self.det,**pa,prev_el=self._prevEl(i)); self._keepEl(a,i); vis=cv2.cvtColor(a.get('img',g),cv2.COLOR_GRAY2BGR)
             if a['ok']:
                 for j,(px,py) in enumerate(a['pts']): cv2.circle(vis,(int(px),int(py)),2,(0,0,255) if a['miss'][j] else (0,255,0),-1)
                 cv2.drawMarker(vis,(int(a['cx']),int(a['cy'])),(0,0,255),cv2.MARKER_CROSS,20,2)
