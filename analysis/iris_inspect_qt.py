@@ -328,7 +328,7 @@ def grad_edge_boundary(img,cx,cy,A,B,phi,glint_th=200,win=28,min_grad=1.5,nang=3
         pts.append((cx+rstar*np.cos(th),cy+rstar*np.sin(th))); gm.append(False)
     return np.array(pts,float), np.array(gm,bool)
 
-def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_pct=8, flatten=False, flat_strength=1.0, manual_up=None, flat_scope="global", conf_thr=35, depth_scale=200, boundary="gradient", track_manual=False, track_base=0.0, grad_win=28, grad_min=1.5, limbus=True, he_shape=None, he_ver="2008", center="detector", compare=False):
+def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_pct=8, flatten=False, flat_strength=1.0, manual_up=None, flat_scope="global", conf_thr=35, depth_scale=200, boundary="gradient", track_manual=False, track_base=0.0, grad_win=28, grad_min=1.5, limbus=True, he_shape=None, he_ver="2008", center="detector", compare=False, spike_px=6.0):
     raw=gray                                       # keep the ORIGINAL (pre-flatten) for confidence scoring
     sm=cv2.resize(gray,None,fx=SCALE,fy=SCALE,interpolation=cv2.INTER_AREA)
     r=det.detect(sm); el=r.get('ellipse',{}); conf=r.get('confidence',0)
@@ -400,7 +400,21 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
             if up is not None: m_|=p_[:,1]<np.polyval(up,p_[:,0])   # above upper lid = occluded (red)
             if lo is not None: m_|=p_[:,1]>np.polyval(lo,p_[:,0])   # below lower lid = occluded (red)
         return m_
-    miss=_occluded(pts,gm)
+    def _spikes(p_,m_):
+        """Isolated radial SPIKES among the valid points: |r - median r of valid neighbours within +-6 deg| >
+        max(spike_px, 4*robust scatter). A real boundary is smooth over a few degrees; a 20 px jump over 3 deg
+        is the edge search grabbing something else (e.g. a glint's halo just outside the glare mask, BN f7)."""
+        sp=np.zeros(len(p_),bool)
+        if spike_px<=0 or (~m_).sum()<20: return sp
+        th=np.degrees(np.arctan2(p_[:,1]-cy,p_[:,0]-cx))%360; r=np.hypot(p_[:,0]-cx,p_[:,1]-cy)
+        v=np.where(~m_)[0]; tv=th[v]; rv=r[v]; dev=np.zeros(len(v))
+        for j in range(len(v)):
+            d=np.abs(((tv-tv[j]+180)%360)-180); nb=(d<=6.0)&(d>0)
+            dev[j]=rv[j]-np.median(rv[nb]) if nb.sum()>=3 else 0.0
+        tol=max(spike_px,4*1.4826*np.median(np.abs(dev)))
+        sp[v[np.abs(dev)>tol]]=True
+        return sp
+    miss=_occluded(pts,gm); spk=_spikes(pts,miss); miss=miss|spk; o['spike']=spk
     # ---- centre: every method computed on the VALID points (compare them); the chosen one is used ----
     ctrs=pupil_centers(pts[~miss],(cx,cy),ax,ang)
     o['centers']=ctrs; o['det_c']=(cx,cy)
@@ -416,7 +430,7 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
     if compare:
         alt="intensity" if boundary=="gradient" else "gradient"; B2=_bound(alt)
         if B2 is not None:
-            p2,g2,_=B2; m2=_occluded(p2,g2); o['alt']=dict(method=alt,pts=p2,miss=m2)
+            p2,g2,_=B2; m2=_occluded(p2,g2); m2=m2|_spikes(p2,m2); o['alt']=dict(method=alt,pts=p2,miss=m2)
     # ---- confidence zones: how REAL is the edge? measured on the RAW (pre-flatten) frame, because
     # brightening a shadow reconstructs signal it doesn't have ("absence of light = absence of info").
     # confidence = radial contrast (iris just outside minus pupil just inside). Low where shadow/glare
@@ -602,6 +616,9 @@ class Main(W.QMainWindow):
         # 4 · OCCLUSION: boundary points hidden by glare or eyelid become MISSING (red), never guessed
         g4=section("4 · OCCLUSION  (red = missing)"); f4=W.QFormLayout(g4)
         self.slGlare,self.lblGlare=self._srow(f4,"glare mask ± px",0,20,3)
+        self.slSpike,self.lblSpike=self._srow(f4,"spike tolerance px",0,30,6,lambda v:"off" if v==0 else str(v))
+        self._rowOf[self.slSpike][0].setToolTip("A boundary point whose radius differs from its neighbours' (within ±6°) by more than this\n"
+                                                "is a SPIKE (purple, missing): e.g. the edge search catching a glint halo. 0 = off.")
         self.manual_up=None; self.manual_pts=[]; self.manual_base=0.0; self._need_base=False; self.lid_ref=None; self._lidShift=(0.0,0.0,1.0,False)
         self.zoom=1.0; self.cx_v=None; self.cy_v=None; self._cropXY=(0,0); self._panstart=None
         # eyelid: automatic detector, optionally overridden by a human-placed lid. Switching the override off
@@ -738,7 +755,7 @@ class Main(W.QMainWindow):
         if a=="goto": self.goto(int(args.get("frame",self.fi)))
         elif a=="step": self.goto(self.fi+int(args.get("delta",1)))
         elif a=="set":
-            sl={"dark_offset":self.slDark,"glint_thresh":self.slGl,"glare_mask_px":self.slGlare,
+            sl={"dark_offset":self.slDark,"glint_thresh":self.slGl,"glare_mask_px":self.slGlare,"spike_tol_px":self.slSpike,
                 "shadow_reject_pct":self.slRej,"flatten_strength_pct":self.slFlat,"min_edge_contrast":self.slConf,
                 "shadow_depth_px":self.slDepth,"pupil_size_min":self.spMin,"pupil_size_max":self.spMax,
                 "grad_window_px":self.slWin}
@@ -774,6 +791,7 @@ class Main(W.QMainWindow):
                 self.cbCenter,self.cbCompare,self.cbShowAlt,self.cbShowCtrs)
             for w in ws: w.blockSignals(True)
             self.cbCenter.setCurrentText(pa.get("center_method","detector")); self.cbCompare.setChecked(pa.get("compare_boundary",True))
+            self.slSpike.blockSignals(True); self.slSpike.setValue(int(pa.get("spike_tol_px",6))); self.slSpike.blockSignals(False)
             self.slBlinkPad.blockSignals(True); self.slBlinkPad.setValue(int(pa.get("blink_margin",2))); self.lblBlinkPad.setText(str(self.slBlinkPad.value())); self.slBlinkPad.blockSignals(False)
             self.cbShowAlt.setChecked(pa.get("show_other_boundary",True)); self.cbShowCtrs.setChecked(pa.get("show_centers",False))
             self.cbHeVer.setCurrentIndex(1 if str(pa.get("he_filter","2008")).startswith("2009") else 0)
@@ -888,7 +906,8 @@ class Main(W.QMainWindow):
                     grad_win=self.slWin.value(),grad_min=self.slMinG.value()/10.0,
                     limbus=self.cbLimb.isChecked(),he_shape=self._heShape(),
                     he_ver="2009" if self.cbHeVer.currentIndex()==1 else "2008",
-                    center=self.cbCenter.currentText())        # compare: only the live view (see redraw)
+                    center=self.cbCenter.currentText(),        # compare: only the live view (see redraw)
+                    spike_px=float(self.slSpike.value()))
     def _row2(self,a,b):
         w=W.QWidget(); h=W.QHBoxLayout(w); h.setContentsMargins(0,0,0,0); h.addWidget(a,2); h.addWidget(b,1); return w
     # ---- manual lid placement (human-in-the-loop) ----
@@ -1211,10 +1230,12 @@ class Main(W.QMainWindow):
         else:
             vis=cv2.cvtColor(a.get('img',self.cur),cv2.COLOR_GRAY2BGR)
         if a['ok']:
-            pts=a['pts']; miss=a['miss']; cpt=a.get('cpt'); showc=self.cbConf.isChecked()
+            pts=a['pts']; miss=a['miss']; cpt=a.get('cpt'); showc=self.cbConf.isChecked(); spk=a.get('spike')
             if not delta_mode:
                 for j,(px,py) in enumerate(pts):
-                    if miss[j]:
+                    if spk is not None and spk[j]:
+                        if self.cbMiss.isChecked(): cv2.circle(vis,(int(px),int(py)),3,(255,0,200),-1)   # purple = spike (rejected)
+                    elif miss[j]:
                         if self.cbMiss.isChecked(): cv2.circle(vis,(int(px),int(py)),2,(0,0,255),-1)
                     elif showc and cpt is not None and cpt[j]==1:
                         cv2.circle(vis,(int(px),int(py)),2,(0,170,255),-1)   # amber = low confidence (reconstructed)
@@ -1291,7 +1312,7 @@ class Main(W.QMainWindow):
                       "show_delta":self.cbDelta.isChecked(),"show_missing":self.cbMiss.isChecked(),"show_eyelid":self.cbLid.isChecked(),
                       "show_center":self.cbCen.isChecked(),"mark_stuck":self.cbStuck.isChecked(),
                       "detect_limbus":self.cbLimb.isChecked(),"show_limbus":self.cbShowLimb.isChecked(),"he_shape":self.cbHeShape.currentText(),"he_filter":self.cbHeVer.currentText(),
-                      "center_method":self.cbCenter.currentText(),"compare_boundary":self.cbCompare.isChecked(),"blink_margin":self.slBlinkPad.value(),
+                      "center_method":self.cbCenter.currentText(),"compare_boundary":self.cbCompare.isChecked(),"blink_margin":self.slBlinkPad.value(),"spike_tol_px":self.slSpike.value(),
                       "show_other_boundary":self.cbShowAlt.isChecked(),"show_centers":self.cbShowCtrs.isChecked(),
                       "pupil_size_min":self.spMin.value(),"pupil_size_max":self.spMax.value(),
                       "manual_lid":{"active":self.manual_up is not None,"n_points":len(self.manual_pts),"placing":self.bPlaceLid.isChecked(),
