@@ -708,6 +708,11 @@ class Main(W.QMainWindow):
         self.axR.set_xlim(0,360); self.axR.set_xticks(range(0,361,45)); self.axR.tick_params(labelsize=8)
         self.axR.set_xlabel("angle (deg; 0 = right, 90 = down, 270 = up)",fontsize=8); self.axR.set_ylabel("radius px",fontsize=8)
         self.axR.grid(alpha=0.3)
+        # linked selection: one angle shared by the plot (vertical line + markers) and the image (a ray)
+        self.selAng=None; self._lastA=None
+        self.selLine=self.axR.axvline(np.nan,color="#1f6fd1",lw=1.2)
+        self.selMk,=self.axR.plot([],[],'o',ms=6,mfc='none',mec="#1f6fd1",mew=1.5)
+        self.figc.mpl_connect('button_press_event',self._plotClick)
         self.view.mousePressEvent=self.onViewClick
         self.view.wheelEvent=self.onWheel
         self.view.mouseMoveEvent=self.onViewDrag
@@ -882,7 +887,29 @@ class Main(W.QMainWindow):
             for l in (self.lnP,self.lnA): l.set_data([],[])
             for l in (self.lnPm,self.lnAm): l.set_ydata([np.nan]*2)
             self.axR.set_title("no pupil" if not self._blinkAt(self.fi) else "no pupil (blink)",fontsize=8.5)
+        # selected angle (from a click on the plot or on the image)
+        s=self.selAng
+        self.selLine.set_xdata([np.nan]*2 if s is None else [s]*2)
+        if s is not None and a.get('ok'):
+            k=int(s)%NANG; ys=[a['prof'][k]]+([a['alt']['prof'][k]] if a.get('alt') is not None and 'prof' in a['alt'] else [])
+            self.selMk.set_data([s+0.5]*len(ys),ys)
+        else: self.selMk.set_data([],[])
+        self.axR.set_xlabel("angle (deg; 0 = right, 90 = down, 270 = up)"+("   |  "+self._selInfo(a) if s is not None else
+                            "   |  click the plot or the image to link a location (right-click clears)"),fontsize=8)
         self.figc.draw_idle()
+    def _selInfo(self,a):
+        """Text for the selected angle: radius of each boundary method there (NaN = missing at that angle)."""
+        if self.selAng is None or not a.get('ok'): return ""
+        k=int(self.selAng)%NANG; r1=a['prof'][k]; t="  angle %.0f°: %s r=%s"%(self.selAng,a['method'],"%.1f"%r1 if np.isfinite(r1) else "missing")
+        if a.get('alt') is not None and 'prof' in a['alt']:
+            r2=a['alt']['prof'][k]; t+=", %s r=%s"%(a['alt']['method'],"%.1f"%r2 if np.isfinite(r2) else "missing")
+        return t
+    def _plotClick(self,ev):
+        """Click on the r(theta) plot -> select that angle (shown on the image as a ray). Right-click clears."""
+        if ev.inaxes is not self.axR: return
+        if ev.button==3: self.selAng=None
+        elif ev.xdata is not None: self.selAng=float(np.clip(ev.xdata,0,359.999))
+        self.redraw()
     LID_MODES=(("off","off"),("shadow","shadow"),("slit","slit"),("lid","lid [He]"),("lid+lash","lid+lash [He]"),("contact","contact"))
     def _mode(self): return self.cbMode.currentData()
     def _setMode(self,key):
@@ -986,9 +1013,16 @@ class Main(W.QMainWindow):
             cx=self.cx_v if self.cx_v is not None else self._visHW[1]/2+self._cropXY[0]
             cy=self.cy_v if self.cy_v is not None else self._visHW[0]/2+self._cropXY[1]
             self._panstart=(e.pos().x(),e.pos().y(),cx,cy); return
-        if not self.bPlaceLid.isChecked(): return
         ix,iy=self._labelToImg(e.pos().x(),e.pos().y())
         if ix is None: return
+        if not self.bPlaceLid.isChecked():
+            # click on the image -> select the angle of that point about the measurement centre (shown on the
+            # r(theta) plot); right-click clears. Angle convention as the plot: 0 = right, 90 = down.
+            a=self._lastA
+            if e.button()==C.Qt.RightButton: self.selAng=None
+            elif e.button()==C.Qt.LeftButton and a is not None and a.get('ok'):
+                self.selAng=float(np.degrees(np.arctan2(iy-a['cy'],ix-a['cx']))%360)
+            self.redraw(); return
         if e.button()==C.Qt.RightButton:
             if self.manual_pts: self.manual_pts.pop()
         else: self.manual_pts.append((ix,iy))
@@ -1215,7 +1249,7 @@ class Main(W.QMainWindow):
         if self._need_base:                            # points just placed/changed: THIS frame is the click frame
             self._need_base=False
             if self.manual_up is not None: self._captureLidRef(self.cur)
-        a=analyze(self.cur,self.det,**self._params(self.cur),compare=self.cbCompare.isChecked())
+        a=analyze(self.cur,self.det,**self._params(self.cur),compare=self.cbCompare.isChecked()); self._lastA=a
         if self._manualOn() and self.cbTrackLid.isChecked() and self.lid_ref is not None:
             dx,dy,sc,lost=self._lidShift
             self.lblLidNote.setText(self.lblLidNote.text()+"\nTracking vs click frame %d: shift x %+.0f, y %+.0f px, match %.2f%s"
@@ -1253,6 +1287,14 @@ class Main(W.QMainWindow):
                     cv2.drawMarker(vis,(int(round(qx)),int(round(qy))),col,cv2.MARKER_TILTED_CROSS,14,2)
                     cv2.putText(vis,nm,(int(qx)+10,int(qy)-8+16*i),cv2.FONT_HERSHEY_SIMPLEX,0.45,col,1)
             if self.cbCen.isChecked(): cv2.drawMarker(vis,(int(a['cx']),int(a['cy'])),(0,0,255),cv2.MARKER_CROSS,20,2)
+            if self.selAng is not None:                   # linked selection: the selected angle as a ray
+                t=np.radians(self.selAng); ux,uy=np.cos(t),np.sin(t); L=1.35*a['Rr']
+                cv2.line(vis,(int(a['cx']),int(a['cy'])),(int(a['cx']+L*ux),int(a['cy']+L*uy)),(209,111,31),2)
+                k=int(self.selAng)%NANG
+                for prof,col in ((a['prof'],(0,255,0)),(a['alt']['prof'] if a.get('alt') is not None and 'prof' in a['alt'] else None,(20,130,240))):
+                    if prof is not None and np.isfinite(prof[k]):
+                        rr=prof[k]; cv2.circle(vis,(int(a['cx']+rr*ux),int(a['cy']+rr*uy)),9,col,2)
+                cv2.putText(vis,"%.0f deg"%self.selAng,(int(a['cx']+L*ux)+8,int(a['cy']+L*uy)),cv2.FONT_HERSHEY_SIMPLEX,0.8,(209,111,31),2)
             if self.cbLid.isChecked():
                 xr=np.arange(int(a['cx']-1.3*a['Rr']),int(a['cx']+1.3*a['Rr']))
                 for co in (a['up'],a['lo']):
