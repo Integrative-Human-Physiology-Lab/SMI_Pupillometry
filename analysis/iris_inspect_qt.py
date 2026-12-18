@@ -368,18 +368,22 @@ class Main(W.QMainWindow):
 
         # 5 · EDGE CONFIDENCE: how real is each edge point (radial contrast on the RAW frame)
         g5=section("5 · EDGE CONFIDENCE  (amber = low)"); f5=W.QFormLayout(g5)
-        self.slConf,self.lblConfT=self._srow(f5,"min edge contrast",5,90,35)
+        self.cbConf=W.QCheckBox("mark low-confidence points (amber)"); self.cbConf.stateChanged.connect(self.redraw)
+        self._add(f5,None,self.cbConf)
+        self.slConf,self.lblConfT=self._srow(f5,"   min edge contrast",5,90,35)
+        hint(f5).setText("Edge contrast = iris just outside minus pupil just inside, measured on the RAW frame. "
+                         "Below the minimum = amber (edge reconstructed or uncertain). The threshold always feeds "
+                         "the high-confidence % readout, even when the amber marking is hidden.")
         sv.addWidget(g5)
 
         # DISPLAY: overlays only, never change the numbers
         g6=section("DISPLAY  (overlays only)"); f6=W.QFormLayout(g6)
         self.cbMiss=W.QCheckBox("missing points (red)"); self.cbMiss.setChecked(True)
-        self.cbConf=W.QCheckBox("low-confidence points (amber)")
         self.cbLid=W.QCheckBox("eyelid line"); self.cbLid.setChecked(True)
         self.cbCen=W.QCheckBox("center"); self.cbCen.setChecked(True)
         self.cbStuck=W.QCheckBox("repaired stuck pixels (cyan)"); self.cbStuck.setChecked(True)
         self.cbDelta=W.QCheckBox("flatten Δ heatmap"); self.cbDelta.setToolTip("red = brightened, blue = darkened by flatten")
-        for c in (self.cbMiss,self.cbConf,self.cbLid,self.cbCen,self.cbStuck,self.cbDelta):
+        for c in (self.cbMiss,self.cbLid,self.cbCen,self.cbStuck,self.cbDelta):
             c.stateChanged.connect(self.redraw); self._add(f6,None,c)
         sv.addWidget(g6); sv.addStretch(1)
 
