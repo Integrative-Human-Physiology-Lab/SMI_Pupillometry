@@ -36,19 +36,32 @@ def _lash_suppress(band,L=7,p=2):
 # Units: Fig. 9 units, 100 units = one iris radius. Lower lid: the paper uses three other learned models;
 # here the upper models mirrored (assumption, not from the paper).
 HE_MODELS=((0.0002,0.16),(0.001,0.0),(0.0002,-0.16))     # (curvature, tilt) per model, y grows DOWN
-IRIS_PER_PUPIL=1.75   # no limbus yet: iris radius ~ 1.75 x pupil radius sets the model scale (approx.)
+IRIS_PER_PUPIL=1.53   # fallback when the limbus isn't found: BN median limbus/pupil radius (2026-12-18)
+HE_USER_TILTS=(-0.08,0.0,0.08)   # a user-given lid shape becomes 3 models: as drawn, and tilted +-0.08
 
-def he_histogram_filter(xs,ys,cx,Riris,upper=True,keep=5.0):
+def he_models(cx,Riris,upper=True,shape=None):
+    """He models as pixel parabolas y = a*(x-cx)^2 + t*(x-cx) (offset free: step 4 finds it).
+    shape=None: the three Fig. 9a models scaled by the iris radius (100 units = Riris).
+    shape=(a,b,c) polynomial: the USER's lid shape (e.g. the manual lid), as drawn and tilted +-0.08,
+    in pixels, so no scaling guess is involved."""
+    sg=1.0 if upper else -1.0      # image y grows DOWN: upper lid y=+a*u^2 (top at centre), lower y=-a*u^2
+    if shape is not None:
+        a,b,_=shape; t0=2*a*cx+b
+        return [(a if upper else -a, t0+dt) for dt in HE_USER_TILTS]
+    s=max(Riris,1.0)/100.0
+    return [(sg*A/s, T) for A,T in HE_MODELS]
+
+def he_histogram_filter(xs,ys,cx,Riris,upper=True,keep=5.0,shape=None):
     """He 2009 step 4. For each model M_i, D_i = M_i - E_raw per column. If E_raw has M_i's shape, D_i is
     a horizontal line -> one sharp histogram peak; the model with the highest (Gaussian-smoothed) peak is
-    the shape guess, and only points with D within +-keep units of that peak are kept. Returns (mask, model)."""
+    the shape guess, and only points with D within +-keep units of that peak are kept (1 unit = Riris/100
+    px, the Fig. 9 scale; also the histogram bin). Returns (mask, model index)."""
     xs=np.asarray(xs,float); ys=np.asarray(ys,float)
     if len(xs)<15: return None,None
-    s=max(Riris,1.0)/100.0; u=(xs-cx)/s; E=ys/s
-    sg=1.0 if upper else -1.0      # image y grows DOWN: upper lid y=+a*u^2 (top at centre), lower y=-a*u^2
+    s=max(Riris,1.0)/100.0; dx=xs-cx
     g=np.exp(-0.5*np.arange(-3,4)**2); g/=g.sum(); best=None
-    for k,(a,t) in enumerate(HE_MODELS):
-        D=(sg*a*u*u+t*u)-E
+    for k,(a,t) in enumerate(he_models(cx,Riris,upper,shape)):
+        D=(a*dx*dx+t*dx-ys)/s
         bins=np.arange(np.floor(D.min())-1,np.ceil(D.max())+2,1.0)
         h=np.convolve(np.histogram(D,bins)[0].astype(float),g,mode='same'); j=int(np.argmax(h))
         if best is None or h[j]>best[0]: best=(h[j],k,0.5*(bins[j]+bins[j+1]),D)
@@ -96,7 +109,7 @@ def slit_fit(img,cx,cy,Rr,run=4,frac=0.6):
         if slit is not None: xs.append(x); ys.append(slit)
     return _fit_parabola_constrained(xs,ys,cx,amax=0.006,smax=0.6)
 
-def lid_fit(gray,cx,cy,Rr,upper=True,pick="strong",lash=False,thr=40,he=True,keep=5.0,info=None,ell=None,on_pupil=0.03):
+def lid_fit(gray,cx,cy,Rr,upper=True,pick="strong",lash=False,thr=40,he=True,keep=5.0,info=None,ell=None,on_pupil=0.03,Riris=None,shape=None):
     """He 2009 eyelid localization: ROI -> (lash) rank filter -> per-column Sobel-y edge (one point per
     column) -> histogram filter -> parabola. pick='strong' = max gradient (lid margin); pick='contact' =
     LOWEST strong edge = the lid-eyeball slit closest to the eye. he=False = the old RANSAC fit (comparison
@@ -136,10 +149,45 @@ def lid_fit(gray,cx,cy,Rr,upper=True,pick="strong",lash=False,thr=40,he=True,kee
             if col[k]>thr: xs.append(xlo+j); ys.append(rlo+k)            # strongest edge = margin
     if not he: return _fit_parabola_constrained(xs,ys,cx)
     xs=np.asarray(xs,float); ys=np.asarray(ys,float)
-    m,model=he_histogram_filter(xs,ys,cx,IRIS_PER_PUPIL*Rr,upper,keep)
+    m,model=he_histogram_filter(xs,ys,cx,Riris if Riris else IRIS_PER_PUPIL*Rr,upper,keep,shape)
     if m is None or m.sum()<15: return None
     if info is not None: info.update(raw=np.stack([xs,ys],1),kept=m,model=model)
     return np.polyfit(xs[m],ys[m],2)
+def limbus_fit(gray,cx,cy,Rp,glint_th=200,rmin=1.2,rmax=2.6,sector=30,min_grad=1.0):
+    """Limbus (iris -> sclera boundary), from limbus_prototype.py. Rays from the pupil centre, only in the
+    LATERAL sectors (+-sector deg about horizontal: lids and lashes cover the iris top/bottom); on each ray
+    the steepest dark->bright step (iris darker than sclera) between rmin and rmax pupil radii, glints
+    ignored. Two near-vertical side arcs fix the horizontal centre and the radius but NOT the vertical
+    centre (a free fit drifted ~150 px up onto lashes on BN), so the centre height is held at the pupil
+    centre's: fit x^2+(y-cy)^2 = 2*lx*x + (R^2-lx^2), then refit after dropping outliers.
+    Returns dict(lx,ly,R,pts,inl) or None. The limbus does not move with the iris muscles, so its radius
+    is the eye's fixed scale (and, once its vertical centre is measured, the gaze reference)."""
+    H,W=gray.shape; gb=cv2.GaussianBlur(gray,(0,0),2.5).astype(np.float32)
+    angs=np.radians(np.r_[np.arange(-sector,sector+1,1.0),np.arange(180-sector,180+sector+1,1.0)])
+    rr=np.arange(rmin*Rp,rmax*Rp,1.0); pts=[]
+    for a in angs:
+        xs=cx+rr*np.cos(a); ys=cy+rr*np.sin(a); ok=(xs>=1)&(xs<W-1)&(ys>=1)&(ys<H-1)
+        if ok.sum()<20: continue
+        xi=xs[ok].astype(int); yi=ys[ok].astype(int); v=gb[yi,xi]
+        gr=np.gradient(v); gr[(gray[yi,xi]>glint_th)|(np.r_[gray[yi,xi][1:],0]>glint_th)]=0
+        if gr.max()<min_grad: continue
+        # FIRST strong step outward (>= half the ray's max), not the strongest: the limbus is the first big
+        # dark->bright step out of the iris; lashes/lid edges lie FURTHER out and are often stronger.
+        strong=np.where(gr>=max(0.5*gr.max(),min_grad))[0]; k=int(strong[0])
+        while k+1<len(gr) and gr[k+1]>gr[k]: k+=1       # climb to that step's own peak
+        pts.append((xs[ok][k],ys[ok][k]))
+    if len(pts)<20: return None
+    P=np.array(pts,float); inl=np.ones(len(P),bool)
+    ly=cy
+    for _ in range(3):                                 # circle with centre height = pupil's; reject outliers
+        A=np.c_[2*P[inl,0],np.ones(inl.sum())]; b=P[inl,0]**2+(P[inl,1]-ly)**2
+        (lx,c),*_=np.linalg.lstsq(A,b,rcond=None); R=np.sqrt(max(c+lx*lx,1.0))
+        res=np.abs(np.hypot(P[:,0]-lx,P[:,1]-ly)-R); inl=res<max(2.5*np.median(res[inl]),3.0)
+        if inl.sum()<15: return None
+    side=np.sign(P[inl,0]-lx)
+    if min((side<0).sum(),(side>0).sum())<5: return None   # need BOTH side arcs, else R is unconstrained
+    return dict(lx=float(lx),ly=float(ly),R=float(R),pts=P,inl=inl)
+
 SCALE=0.25; NANG=360
 
 def detect_stuck_pixels(path,n_sample=40,dev_thr=28,std_thr=10):
@@ -246,7 +294,7 @@ def grad_edge_boundary(img,cx,cy,A,B,phi,glint_th=200,win=28,min_grad=1.5,nang=3
         pts.append((cx+rstar*np.cos(th),cy+rstar*np.sin(th))); gm.append(False)
     return np.array(pts,float), np.array(gm,bool)
 
-def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_pct=8, flatten=False, flat_strength=1.0, manual_up=None, flat_scope="global", conf_thr=35, depth_scale=200, boundary="gradient", track_manual=False, track_base=0.0, grad_win=28, grad_min=1.5):
+def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_pct=8, flatten=False, flat_strength=1.0, manual_up=None, flat_scope="global", conf_thr=35, depth_scale=200, boundary="gradient", track_manual=False, track_base=0.0, grad_win=28, grad_min=1.5, limbus=True, he_shape=None):
     raw=gray                                       # keep the ORIGINAL (pre-flatten) for confidence scoring
     sm=cv2.resize(gray,None,fx=SCALE,fy=SCALE,interpolation=cv2.INTER_AREA)
     r=det.detect(sm); el=r.get('ellipse',{}); conf=r.get('confidence',0)
@@ -293,6 +341,9 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
     gl=cv2.dilate(gl,np.ones((2*k+1,2*k+1),np.uint8))
     xi=np.clip(pts[:,0].astype(int),0,gray.shape[1]-1); yi=np.clip(pts[:,1].astype(int),0,gray.shape[0]-1)
     miss=(gl[yi,xi]>0)|gm       # glint-covered OR (gradient mode) weak-edge points are missing
+    # ---- limbus (on the RAW frame): the eye's fixed scale; sets He's model scale ----
+    L=limbus_fit(raw,cx,cy,Rr,glint_th) if limbus else None
+    o['limbus']=L; Riris=L['R'] if L is not None else None
     # ---- eyelid handling: selectable methods, tracked per frame (test live) ----
     up=lo=None
     if mu is not None:           # human-placed lid curve (optionally tracked) OVERRIDES the auto fit
@@ -307,8 +358,8 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
     elif lid_mode in ("lid","lid+lash","contact"):       # He 2009 eyelid localization (see lid_fit)
         lash=(lid_mode=="lid+lash"); pick="contact" if lid_mode=="contact" else "strong"
         ell=(ax[0]/2.0,ax[1]/2.0,np.radians(ang))       # the pupil, localized first, is not lid evidence
-        up=lid_fit(gray,cx,cy,Rr,True,pick,lash,ell=ell)
-        lo=lid_fit(gray,cx,cy,Rr,False,"strong",lash,ell=ell)
+        up=lid_fit(gray,cx,cy,Rr,True,pick,lash,ell=ell,Riris=Riris,shape=he_shape)
+        lo=lid_fit(gray,cx,cy,Rr,False,"strong",lash,ell=ell,Riris=Riris,shape=he_shape)
         if up is not None: miss|=pts[:,1]<np.polyval(up,pts[:,0])      # above upper lid = occluded (red)
         if lo is not None: miss|=pts[:,1]>np.polyval(lo,pts[:,0])      # below lower lid = occluded (red)
     # ---- confidence zones: how REAL is the edge? measured on the RAW (pre-flatten) frame, because
@@ -373,10 +424,13 @@ class Main(W.QMainWindow):
             l=W.QLabel(); l.setWordWrap(True); l.setStyleSheet("color:#6b7280;font-size:11px;font-weight:normal;"); f.addRow(l); return l
 
         # 1 · PUPIL FIT: the Detector2D ellipse every later step is anchored to
-        g1=section("1 · PUPIL FIT  (ellipse)"); f1=W.QFormLayout(g1)
+        g1=section("1 · PUPIL FIT  +  LIMBUS"); f1=W.QFormLayout(g1)
         self.spMin=W.QSpinBox(); self.spMin.setRange(5,200); self.spMin.setValue(20); self.spMin.valueChanged.connect(self.remakeDet)
         self.spMax=W.QSpinBox(); self.spMax.setRange(50,400); self.spMax.setValue(250); self.spMax.valueChanged.connect(self.remakeDet)
         self._add(f1,"pupil size min",self.spMin); self._add(f1,"pupil size max",self.spMax)
+        self.cbLimb=W.QCheckBox("detect limbus (iris edge = the eye's fixed scale)"); self.cbLimb.setChecked(True); self.cbLimb.stateChanged.connect(self.redraw)
+        self.cbLimb.setToolTip("Side arcs only (lids cover the top/bottom); centre height held at the pupil's.\nIts radius scales He's lid shapes.")
+        self._add(f1,None,self.cbLimb)
         sv.addWidget(g1)
 
         # 2 · ILLUMINATION: what counts as glare, and the shadow/glare flattening applied before the boundary
@@ -407,9 +461,15 @@ class Main(W.QMainWindow):
         self.zoom=1.0; self.cx_v=None; self.cy_v=None; self._cropXY=(0,0); self._panstart=None
         # eyelid: automatic detector, optionally overridden by a human-placed lid. Switching the override off
         # keeps the clicked points, so auto methods and the manual lid can be compared back and forth.
-        self.cbMode=W.QComboBox(); self.cbMode.addItems(["off","shadow","slit","lid","lid+lash","contact"]); self.cbMode.setCurrentText("slit"); self.cbMode.currentTextChanged.connect(self.redraw)
+        self.cbMode=W.QComboBox()
+        for key,label in self.LID_MODES: self.cbMode.addItem(label,key)        # label shown, key stored
+        self._setMode("slit"); self.cbMode.currentIndexChanged.connect(self.redraw)
         self._add(f4,"auto eyelid",self.cbMode)
         self.slRej,self.lblRej=self._srow(f4,"   shadow reject %",2,30,8)
+        self.cbHeShape=W.QComboBox(); self.cbHeShape.addItems(["Fig. 9a models","my manual lid"]); self.cbHeShape.currentIndexChanged.connect(self.redraw)
+        self.cbHeShape.setToolTip("He's lid shapes. The paper learns 3 from labelled lids (unpublished); 'Fig. 9a' = read off\n"
+                                  "its figure, scaled by the limbus. 'my manual lid' = the shape you clicked (+-0.08 tilt).")
+        self._add(f4,"   He lid shape",self.cbHeShape)
         bpl=W.QPushButton("✎ place lid (click pts)"); bpl.setCheckable(True); bpl.toggled.connect(self._manualToggle); self.bPlaceLid=bpl
         bcl=W.QPushButton("clear"); bcl.clicked.connect(self._manualClear)
         self._add(f4,"manual lid",self._row2(bpl,bcl))
@@ -435,9 +495,10 @@ class Main(W.QMainWindow):
         self.cbMiss=W.QCheckBox("missing points (red)"); self.cbMiss.setChecked(True)
         self.cbLid=W.QCheckBox("eyelid line"); self.cbLid.setChecked(True)
         self.cbCen=W.QCheckBox("center"); self.cbCen.setChecked(True)
+        self.cbShowLimb=W.QCheckBox("limbus (blue circle, its edge points)"); self.cbShowLimb.setChecked(True)
         self.cbStuck=W.QCheckBox("repaired stuck pixels (cyan)"); self.cbStuck.setChecked(True)
         self.cbDelta=W.QCheckBox("flatten Δ heatmap"); self.cbDelta.setToolTip("red = brightened, blue = darkened by flatten")
-        for c in (self.cbMiss,self.cbLid,self.cbCen,self.cbStuck,self.cbDelta):
+        for c in (self.cbMiss,self.cbLid,self.cbCen,self.cbShowLimb,self.cbStuck,self.cbDelta):
             c.stateChanged.connect(self.redraw); self._add(f6,None,c)
         sv.addWidget(g6); sv.addStretch(1)
 
@@ -447,7 +508,8 @@ class Main(W.QMainWindow):
         self.lblCov=W.QLabel("coverage: -- %"); self.lblCov.setStyleSheet("color:#1565a8;font-size:15px;font-weight:bold;")
         self.lblHi=W.QLabel("high-confidence: -- %"); self.lblHi.setStyleSheet("color:#7a5a00;font-size:13px;font-weight:bold;")
         self.lblConf=W.QLabel("confidence: --"); self.lblConf.setStyleSheet("color:#666;")
-        for l in (self.lblNC,self.lblDia,self.lblCov,self.lblHi,self.lblConf): gmv.addWidget(l)
+        self.lblLimb=W.QLabel("limbus: --"); self.lblLimb.setStyleSheet("color:#2a7ab0;")
+        for l in (self.lblNC,self.lblDia,self.lblCov,self.lblHi,self.lblConf,self.lblLimb): gmv.addWidget(l)
         pv.addWidget(gm)
 
         go=section("TRACK / OUTPUT"); gov=W.QVBoxLayout(go); gov.setSpacing(4)
@@ -506,7 +568,12 @@ class Main(W.QMainWindow):
                 "shadow_reject_pct":self.slRej,"flatten_strength_pct":self.slFlat,"min_edge_contrast":self.slConf,
                 "shadow_depth_px":self.slDepth,"pupil_size_min":self.spMin,"pupil_size_max":self.spMax,
                 "grad_window_px":self.slWin}
-            cb={"eyelid_mode":self.cbMode,"flatten_scope":self.cbScope,"boundary":self.cbBound}
+            cb={"flatten_scope":self.cbScope,"boundary":self.cbBound}
+            if "eyelid_mode" in args: self._setMode(str(args.pop("eyelid_mode")))
+            if "he_shape" in args: self.cbHeShape.setCurrentIndex(1 if str(args.pop("he_shape")).startswith("my") else 0)
+            ck_extra={"detect_limbus":self.cbLimb,"show_limbus":self.cbShowLimb}
+            for k in list(args):
+                if k in ck_extra: ck_extra[k].setChecked(bool(args.pop(k)))
             ck={"flatten":self.cbFlat,"confidence_zones":self.cbConf,"show_delta":self.cbDelta,
                 "show_missing":self.cbMiss,"show_eyelid":self.cbLid,"show_center":self.cbCen,"mark_stuck":self.cbStuck,
                 "track_manual_lid":self.cbTrackLid,"use_manual_lid":self.cbUseManual}
@@ -527,8 +594,10 @@ class Main(W.QMainWindow):
             W.QApplication.processEvents()
             ws=(self.slDark,self.slGl,self.slGlare,self.slRej,self.slFlat,self.slConf,self.slDepth,self.slWin,self.slMinG,
                 self.spMin,self.spMax,self.cbMode,self.cbScope,self.cbBound,self.cbTrackLid,self.cbUseManual,self.cbFlat,self.cbConf,self.cbDelta,
-                self.cbMiss,self.cbLid,self.cbCen,self.cbStuck)
+                self.cbMiss,self.cbLid,self.cbCen,self.cbStuck,self.cbLimb,self.cbShowLimb,self.cbHeShape)
             for w in ws: w.blockSignals(True)
+            self.cbLimb.setChecked(pa.get("detect_limbus",True)); self.cbShowLimb.setChecked(pa.get("show_limbus",True))
+            self.cbHeShape.setCurrentIndex(1 if str(pa.get("he_shape","")).startswith("my") else 0)
             self.slWin.setValue(pa.get("grad_window_px",28)); self.slMinG.setValue(int(round(pa.get("grad_min_strength",1.5)*10)))
             for k,w in (("show_delta",self.cbDelta),("show_missing",self.cbMiss),("show_eyelid",self.cbLid),("show_center",self.cbCen),("mark_stuck",self.cbStuck)):
                 if k in pa: w.setChecked(bool(pa[k]))
@@ -537,7 +606,7 @@ class Main(W.QMainWindow):
             self.slFlat.setValue(pa.get("flatten_strength_pct",100)); self.slConf.setValue(pa.get("min_edge_contrast",35))
             self.slDepth.setValue(pa.get("shadow_depth_px",200))
             self.spMin.setValue(pa.get("pupil_size_min",20)); self.spMax.setValue(pa.get("pupil_size_max",250))
-            self.cbMode.setCurrentText(pa.get("eyelid_mode","slit")); self.cbScope.setCurrentText(pa.get("flatten_scope","global")); self.cbBound.setCurrentText(pa.get("boundary","gradient")); self.cbTrackLid.setChecked(pa.get("track_manual_lid",True)); self.cbUseManual.setChecked(pa.get("use_manual_lid",True))
+            self._setMode(pa.get("eyelid_mode","slit")); self.cbScope.setCurrentText(pa.get("flatten_scope","global")); self.cbBound.setCurrentText(pa.get("boundary","gradient")); self.cbTrackLid.setChecked(pa.get("track_manual_lid",True)); self.cbUseManual.setChecked(pa.get("use_manual_lid",True))
             self.cbFlat.setChecked(pa.get("flatten",True)); self.cbConf.setChecked(pa.get("confidence_zones",False))
             ml=pa.get("manual_lid",{}); self.manual_pts=[tuple(pt) for pt in ml.get("points",[])]; self._fitManual()
             if self.manual_up is not None and self._loadLidRef(st.get("video_path")): self._need_base=False   # reuse the real click-frame patch
@@ -586,12 +655,22 @@ class Main(W.QMainWindow):
         self.cbDelta.setEnabled(fl)
         have=self.manual_up is not None; man=self._manualOn()
         self._en(self.cbMode,not man)
-        self._en(self.slRej,(not man) and self.cbMode.currentText()=="shadow")
+        self._en(self.slRej,(not man) and self._mode()=="shadow")
+        self._en(self.cbHeShape,(not man) and self._mode() in ("lid","lid+lash","contact"))
         self.cbUseManual.setEnabled(have); self.cbTrackLid.setEnabled(man)
         if man: self.lblLidNote.setText("Using the manual lid (%d pts); it overrides the auto eyelid. Untick 'use manual lid' to compare auto methods; your points are kept."%len(self.manual_pts))
-        elif have: self.lblLidNote.setText("Auto eyelid '%s' in use; manual lid (%d pts) kept but switched off."%(self.cbMode.currentText(),len(self.manual_pts)))
+        elif have: self.lblLidNote.setText("Auto eyelid '%s' in use; manual lid (%d pts) kept but switched off."%(self._mode(),len(self.manual_pts)))
         elif self.manual_pts: self.lblLidNote.setText("%d of 3 lid points placed; the auto eyelid is used until then."%len(self.manual_pts))
-        else: self.lblLidNote.setText("Auto eyelid '%s' in use. Place ≥3 points on the lid to override it."%self.cbMode.currentText())
+        else: self.lblLidNote.setText("Auto eyelid '%s' in use. Place ≥3 points on the lid to override it."%self._mode())
+    LID_MODES=(("off","off"),("shadow","shadow"),("slit","slit"),("lid","lid [He]"),("lid+lash","lid+lash [He]"),("contact","contact"))
+    def _mode(self): return self.cbMode.currentData()
+    def _setMode(self,key):
+        i=self.cbMode.findData(key)
+        if i<0: i=self.cbMode.findText(key)            # also accept a label
+        if i>=0: self.cbMode.setCurrentIndex(i)
+    def _heShape(self):
+        """User-given He shape: the manual lid's curve, if chosen and placed (works with the override off)."""
+        return self.manual_up if (self.cbHeShape.currentIndex()==1 and self.manual_up is not None) else None
     def _manualOn(self):
         return self.manual_up is not None and self.cbUseManual.isChecked()
     def _params(self,g=None):
@@ -599,11 +678,12 @@ class Main(W.QMainWindow):
         Pass the frame g to get the manual lid tracked onto it."""
         scope={"slit-band":"band","shadow-lift":"shadow","shadow-model":"model"}.get(self.cbScope.currentText(),"global")
         return dict(dark_off=self.slDark.value(),glint_th=self.slGl.value(),glare_pad=self.slGlare.value(),
-                    lid_mode=self.cbMode.currentText(),reject_pct=self.slRej.value(),flatten=self.cbFlat.isChecked(),
+                    lid_mode=self._mode(),reject_pct=self.slRej.value(),flatten=self.cbFlat.isChecked(),
                     flat_strength=self.slFlat.value()/100.0,manual_up=self._lidFor(g),flat_scope=scope,
                     conf_thr=self.slConf.value(),depth_scale=self.slDepth.value(),boundary=self.cbBound.currentText(),
                     track_manual=False,track_base=0.0,      # lid tracking is done here (_lidFor), not by slit_fit
-                    grad_win=self.slWin.value(),grad_min=self.slMinG.value()/10.0)
+                    grad_win=self.slWin.value(),grad_min=self.slMinG.value()/10.0,
+                    limbus=self.cbLimb.isChecked(),he_shape=self._heShape())
     def _row2(self,a,b):
         w=W.QWidget(); h=W.QHBoxLayout(w); h.setContentsMargins(0,0,0,0); h.addWidget(a,2); h.addWidget(b,1); return w
     # ---- manual lid placement (human-in-the-loop) ----
@@ -816,6 +896,10 @@ class Main(W.QMainWindow):
                     elif showc and cpt is not None and cpt[j]==1:
                         cv2.circle(vis,(int(px),int(py)),2,(0,170,255),-1)   # amber = low confidence (reconstructed)
                     else: cv2.circle(vis,(int(px),int(py)),2,(0,255,0),-1)
+            L=a.get('limbus')
+            if L is not None and self.cbShowLimb.isChecked() and not delta_mode:
+                cv2.circle(vis,(int(L['lx']),int(L['ly'])),int(L['R']),(255,170,40),2)
+                for (lx_,ly_),k in zip(L['pts'],L['inl']): cv2.circle(vis,(int(lx_),int(ly_)),2,(255,170,40) if k else (120,120,120),-1)
             if self.cbCen.isChecked(): cv2.drawMarker(vis,(int(a['cx']),int(a['cy'])),(0,0,255),cv2.MARKER_CROSS,20,2)
             if self.cbLid.isChecked():
                 xr=np.arange(int(a['cx']-1.3*a['Rr']),int(a['cx']+1.3*a['Rr']))
@@ -835,6 +919,9 @@ class Main(W.QMainWindow):
             self.lblDia.setText("diameter: %s px"%("%.0f"%a['dia'] if np.isfinite(a['dia']) else "--"))
             self.lblCov.setText("coverage: %.0f %%  (red=missing)"%a['cov'])
             self.lblHi.setText("high-confidence: %.0f %%  (amber=low)"%a.get('hiconf',0))
+            L=a.get('limbus')
+            self.lblLimb.setText("limbus: R %.0f px  (iris/pupil %.2f)"%(L['R'],L['R']/a['Rr']) if L is not None else
+                                 ("limbus: not found (He scale falls back to %.2f x pupil)"%IRIS_PER_PUPIL if self.cbLimb.isChecked() else "limbus: off"))
         else:
             self.lblNC.setText("non-circularity: --"); self.lblDia.setText("diameter: --"); self.lblCov.setText("coverage: -- (no pupil/blink)"); self.lblHi.setText("high-confidence: --")
         self.lblConf.setText("confidence: %.2f"%a['conf'])
@@ -846,12 +933,13 @@ class Main(W.QMainWindow):
             "video":os.path.basename(self.path) if self.path else None,"video_path":self.path,"frame":self.fi,"n_frames":self.n,
             "stuck_pixels":{"hot":int(getattr(self,'n_hot',0)),"dead":int(getattr(self,'n_dead',0))},
             "params":{"dark_offset":self.slDark.value(),"glint_thresh":self.slGl.value(),"glare_mask_px":self.slGlare.value(),
-                      "eyelid_mode":self.cbMode.currentText(),"shadow_reject_pct":self.slRej.value(),
+                      "eyelid_mode":self._mode(),"shadow_reject_pct":self.slRej.value(),
                       "flatten":self.cbFlat.isChecked(),"flatten_strength_pct":self.slFlat.value(),"flatten_scope":self.cbScope.currentText(),
                       "confidence_zones":self.cbConf.isChecked(),"min_edge_contrast":self.slConf.value(),"shadow_depth_px":self.slDepth.value(),"boundary":self.cbBound.currentText(),"track_manual_lid":self.cbTrackLid.isChecked(),"use_manual_lid":self.cbUseManual.isChecked(),
                       "grad_window_px":self.slWin.value(),"grad_min_strength":self.slMinG.value()/10.0,
                       "show_delta":self.cbDelta.isChecked(),"show_missing":self.cbMiss.isChecked(),"show_eyelid":self.cbLid.isChecked(),
                       "show_center":self.cbCen.isChecked(),"mark_stuck":self.cbStuck.isChecked(),
+                      "detect_limbus":self.cbLimb.isChecked(),"show_limbus":self.cbShowLimb.isChecked(),"he_shape":self.cbHeShape.currentText(),
                       "pupil_size_min":self.spMin.value(),"pupil_size_max":self.spMax.value(),
                       "manual_lid":{"active":self.manual_up is not None,"n_points":len(self.manual_pts),"placing":self.bPlaceLid.isChecked(),
                                     "points":[[round(float(x),1),round(float(y),1)] for x,y in self.manual_pts],
@@ -861,7 +949,8 @@ class Main(W.QMainWindow):
             "measure":{"ok":bool(a['ok']),"confidence":round(float(a['conf']),3),
                        "noncirc_pct":round(float(a['nc']),2) if a['ok'] and np.isfinite(a['nc']) else None,
                        "diameter_px":round(float(a['dia']),1) if a['ok'] and np.isfinite(a['dia']) else None,
-                       "coverage_pct":round(float(a['cov']),1) if a['ok'] else None}}
+                       "coverage_pct":round(float(a['cov']),1) if a['ok'] else None,
+                       "limbus_R_px":round(a['limbus']['R'],1) if a['ok'] and a.get('limbus') is not None else None}}
         self.syncTimer.start(300)
     def _writeLive(self):
         try:
