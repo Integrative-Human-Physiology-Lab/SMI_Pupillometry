@@ -498,6 +498,21 @@ def pupil_centers(P,det_c,ax,ang):
     c["point centroid"]=(float(x.mean()),float(y.mean()))
     return c
 
+def jump_on_click(sl):
+    """Left-click on a horizontal slider's line jumps the handle centre to the click (Qt's default moves one
+    page step, ~10 frames of 49k, so the handle appeared not to move). Dragging the handle is unchanged."""
+    base=sl.mousePressEvent
+    def press(e):
+        if e.button()==C.Qt.LeftButton:
+            opt=W.QStyleOptionSlider(); sl.initStyleOption(opt)
+            hr=sl.style().subControlRect(W.QStyle.CC_Slider,opt,W.QStyle.SC_SliderHandle,sl)
+            if not hr.contains(e.pos()):               # on the line, not on the handle
+                hw=max(hr.width(),1); span=max(sl.width()-hw,1)
+                v=W.QStyle.sliderValueFromPosition(sl.minimum(),sl.maximum(),int(e.pos().x()-hw/2),span)
+                sl.setValue(v)
+        base(e)                                        # keeps press-and-drag working
+    sl.mousePressEvent=press
+
 def section(title):
     g=W.QGroupBox(title); g.setStyleSheet("QGroupBox{color:#222;font-weight:bold;border:1px solid #c4c4c4;border-radius:4px;margin-top:9px;padding-top:12px;background:#fafafa;}QGroupBox::title{subcontrol-origin:margin;left:8px;}")
     return g
@@ -684,6 +699,7 @@ class Main(W.QMainWindow):
         for t,fn in [("< blink",lambda:self._jumpBlink(-1)),("blink >",lambda:self._jumpBlink(+1))]:
             bb=W.QPushButton(t); bb.clicked.connect(fn); bb.setToolTip("jump to the previous/next detected blink"); pc.addWidget(bb)
         self.slFrame=W.QSlider(C.Qt.Horizontal); self.slFrame.setRange(0,1); self.slFrame.valueChanged.connect(self.onSlide); pc.addWidget(self.slFrame,1)
+        jump_on_click(self.slFrame)                   # click on the line = jump there (not one page step)
         self.lblFrame=W.QLabel("-/-"); pc.addWidget(self.lblFrame)
         # blink timeline (from the calibration pass): red = full blink, orange = partial; click to jump
         self.tl=W.QLabel(); self.tl.setFixedHeight(14); self.tl.setStyleSheet("background:#e6e9ec;"); right.addWidget(self.tl)
