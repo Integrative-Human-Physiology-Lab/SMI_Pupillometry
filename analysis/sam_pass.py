@@ -16,7 +16,7 @@ Per block clip (crops from crop_blocks.py):
 Saves <block>.sam.npz: per frame eye area, eye top/bottom at the pupil column (lid margins), eye height (max over
 columns), pupil area/centroid, and both masks at 1/4 resolution (bit-packed); plus the prompts used.
 
-Usage: python sam_pass.py <crops recording dir> [block-file substring ...]
+Usage: python sam_pass.py <subject> [LEFT|RIGHT] [block-name substring ...]  (blocks read straight from RAW by time)
 """
 import sys, os, json, glob, shutil, subprocess, tempfile, time
 os.environ.setdefault("TQDM_DISABLE", "1")
@@ -26,6 +26,26 @@ CK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_models", "sam2.1
 CFG = "configs/sam2.1/sam2.1_hiera_s.yaml"
 CHUNK = 300
 SEED_WIN = 100          # one seed mask per 100 frames (~3 s at 30 fps)
+
+
+def decode_raw(rec, blk, subject, d, cols, raw_root):
+    """Frames of one block straight from the RAW parts, by TIME (ffmpeg input seek is exact; frame counting is not:
+    the RIGHT recorder drops ~1 frame per 4-5 min). Picture area only, longer side 1024. Returns (jpeg files,
+    video time of each frame in seconds of the joined recording, crop scale)."""
+    import re
+    os.makedirs(d, exist_ok=True); fps = rec['fps']; files, times = [], []
+    w = cols[1]-cols[0]; sc = min(1.0, 1024/max(w, 1080))
+    for v in rec['parts']:
+        a = max(blk['first'], v['first_frame']); e = min(blk['last'], v['first_frame']+v['frames']-1)
+        if e < a: continue
+        t0 = (a-v['first_frame'])/fps; dur = (e-a+1)/fps; k0 = len(files)
+        r = subprocess.run(["ffmpeg", "-hide_banner", "-ss", "%.6f" % t0, "-t", "%.6f" % dur, "-i", os.path.join(raw_root, subject, v['file']),
+                            "-vf", "crop=%d:1080:%d:0,scale=iw*%g:ih*%g,showinfo" % (w, cols[0], sc, sc), "-vsync", "0", "-q:v", "2",
+                            "-start_number", str(k0), os.path.join(d, "%06d.jpg")], capture_output=True, text=True)
+        pts = [float(x) for x in re.findall(r"pts_time:([0-9.]+)", r.stderr)]
+        n_new = len(sorted(glob.glob(os.path.join(d, "*.jpg"))))-k0
+        times += [v['first_frame']/fps+t0+pt for pt in pts[:n_new]]
+    return sorted(glob.glob(os.path.join(d, "*.jpg"))), np.array(times), sc
 
 
 def decode(clip, d, scale):
@@ -92,11 +112,16 @@ def seed_masks(ipred, img, P, r):
     return out
 
 
-def run_block(pred, clip, out_npz, R_limbus=None, ipred=None):
-    t0 = time.time(); tmp = tempfile.mkdtemp(prefix="sam_", dir=os.environ.get("SAM_TMP"))
+def run_block(pred, src, out_npz, R_limbus=None, ipred=None):
+    """src = a clip path, or ('raw', rec, blk, subject, cols, raw_root) to read the block straight from RAW."""
+    t0 = time.time(); tmp = tempfile.mkdtemp(prefix="sam_", dir=os.environ.get("SAM_TMP")); vtimes = None
     try:
-        c = cv2.VideoCapture(clip); W0, H0 = int(c.get(3)), int(c.get(4)); c.release(); sc = min(1.0, 1024/max(W0, H0))
-        files = decode(clip, os.path.join(tmp, "all"), sc); N = len(files); g0 = cv2.imread(files[0]); H, W = g0.shape[:2]
+        if isinstance(src, tuple):
+            files, vtimes, sc = decode_raw(src[1], src[2], src[3], os.path.join(tmp, "all"), src[4], src[5]); W0, H0 = src[4][1]-src[4][0], 1080
+        else:
+            c = cv2.VideoCapture(src); W0, H0 = int(c.get(3)), int(c.get(4)); c.release(); sc = min(1.0, 1024/max(W0, H0))
+            files = decode(src, os.path.join(tmp, "all"), sc)
+        N = len(files); g0 = cv2.imread(files[0]); H, W = g0.shape[:2]
         bo = best_open(files)
         if bo is None: raise RuntimeError("no open-eye frame found")
         k0, cx, cy, r = bo; RL = R_limbus*sc if R_limbus else None; P = prompts(cx, cy, r, W, H, RL)
@@ -170,7 +195,7 @@ def run_block(pred, clip, out_npz, R_limbus=None, ipred=None):
             if me.sum() > 1.5*pfull.sum():
                 for k, v in stats(me, pfull).items(): S[k][n] = v
                 EM[n] = np.packbits(me[::q, ::q][:H//q, :W//q].ravel())[:EM.shape[1]]; rep += 1
-        np.savez_compressed(out_npz, repaired_frames=rep, **S, eye_mask=EM, pup_mask=PM, mask_shape=np.array([H//q, W//q]), scale=sc*1.0/q,
+        np.savez_compressed(out_npz, video_time=(vtimes if vtimes is not None else np.arange(N)*np.nan), repaired_frames=rep, **S, eye_mask=EM, pup_mask=PM, mask_shape=np.array([H//q, W//q]), scale=sc*1.0/q,
                             prompts_eye=P[0]/sc, labels_eye=P[1], prompts_pup=P[2]/sc, labels_pup=P[3], prompt_frame=k0, prompt_frames=np.array(pf), seed_scores=np.array(seedscore),
                             src_shape=np.array([H0, W0]), seconds=time.time()-t0)
         return N, time.time()-t0
@@ -188,17 +213,24 @@ def restat(npz):
 
 
 if __name__ == "__main__":
-    from sam2.build_sam import build_sam2_video_predictor
-    rd = sys.argv[1]; subs = sys.argv[2:]
-    pred = build_sam2_video_predictor(CFG, CK, device="cuda")
-    from sam2.build_sam import build_sam2
+    # usage: python sam_pass.py <subject> [LEFT|RIGHT] [block-name substring ...]   (reads RAW via the manifest)
+    import crop_blocks as cb
+    from sam2.build_sam import build_sam2_video_predictor, build_sam2
     from sam2.sam2_image_predictor import SAM2ImagePredictor
-    ipred = SAM2ImagePredictor(build_sam2(CFG, CK, device="cuda"))
-    J = json.load(open(os.path.join(rd, "crops.json")))
-    for b in J['blocks']:
-        if subs and not any(s in b['file'] for s in subs): continue
-        out = os.path.join(rd, b['file'].replace(".mkv", ".sam.npz"))
-        if os.path.exists(out): print("skip", b['file']); continue
-        with torch.inference_mode(), torch.autocast("cuda", dtype=torch.bfloat16):
-            n, sec = run_block(pred, os.path.join(rd, b['file']), out, b.get('limbus_R_est'), ipred)
-        print("%s: %d frames in %.0f s (%.1f fps), repaired %d" % (b["file"], n, sec, n/sec, int(np.load(out)["repaired_frames"])), flush=True)
+    sub = sys.argv[1]; eye = sys.argv[2] if len(sys.argv) > 2 else "LEFT"; want = sys.argv[3:]
+    OUTR = os.environ.get("SAM_OUT", "D:/Komisaruk_Lab/Iris Study/SAM")
+    pred = build_sam2_video_predictor(CFG, CK, device="cuda"); ipred = SAM2ImagePredictor(build_sam2(CFG, CK, device="cuda"))
+    m = json.load(open(os.path.join(cb.MAN, sub+".json")))
+    for R in [r for r in m['recordings'] if r['eye'] == eye and any(b['on_video'] for b in r['blocks'])]:
+        R['_subject'] = sub; od = os.path.join(OUTR, sub, "%s_%s" % (eye, R['id'])); os.makedirs(od, exist_ok=True)
+        cols = cb.picture_cols(os.path.join(cb.RAW, sub, R['parts'][0]['file']))
+        for k, b in enumerate([b for b in R['blocks'] if b['on_video']]):
+            name = "%02d_%s_f%06d-%06d" % (k+1, b['name'].replace(' ', '_'), b['first'], b['last'])
+            if want and not any(w in name for w in want): continue
+            out = os.path.join(od, name+".sam.npz")
+            if os.path.exists(out): print("skip", name); continue
+            eb = cb.eye_box(R, b, cols=cols); RL = (eb[1]*min(1.0, 1024/max(cols[1]-cols[0], 1080))/min(1.0, 1024/max(cols[1]-cols[0], 1080))) if eb else None
+            with torch.inference_mode(), torch.autocast("cuda", dtype=torch.bfloat16):
+                n, sec = run_block(pred, ("raw", R, b, sub, cols, cb.RAW), out, RL, ipred)
+            Z = dict(np.load(out)); Z.update(block=json.dumps(b), recording=R['id'], eye=eye, subject=sub, crop_x0=cols[0], fps=R['fps']); np.savez_compressed(out, **Z)
+            print("%s %s: %d frames in %.0f s (%.1f fps), repaired %d" % (sub, name, n, sec, n/sec, int(Z['repaired_frames'])), flush=True)

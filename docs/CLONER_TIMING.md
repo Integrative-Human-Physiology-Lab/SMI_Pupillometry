@@ -40,3 +40,11 @@ at 60 fps (right). A recorder's video and audio share one clock (video and audio
    (e.g. pupil light reflex) land in the right windows.
 
 Implementation: `analysis/recording_manifest.py` (`vote`, `refine_onsets`, `part_fit`, `to_frame`).
+
+## The RIGHT recorder (Night Owl, `REC_000x`, 60 fps) DROPS FRAMES
+Measured 2026-12-18: LU REC_0001 is missing 13 frames in 9 gaps (gaps up to 0.10 s); KC REC_0003 is missing
+11 frames in 8 gaps. That is about one drop every 4-5 minutes. The timestamps (pts) stay true; the frame
+COUNT does not. Frame n is NOT at n/60 s, and the error grows to ~10+ frames late in a session.
+- **Always address RIGHT-recorder video by timestamp, never by frame count.** ffmpeg input seek (`-ss t`)
+  is exact by time. Log each extracted frame's pts (`showinfo`).
+- The LEFT Cloner has no gaps (frames = n/30 exactly, and ffmpeg seek is frame-exact there).
