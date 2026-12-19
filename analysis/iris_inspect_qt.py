@@ -726,8 +726,9 @@ class Main(W.QMainWindow):
         self.cbShowAlt=W.QCheckBox("other boundary method (orange)"); self.cbShowAlt.setChecked(True)
         self.cbShowCtrs=W.QCheckBox("all centre estimates (labelled)")
         self.cbStuck=W.QCheckBox("repaired stuck pixels (cyan)"); self.cbStuck.setChecked(True)
+        self.cbShow3d=W.QCheckBox("3D eye model (magenta: eyeball, 3D pupil circle, gaze)"); self.cbShow3d.setChecked(True)
         self.cbDelta=W.QCheckBox("flatten Δ heatmap"); self.cbDelta.setToolTip("red = brightened, blue = darkened by flatten")
-        for c in (self.cbMiss,self.cbLid,self.cbCen,self.cbShowCtrs,self.cbShowAlt,self.cbShowLimb,self.cbStuck,self.cbDelta):
+        for c in (self.cbMiss,self.cbLid,self.cbCen,self.cbShowCtrs,self.cbShowAlt,self.cbShowLimb,self.cbStuck,self.cbShow3d,self.cbDelta):
             c.stateChanged.connect(self.redraw); self._add(f6,None,c)
         sv.addWidget(g6); sv.addStretch(1)
 
@@ -765,6 +766,8 @@ class Main(W.QMainWindow):
         # ---------- right: video + playback ----------
         right=W.QVBoxLayout(); H.addLayout(right,1)
         self.view=W.QLabel("open a video"); self.view.setAlignment(C.Qt.AlignCenter); self.view.setStyleSheet("background:#000;color:#666;")
+        self.lblCalStrip=W.QLabel("calibration: --"); self.lblCalStrip.setTextFormat(C.Qt.RichText); self.lblCalStrip.setStyleSheet("font-size:10pt;padding:3px;background:#f2f2f2;")
+        right.addWidget(self.lblCalStrip)
         self.view.setMinimumSize(640,420); self.view.setSizePolicy(W.QSizePolicy.Expanding,W.QSizePolicy.Expanding); right.addWidget(self.view,1)
         # boundary radius r(theta) for BOTH boundary methods about the chosen centre (gaps = missing data)
         self.fig=Figure(figsize=(8,2.2),dpi=90,facecolor="#fafafa"); self.figc=FigureCanvasQTAgg(self.fig)
@@ -1136,6 +1139,7 @@ class Main(W.QMainWindow):
     def load(self,p):
         self.path=p; self.cap=cv2.VideoCapture(p); self.n=int(self.cap.get(cv2.CAP_PROP_FRAME_COUNT)); self._pos=0
         self._recLoad()                                # this clip's settings timeline + logs
+        self._src=self._clipSource(p)                  # task clip -> its frames in the source recording (calibration)
         self.fps=self.cap.get(cv2.CAP_PROP_FPS) or 30; self.lblFile.setText(os.path.basename(p))
         self.slFrame.setRange(0,max(1,self.n-1))
         self._ensureDeadmap(p)                         # dead/hot-pixel map (cached per video)
@@ -1144,6 +1148,8 @@ class Main(W.QMainWindow):
         # videos start with setup frames where no pupil is detectable -> jump to the first good frame
         self.lblStat.setText("finding first pupil frame..."); W.QApplication.processEvents()
         first=0
+        if os.path.exists(os.path.splitext(p)[0]+".json"):   # a TASK clip starts at its LabChart label: show frame 0
+            self.lblStat.setText("ready (task clip: frame 0 = task label)"); self.goto(0); return
         for i in range(0,min(self.n,5000),20):
             g=self.frame(i)
             if g is None: break
@@ -1151,11 +1157,36 @@ class Main(W.QMainWindow):
             if analyze(g,self.det,**pa)['ok']: first=i; break
         self.lblStat.setText("ready (first pupil frame %d; repaired %d hot + %d dead px)"%(first,self.n_hot,self.n_dead)); self.goto(first)
     # ---- calibration pass (calib_pass.py): blinks + whole-recording pixel map, cached per video ----
-    def _calibFile(self,p=None):
-        p=p or self.path; key="calib_"+"".join(c if c.isalnum() else "_" for c in (os.path.basename(p)+"_"+str(self.n)))+".npz"
+    # ---- TASK CLIPS use the WHOLE-RECORDING calibration (blinks, pixel map, calibrated limbus, 3D eye model) ----
+    # A clip is a new file, so its own cache key finds nothing; its sidecar .json + the manifest give where every
+    # clip frame sits in the original Cloner part(s), and the per-frame calibration arrays are sliced from there.
+    MAN_DIR="C:/Komisaruk_Lab/Studies/Iris Study/iris/WORKING/manifests"; RAW_DIR="C:/Komisaruk_Lab/Studies/Iris Study/iris/RAW"
+    def _clipSource(self,p):
+        """[(raw part path, raw part frames, first raw frame, first clip frame, n frames)] or None (not a task clip)."""
+        side=os.path.splitext(p)[0]+".json"
+        if not os.path.exists(side): return None
+        try:
+            j=json.load(open(side)); M=json.load(open(os.path.join(self.MAN_DIR,j['subject']+".json")))
+            R=[r for r in M['recordings'] if r['id']==j['recording'] and r['eye']==j['eye']][0]
+            f0=int(round(j['video_start_s']*R['fps'])); out=[]
+            for part in R['parts']:
+                a=max(f0,part['first_frame']); e=min(f0+self.n,part['first_frame']+part['frames'])
+                if e>a: out.append((os.path.join(self.RAW_DIR,j['subject'],part['file']),int(part['frames']),a-part['first_frame'],a-f0,e-a))
+            return out or None
+        except Exception as ex:
+            self.lblStat.setText("clip source unknown: %s"%ex); return None
+    @staticmethod
+    def _coreEvents(z):
+        pad=int(z['pad']) if 'pad' in z else 3; ev=z['events'].copy(); nfr=len(z['bright'])
+        ev[:,0]=np.where(ev[:,0]>0,ev[:,0]+pad,0); ev[:,1]=np.where(ev[:,1]<nfr-1,ev[:,1]-pad,nfr-1); return ev
+    def _calibFile(self,p=None,n=None):
+        p=p or self.path; n=self.n if n is None else n
+        key="calib_"+"".join(c if c.isalnum() else "_" for c in (os.path.basename(p)+"_"+str(n)))+".npz"
         return os.path.join(HERE,"_cache",key)
     def _loadCalib(self,p):
-        self.calib=None; cf=self._calibFile(p)
+        self.calib=None
+        if getattr(self,'_src',None): return self._loadCalibClip()
+        cf=self._calibFile(p)
         if not os.path.exists(cf):
             self.lblCalib.setText("calibration: not run for this video (blinks unknown; old 40-frame pixel map in use)")
             self._drawTimeline(); return
@@ -1188,13 +1219,58 @@ class Main(W.QMainWindow):
         except Exception as e:
             self.lblCalib.setText("calibration load failed: %s"%e)
         self._drawTimeline()
+    def _loadCalibClip(self):
+        """calibration for a task clip = slices of the source recording's caches (parts without one: unknown)."""
+        import calib_pass as cp
+        N=self.n; br=np.full(N,np.nan); dk=np.full(N,np.nan); core=[]; lx=np.full(N,np.nan); ly=lx.copy(); lR=lx.copy()
+        info=None; got=[]; missing=[]; blobs=None; hot=dead=np.zeros((0,2))
+        for raw,nraw,a,k,L in self._src:
+            cf=self._calibFile(raw,nraw)
+            if not os.path.exists(cf): missing.append(os.path.basename(raw)); continue
+            z=np.load(cf); got.append("%s f%d-%d"%(os.path.basename(raw),a,a+L-1))
+            br[k:k+L]=z['bright'][a:a+L]; dk[k:k+L]=z['dark'][a:a+L]
+            for s_,e_,kk in self._coreEvents(z):
+                if e_>=a and s_<a+L: core.append((max(0,s_-a)+k,min(L-1,e_-a)+k,kk))
+            if blobs is None: hot,dead,blobs=cp.defect_blobs(z['pix_mean_dev'],z['pix_std'])
+            if 'limbus_x' in z:
+                X,Y,RR=z['limbus_x'].copy(),z['limbus_y'].copy(),z['limbus_R'].copy(); T=z['limbus_segments']; good,Rrec=cp.limbus_good_segments(T)
+                for row,gd in zip(T,good):
+                    if not gd: a_,b_=int(row[1]),int(row[2])+1; X[a_:b_]=np.nan; Y[a_:b_]=np.nan; RR[a_:b_]=np.nan
+                lx[k:k+L]=X[a:a+L]; ly[k:k+L]=Y[a:a+L]; lR[k:k+L]=RR[a:a+L]; info=(int(good.sum()),len(good),Rrec)
+        if not got:
+            self.lblCalib.setText("calibration: NOT RUN for the source recording (%s) - blinks / limbus / 3D model unavailable"%", ".join(missing))
+            self._drawTimeline(); return
+        self.calib=dict(events=np.zeros((0,3),int),fp=(br,dk),core=np.array(core,int).reshape(-1,3),nfr=N,blobs=blobs)
+        self._applyBlinkMargin()
+        if info is not None:
+            self.calib['limbus']=(lx,ly,lR); self.calib['limbus_info']=(info[0],info[1],info[2],float(np.isfinite(lx).mean()))
+        self.deadpts=np.vstack([hot,dead]).astype(int) if (len(hot)+len(dead))>0 else np.zeros((0,2),int); self.n_hot,self.n_dead=len(hot),len(dead)
+        ev=self.calib['events']; nf=int((ev[:,2]==2).sum()) if len(ev) else 0; npar=int((ev[:,2]==1).sum()) if len(ev) else 0
+        li=self.calib.get('limbus_info')
+        self.lblCalib.setText("calibration FROM THE WHOLE RECORDING (%s)%s: %d full + %d partial blinks in this clip; %s"
+                              %("; ".join(got)," - MISSING for "+", ".join(missing) if missing else "",nf,npar,
+                                "limbus calibrated: R %.0f px, %.0f %% of clip frames"%(li[2],100*li[3]) if li else "limbus NOT calibrated"))
+        self._drawTimeline()
     def _startCalib(self):
         if self.path is None or self.calibProc is not None: return
         import subprocess
+        tgt,tn=self.path,self.n
+        if getattr(self,'_src',None):                   # task clip: calibrate the WHOLE source part this frame is in
+            raw,nraw,a,k,L=next((s_ for s_ in self._src if s_[3]<=self.fi<s_[3]+s_[4]),self._src[0]); tgt,tn=raw,nraw
+        self._calibTgt=(tgt,tn)
+        cf=self._calibFile(tgt,tn)
+        if os.path.exists(cf):                          # never silently replace a calibration the user has checked
+            r=W.QMessageBox.question(self,"Calibration exists",
+                "A calibration already exists for the whole recording\n%s\n\nRe-run it (hours)? The current one is kept as a timestamped backup."%os.path.basename(tgt),
+                W.QMessageBox.Yes|W.QMessageBox.No,W.QMessageBox.No)
+            if r!=W.QMessageBox.Yes: return
+            import shutil,time
+            for f_ in (cf,self._eye3dFile(tgt,tn)):
+                if os.path.exists(f_): shutil.copy2(f_,f_.replace(".npz","_backup_%s.npz"%time.strftime("%Y%m%d_%H%M%S")))
         os.makedirs(os.path.join(HERE,"_cache"),exist_ok=True); self._calibProg=os.path.join(HERE,"_cache","calib_progress.json")
         if os.path.exists(self._calibProg): os.remove(self._calibProg)
         py=sys.executable.replace("pythonw.exe","python.exe")
-        self.calibProc=subprocess.Popen([py,os.path.join(HERE,"calib_pass.py"),self.path,self._calibFile(),self._calibProg],
+        self.calibProc=subprocess.Popen([py,os.path.join(HERE,"calib_pass.py"),tgt,self._calibFile(tgt,tn),self._calibProg],
                                         creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
         self.bCalib.setEnabled(False); self.lblCalib.setText("calibration: running..."); self.calibTimer.start()
     def _pollCalib(self):
@@ -1212,7 +1288,8 @@ class Main(W.QMainWindow):
                     import subprocess
                     self._calibStage='eye3d'; self._calibProg=os.path.join(HERE,"_cache","eye3d_progress.json")
                     if os.path.exists(self._calibProg): os.remove(self._calibProg)
-                    self.calibProc=subprocess.Popen([vpy,os.path.join(HERE,"eye3d_pass.py"),self.path,self._eye3dFile(),self._calibProg,"4000"],
+                    tgt,tn=getattr(self,'_calibTgt',(self.path,self.n))
+                    self.calibProc=subprocess.Popen([vpy,os.path.join(HERE,"eye3d_pass.py"),tgt,self._eye3dFile(tgt,tn),self._calibProg,"4000"],
                                                     creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
                     self.lblCalib.setText(self.lblCalib.text()+"   | 3D eye model: running..."); return
             self.calibTimer.stop(); self.bCalib.setEnabled(True); self._calibStage='calib'
@@ -1231,17 +1308,34 @@ class Main(W.QMainWindow):
         self.calib['blink']=lab
         self.calib['events']=np.array([(max(0,s-m),min(N-1,e+m),k) for s,e,k in self.calib['core']],int).reshape(-1,3)
         if hasattr(self,'cur'): self._drawTimeline(); self.redraw()
-    def _eye3dFile(self,p=None):
-        p=p or self.path; key="eye3d_"+"".join(c if c.isalnum() else "_" for c in (os.path.basename(p)+"_"+str(self.n)))+".npz"
+    def _eye3dFile(self,p=None,n=None):
+        p=p or self.path; n=self.n if n is None else n
+        key="eye3d_"+"".join(c if c.isalnum() else "_" for c in (os.path.basename(p)+"_"+str(n)))+".npz"
         return os.path.join(HERE,"_cache",key)
     def _loadEye3d(self,p):
         """3D eye model (eye3d_pass.py, pye3d): per-frame pupil circle normal + centre. Valid where model_conf>=0.9."""
-        self.eye3d=None; f=self._eye3dFile(p)
-        if not os.path.exists(f): return
-        z=np.load(f); N=z['normal'].astype(float); Cc=z['centre3d'].astype(float); mc=z['model_conf'].astype(float)
+        self.eye3d=None
+        if getattr(self,'_src',None):                       # task clip: slice the source recording's model
+            N=np.full((self.n,3),np.nan); Cc=N.copy(); Sp=N.copy(); mc=np.full(self.n,np.nan); D3=mc.copy(); focal=None; sc3=0.25
+            for raw,nraw,a,k,L in self._src:
+                f=self._eye3dFile(raw,nraw)
+                if not os.path.exists(f): continue
+                z=np.load(f); N[k:k+L]=z['normal'][a:a+L]; Cc[k:k+L]=z['centre3d'][a:a+L]; mc[k:k+L]=z['model_conf'][a:a+L]; focal=float(z['focal_px'])
+                Sp[k:k+L]=z['sphere'][a:a+L]; D3[k:k+L]=z['diameter_3d'][a:a+L]; sc3=float(z['scale'])
+            if focal is None: return
+            z={'focal_px':focal}
+            fz=np.load(self._eye3dFile(*next((r_,n_) for r_,n_,a_,k_,L_ in self._src if os.path.exists(self._eye3dFile(r_,n_)))))
+            okA=np.isfinite(fz['model_conf'])&(fz['model_conf']>=0.9)&np.all(np.isfinite(fz['normal']),1)
+            refA=np.median(fz['normal'][okA].astype(float),0) if okA.any() else None   # 'typical' gaze = whole recording
+        else:
+            f=self._eye3dFile(p)
+            if not os.path.exists(f): return
+            z=np.load(f); N=z['normal'].astype(float); Cc=z['centre3d'].astype(float); mc=z['model_conf'].astype(float)
+            Sp=z['sphere'].astype(float) if 'sphere' in z else np.full_like(N,np.nan); D3=z['diameter_3d'].astype(float) if 'diameter_3d' in z else np.full(len(mc),np.nan); sc3=float(z['scale']) if 'scale' in z else 0.25
         ok=np.isfinite(mc)&(mc>=0.9)&np.all(np.isfinite(N),1)&np.all(np.isfinite(Cc),1)
         ref=np.median(N[ok],0) if ok.any() else np.array([0,0,-1.0])
-        self.eye3d=dict(n=N,c=Cc,ok=ok,ref=ref/np.linalg.norm(ref),focal=float(z['focal_px']),frac=float(ok.mean()))
+        if getattr(self,'_src',None) and locals().get('refA') is not None: ref=refA
+        self.eye3d=dict(n=N,c=Cc,ok=ok,ref=ref/np.linalg.norm(ref),focal=float(z['focal_px']),frac=float(ok.mean()),sphere=Sp,d3=D3,scale=sc3)
     def _shapeCorr(self,i):
         """(ux, uy, cos) viewing-angle correction for frame i, or None. The angle is between the pupil normal and
         the line of sight to the pupil (not the optical axis), so off-centre pupils are handled too."""
@@ -1498,6 +1592,8 @@ class Main(W.QMainWindow):
         if self.cbStuck.isChecked() and getattr(self,'deadpts',None) is not None and len(self.deadpts):
             dp=self.deadpts; ok=(dp[:,0]>=0)&(dp[:,0]<vis.shape[0])&(dp[:,1]>=0)&(dp[:,1]<vis.shape[1])
             vis[dp[ok,0],dp[ok,1]]=(255,255,0)            # the repaired pixels themselves, pure cyan (no markers)
+        if self.cbShow3d.isChecked(): self._draw3d(vis,self.fi)
+        self._calStrip(self.fi)
         self.showImg(self._crop(vis))
         # stash current view + state and schedule a debounced live-sync write
         self._live_vis=vis; self._live_state={
@@ -1513,6 +1609,47 @@ class Main(W.QMainWindow):
                        "lid_cover":round(a['lid_cover'],3) if a['ok'] and a.get('lid_cover') is not None else None,
                        "limbus_R_px":round(a['limbus']['R'],1) if a['ok'] and a.get('limbus') is not None else None}}
         self.syncTimer.start(300)
+    EYE_R_MM=10.392304845413264                      # pye3d eyeball radius (Le Grand)
+    def _proj3d(self,P):
+        """pye3d camera coords (mm) -> full-resolution pixels (pinhole at the model's quarter scale)."""
+        e=self.eye3d; S=e['scale']; f=e['focal']*S; H,Wd=self.cur.shape[:2]
+        P=np.atleast_2d(P); u=f*P[:,0]/P[:,2]+Wd*S/2; v=f*P[:,1]/P[:,2]+H*S/2
+        return np.c_[u/S,v/S]
+    def _draw3d(self,vis,i):
+        """the 3D eye model at frame i: eyeball silhouette, its centre, the model's 3D pupil circle, gaze ray."""
+        e=getattr(self,'eye3d',None)
+        if e is None or i<0 or i>=len(e['ok']): return
+        sp=e['sphere'][i]; c=e['c'][i]; n=e['n'][i]; d=e['d3'][i]
+        col=(255,0,255) if e['ok'][i] else (160,90,160)          # dim magenta = model not confident here
+        if np.all(np.isfinite(sp)):
+            v=sp/np.linalg.norm(sp); a=np.cross(v,[0,1.0,0]); a/=np.linalg.norm(a); b=np.cross(v,a)
+            t=np.linspace(0,2*np.pi,90); ring=sp+self.EYE_R_MM*(np.outer(np.cos(t),a)+np.outer(np.sin(t),b))
+            cv2.polylines(vis,[self._proj3d(ring).astype(np.int32)],True,col,2)
+            q=self._proj3d(sp)[0]; cv2.drawMarker(vis,(int(q[0]),int(q[1])),col,cv2.MARKER_TILTED_CROSS,18,2)
+        if np.all(np.isfinite(c)) and np.all(np.isfinite(n)) and np.isfinite(d):
+            nn=n/np.linalg.norm(n); a=np.cross(nn,[0,1.0,0]); a/=np.linalg.norm(a); b=np.cross(nn,a)
+            t=np.linspace(0,2*np.pi,90); circ=c+d/2*(np.outer(np.cos(t),a)+np.outer(np.sin(t),b))
+            cv2.polylines(vis,[self._proj3d(circ).astype(np.int32)],True,col,1)
+            g=self._proj3d(np.vstack([c,c+nn*6.0])).astype(int)          # gaze: 6 mm along the pupil normal
+            cv2.arrowedLine(vis,tuple(g[0]),tuple(g[1]),col,2,tipLength=0.25)
+    def _calStrip(self,i):
+        """always-visible status: which whole-recording calibrations this view is using, at THIS frame."""
+        def tag(name,state,detail=""):
+            colr={"ok":"#0a7a2f","gap":"#c77700","no":"#c0141c"}[state]; sym={"ok":"&#10004;","gap":"&#9888;","no":"&#10008;"}[state]
+            return "<span style='color:%s'><b>%s %s</b> %s</span>"%(colr,sym,name,detail)
+        cal=self.calib; parts=[]
+        src="from WHOLE RECORDING" if getattr(self,'_src',None) else "this file"
+        parts.append(tag("blinks","ok" if cal is not None else "no"))
+        parts.append(tag("pixel map","ok" if cal is not None else "no"))
+        L=(cal or {}).get('limbus')
+        if L is None: parts.append(tag("limbus","no","not calibrated - per-frame guess"))
+        elif 0<=i<len(L[0]) and np.isfinite(L[0][i]): parts.append(tag("limbus","ok","R %.0f px"%L[2][i]))
+        else: parts.append(tag("limbus","gap","no good segment here - NOT shown"))
+        e=getattr(self,'eye3d',None)
+        if e is None: parts.append(tag("3D model","no","not computed"))
+        elif 0<=i<len(e['ok']) and e['ok'][i]: parts.append(tag("3D model","ok"))
+        else: parts.append(tag("3D model","gap","not confident at this frame"))
+        self.lblCalStrip.setText("<b>calibration (%s):</b> &nbsp; "%src+" &nbsp;|&nbsp; ".join(parts))
     def _paramsDict(self):
         """EVERY GUI setting (analysis + display + manual lid) as one dict: live sync, the per-clip record, restore."""
         return {"dark_offset":self.slDark.value(),"glint_thresh":self.slGl.value(),"glare_mask_px":self.slGlare.value(),
