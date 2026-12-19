@@ -22,6 +22,7 @@ import sys, os, json, subprocess, glob, numpy as np
 MAN = "C:/Komisaruk_Lab/Studies/Iris Study/iris/WORKING/manifests"
 RAW = "C:/Komisaruk_Lab/Studies/Iris Study/iris/RAW"
 MX, MY_UP, MY_DN, R_PER_PUPIL = 1.55, 1.35, 1.30, 1.6
+PREVIEW = []
 
 
 def lowres(path, t0, dur, step_s=1.0, W=480, H=270):
@@ -32,32 +33,51 @@ def lowres(path, t0, dur, step_s=1.0, W=480, H=270):
     return np.frombuffer(raw, np.uint8).reshape(-1, H, W)
 
 
-def eye_box(rec, blk, src_w=1920, src_h=1080):
-    """crop box [x, y, w, h] from the dark pupil over the block; None if no pupil found."""
+def eye_box(rec, blk, src_w=1920, src_h=1080, cols=(0, 1920)):
+    """crop box [x, y, w, h] from the dark PUPIL over the block; None if no pupil found.
+    v2 (2026-12-18): only inside the picture area (the black side bars were the 'largest dark blob' in 14 of 20
+    recordings -> crops of bars/skin), and only ROUND, pupil-sized blobs (fill >= 0.6, aspect >= 0.6)."""
     import cv2
-    fps = rec['fps']; xs, ys, rs = [], [], []; sc = src_w/480.0
+    fps = rec['fps']; xs, ys, rs, LR = [], [], [], []; sc = src_w/480.0
+    c0, c1 = int(cols[0]/sc)+3, int(cols[1]/sc)-3
     for v in rec['parts']:
         a = max(blk['first'], v['first_frame']); b = min(blk['last'], v['first_frame']+v['frames']-1)
         if b <= a: continue
         F = lowres(os.path.join(RAW, rec['_subject'], v['file']), (a-v['first_frame'])/fps, (b-a)/fps)
         for g in F:
-            m = (g < 40).astype(np.uint8); m[:, :int(0.05*g.shape[1])] = 0; m[:, int(0.95*g.shape[1]):] = 0
-            n, lab, st, cen = cv2.connectedComponentsWithStats(m)
-            if n < 2: continue
-            k = 1+int(np.argmax(st[1:, cv2.CC_STAT_AREA])); area = st[k, cv2.CC_STAT_AREA]
-            if area < 150: continue
-            xs.append(cen[k][0]*sc); ys.append(cen[k][1]*sc); rs.append(np.sqrt(area/np.pi)*sc)
+            m = np.zeros(g.shape, np.uint8); m[:, c0:c1] = (g[:, c0:c1] < 40)
+            m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+            n, lab, st, cen = cv2.connectedComponentsWithStats(m); best = None
+            for k in range(1, n):
+                x, y, w, h, area = st[k]
+                if not (250 <= area <= 14000): continue                      # pupil r ~9..67 px at 480 wide
+                if min(w, h)/max(w, h) < 0.6 or area/(w*h) < 0.6: continue  # round and filled
+                if x <= c0 or x+w >= c1 or y <= 0 or y+h >= g.shape[0]: continue   # not touching the border
+                if best is None or area > best[0]: best = (area, cen[k])
+            if best:
+                cx, cy = best[1]; r = np.sqrt(best[0]/np.pi)
+                xs.append(cx*sc); ys.append(cy*sc); rs.append(r*sc)
+                # LIMBUS radius measured, not assumed: strongest dark->bright step outward along +-25 deg horizontal
+                # rays, between 1.4 r and 7 r (a box scaled from the pupil collapsed on CL's tiny pupil)
+                gb = cv2.GaussianBlur(g.astype(np.float32), (0, 0), 1.5); rr = np.arange(1.4*r, 7*r, 0.5); steps = []
+                for ang in np.radians(np.r_[np.arange(-25, 26, 5), np.arange(155, 206, 5)]):
+                    X = cx+rr*np.cos(ang); Y = cy+rr*np.sin(ang); ok = (X > c0) & (X < c1) & (Y > 1) & (Y < g.shape[0]-2)
+                    if ok.sum() < 10: continue
+                    v = cv2.remap(gb, X[ok].astype(np.float32).reshape(1, -1), Y[ok].astype(np.float32).reshape(1, -1), cv2.INTER_LINEAR)[0]
+                    d = np.gradient(v); d[v > 200] = 0; steps.append(rr[ok][int(np.argmax(d))])
+                if len(steps) >= 6: LR.append(np.median(steps)*sc)
     if len(xs) < 5: return None
-    R = R_PER_PUPIL*np.percentile(rs, 95)
+    R = float(np.median(LR)) if len(LR) >= 5 else R_PER_PUPIL*np.percentile(rs, 95)
+    R = max(R, 1.3*np.percentile(rs, 95))
     xl, xh = np.percentile(xs, [2, 98]); yl, yh = np.percentile(ys, [2, 98])
-    x0, x1 = max(0, xl-MX*R), min(src_w, xh+MX*R); y0, y1 = max(0, yl-MY_UP*R), min(src_h, yh+MY_DN*R)
+    x0, x1 = max(cols[0], xl-MX*R), min(cols[1], xh+MX*R); y0, y1 = max(0, yl-MY_UP*R), min(src_h, yh+MY_DN*R)
     return [int(x0)//2*2, int(y0)//2*2, (int(x1)-int(x0))//2*2, (int(y1)-int(y0))//2*2], float(R)
 
 
 def picture_cols(path):
-    g = lowres(path, 5, 1, W=1920, H=1080)
+    g = lowres(path, 60, 30, step_s=3.0, W=1920, H=1080)      # median of 10 frames: robust to a dark frame
     if not len(g): return 0, 1920
-    col = np.where(g[0].mean(0) > 8)[0]; return int(col[0]), int(col[-1])+1
+    col = np.where(np.median(g, 0).mean(0) > 8)[0]; return int(col[0]), int(col[-1])+1
 
 
 def run(out_root, subjects, eyes=("LEFT", "RIGHT"), dry=False):
@@ -71,17 +91,20 @@ def run(out_root, subjects, eyes=("LEFT", "RIGHT"), dry=False):
             pl, pr = picture_cols(os.path.join(RAW, sub, R['parts'][0]['file']))
             plan = []                                          # per block: crop, file, pieces per part
             for k, b in enumerate(blocks):
-                eb = eye_box(R, b)
-                if eb is None: b['skipped'] = 'no pupil found'; continue
-                box, Rl = eb; x0 = max(box[0], pl); x1 = min(box[0]+box[2], pr); box = [x0, box[1], (x1-x0)//2*2, box[3]]
+                # v3 (2026-12-18): crop = the PICTURE AREA only (black side bars dropped), no eye box. Pupil-based
+                # eye boxes cut bars/skin in 14/20 recordings (v1) and then lid corners (v2); nothing is lost this way,
+                # at ~2x disk. eye_box() is kept only for the limbus-radius estimate SAM's prompts use.
+                eb = eye_box(R, b, cols=(pl, pr)); Rl = eb[1] if eb else np.nan
+                box = [pl//2*2, 0, (pr-pl)//2*2, 1080]
                 name = "%02d_%s_f%06d-%06d" % (k+1, b['name'].replace(' ', '_'), b['first'], b['last'])
                 pieces = []
                 for pi, v in enumerate(R['parts']):
                     a = max(b['first'], v['first_frame']); e = min(b['last'], v['first_frame']+v['frames']-1)
                     if e >= a: pieces.append((pi, a-v['first_frame'], e-v['first_frame']))
-                plan.append(dict(block=b, name=name, crop=box, limbus_R_est=round(Rl, 1), pieces=pieces))
+                plan.append(dict(block=b, name=name, crop=box, limbus_R_est=(round(Rl, 1) if np.isfinite(Rl) else None), pieces=pieces))
             print(sub, R['eye'], R['id'], "%d blocks" % len(plan), flush=True)
-            if dry: continue
+            if dry:
+                PREVIEW.append((sub, R, plan, (pl, pr))); continue
             for pi, v in enumerate(R['parts']):               # ONE sequential decode per part, all its pieces
                 outs = [(p, pc) for p in plan for pc in p['pieces'] if pc[0] == pi]
                 if not outs: continue
