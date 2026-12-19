@@ -119,6 +119,10 @@ def _eyeball_level(img,cx,cy,Rr):
     v=np.concatenate([L.ravel(),R.ravel()]) if L.size and R.size else img.ravel()
     return float(np.median(v))
 
+def _med(a):
+    """median of a small 1-D array, as np.median (mean of the two middle values), without its overhead"""
+    t=a.dtype.type; b=sorted(a.tolist()); n=len(b); h=n//2
+    return t(b[h]) if n%2 else (t(b[h-1])+t(b[h]))/t(2)
 def slit_fit(img,cx,cy,Rr,run=4,frac=0.6):
     """Lash-base SLIT (lid-eyeball contact): per column walk UP from the pupil top; the first SUSTAINED
     dark run (the lash BAND, not a single lash) marks the slit at its bottom. Lands on the real lid
@@ -126,15 +130,14 @@ def slit_fit(img,cx,cy,Rr,run=4,frac=0.6):
     H,W=img.shape; sm=cv2.GaussianBlur(img,(5,5),0)
     T=frac*_eyeball_level(sm,cx,cy,Rr)
     ytop=int(max(1,cy-2.2*Rr)); ystart=int(cy-Rr-3); xs=[]; ys=[]
-    for x in range(int(max(0,cx-1.05*Rr)),int(min(W,cx+1.05*Rr))):
-        y=ystart; d=0; slit=None
-        while y>ytop:
-            if sm[y,x]<T:
-                d+=1
-                if d>=run: slit=y+run; break
-            else: d=0
-            y-=1
-        if slit is not None: xs.append(x); ys.append(slit)
+    x0,x1=int(max(0,cx-1.05*Rr)),int(min(W,cx+1.05*Rr))
+    if ystart>ytop and x1>x0 and ystart-ytop>=run:
+        # vectorized (same result as walking each column up from ystart): first run of `run` dark pixels
+        D=(sm[ytop+1:ystart+1,x0:x1][::-1]<T).astype(np.int32)         # row k = image row ystart-k
+        c=np.vstack([np.zeros((1,D.shape[1]),np.int32),np.cumsum(D,0)])
+        hit=(c[run:]-c[:-run])>=run                                      # rows k..k+run-1 all dark
+        has=hit.any(0); k=hit.argmax(0)+run-1
+        xs=[int(v) for v in np.arange(x0,x1)[has]]; ys=[int(v) for v in (ystart-k+run)[has]]
     return _fit_parabola_constrained(xs,ys,cx,amax=0.006,smax=0.6)
 
 def lid_fit(gray,cx,cy,Rr,upper=True,pick="strong",lash=False,thr=40,he=True,keep=5.0,info=None,ell=None,on_pupil=0.03,Riris=None,shape=None,he_ver="2008",limb=None):
@@ -431,9 +434,14 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
         if spike_px<=0 or (~m_).sum()<20: return sp
         th=np.degrees(np.arctan2(p_[:,1]-cy,p_[:,0]-cx))%360; r=np.hypot(p_[:,0]-cx,p_[:,1]-cy)
         v=np.where(~m_)[0]; tv=th[v]; rv=r[v]; dev=np.zeros(len(v))
+        # sorted-angle windows (same neighbours as |d|<=6 deg, d>0) instead of comparing every pair
+        o_=np.argsort(tv,kind='stable'); ts=tv[o_]; rs=rv[o_]
+        t64=ts.astype(np.float64); te=np.concatenate([t64-360,t64,t64+360])      # window search only (generous)
+        to=np.concatenate([ts,ts,ts]); re_=np.concatenate([rs,rs,rs])             # original values for the exact test
+        lo=np.searchsorted(te,tv.astype(np.float64)-6.01,'left'); hi=np.searchsorted(te,tv.astype(np.float64)+6.01,'right')
         for j in range(len(v)):
-            d=np.abs(((tv-tv[j]+180)%360)-180); nb=(d<=6.0)&(d>0)
-            dev[j]=rv[j]-np.median(rv[nb]) if nb.sum()>=3 else 0.0
+            d=np.abs(((to[lo[j]:hi[j]]-tv[j]+180)%360)-180); w=re_[lo[j]:hi[j]][(d<=6.0)&(d>0)]   # same arithmetic as before
+            dev[j]=rv[j]-_med(w) if len(w)>=3 else 0.0
         tol=max(spike_px,4*1.4826*np.median(np.abs(dev)))
         sp[v[np.abs(dev)>tol]]=True
         return sp
@@ -758,6 +766,16 @@ class Main(W.QMainWindow):
         bPr=W.QPushButton("problem"); bPr.clicked.connect(lambda:self._review("problem"))
         bNo=W.QPushButton("note"); bNo.clicked.connect(lambda:self._review("note")); self.edNote.returnPressed.connect(lambda:self._review("note"))
         rw=W.QWidget(); rh=W.QHBoxLayout(rw); rh.setContentsMargins(0,0,0,0); [rh.addWidget(b) for b in (bOK,bPr,bNo)]; gov.addWidget(rw)
+        # MANUAL BLINK MARKS: override the automatic blink label (saved in GUI_RECORDS/<clip>/manual_blinks.json)
+        self._mbAnchor=None
+        bRs=W.QPushButton("range start"); bRs.setToolTip("set the first frame of a range; the next mark applies from there to the current frame")
+        bRs.clicked.connect(self._mbSetAnchor)
+        rw2=W.QWidget(); rh2=W.QHBoxLayout(rw2); rh2.setContentsMargins(0,0,0,0); rh2.addWidget(W.QLabel("blink:")); rh2.addWidget(bRs)
+        for t,k,tip in [("full",2,"mark as FULL blink (excluded from measures)"),("partial",1,"mark as PARTIAL blink (lid over pupil; flagged)"),
+                        ("not blink",0,"the automatic detector was wrong: NOT a blink here"),("clear",None,"remove your mark (automatic label again)")]:
+            b_=W.QPushButton(t); b_.setToolTip(tip); b_.clicked.connect(lambda _=False,k=k:self._markBlink(k)); rh2.addWidget(b_)
+        gov.addWidget(rw2)
+        self.lblMB=W.QLabel("manual blink marks: none"); self.lblMB.setStyleSheet("color:#555;font-size:9pt;"); gov.addWidget(self.lblMB)
         self.lblRec=W.QLabel("record: -"); self.lblRec.setStyleSheet("color:#555;font-size:9pt;"); gov.addWidget(self.lblRec)
         self.prog=W.QProgressBar(); self.prog.setValue(0); self.prog.setTextVisible(False); self.prog.setFixedHeight(8); gov.addWidget(self.prog)
         self.lblStat=W.QLabel("ready"); self.lblStat.setWordWrap(True); gov.addWidget(self.lblStat)
@@ -1104,6 +1122,12 @@ class Main(W.QMainWindow):
             self._panstart=(e.pos().x(),e.pos().y(),cx,cy); return
         ix,iy=self._labelToImg(e.pos().x(),e.pos().y())
         if ix is None: return
+        if not self.bPlaceLid.isChecked() and e.button()==C.Qt.LeftButton and self._manualOn() and self.manual_pts:
+            dx,dy=(self._lidShift[:2] if (self.cbTrackLid.isChecked() and self.lid_ref is not None) else (0.0,0.0))
+            xs=[q[0] for q in self.manual_pts]
+            if min(xs)-60<=ix-dx<=max(xs)+60 and abs(np.polyval(self.manual_up,ix-dx)+dy-iy)<25:
+                # grab the lid AS SHOWN on this frame (clicked curve + tracked shift)
+                self._lidDrag=(ix,iy,[(x+dx,y+dy) for x,y in self.manual_pts]); return
         if not self.bPlaceLid.isChecked():
             # click on the image -> select the angle of that point about the measurement centre (shown on the
             # r(theta) plot); right-click clears. Angle convention as the plot: 0 = right, 90 = down.
@@ -1118,12 +1142,18 @@ class Main(W.QMainWindow):
         else: self.manual_pts.append((ix,iy))
         self._fitManual(); self.redraw()
     def onViewDrag(self,e):
+        if getattr(self,'_lidDrag',None) is not None:
+            ix,iy=self._labelToImg(e.pos().x(),e.pos().y())
+            if ix is None: return
+            x0,y0,P=self._lidDrag
+            self.manual_pts=[(x+ix-x0,y+iy-y0) for x,y in P]; self._fitManual(); self._lidShift=(0.0,0.0,1.0,False)
+            self.redraw(); return
         if self._panstart is None or self.zoom<=1.0: return
         lw,lh=self.view.width(),self.view.height(); ch,cw=self._visHW; sc=min(lw/cw,lh/ch)
         sx,sy,cx0,cy0=self._panstart
         self.cx_v=cx0-(e.pos().x()-sx)/sc; self.cy_v=cy0-(e.pos().y()-sy)/sc; self.redraw()
     def onViewRelease(self,e):
-        self._panstart=None
+        self._panstart=None; self._lidDrag=None
     def onWheel(self,e):
         ix,iy=self._labelToImg(e.pos().x(),e.pos().y()); d=e.angleDelta().y()
         self.zoom=min(8.0,max(1.0,self.zoom*(1.25 if d>0 else 0.8)))
@@ -1373,6 +1403,8 @@ class Main(W.QMainWindow):
     def _keepEl(self,a,i):
         if a.get('ok') and a.get('ellipse') is not None: self._lastEl=(i,a['ellipse'])
     def _blinkAt(self,i):
+        mb=getattr(self,'_mb',{})
+        if i in mb: return int(mb[i])                    # the user's mark wins over the automatic label
         if self.calib is None or i<0 or i>=len(self.calib['blink']): return 0
         return int(self.calib['blink'][i])
     def _jumpBlink(self,d):
@@ -1390,6 +1422,10 @@ class Main(W.QMainWindow):
                 img[:,X(s2):max(X(s2)+1,X(e2)+1)]=(200,200,250)            # margin: pale pink
             for s,e,k in self.calib['core']:
                 img[:,X(s):max(X(s)+1,X(e)+1)]=(40,40,220) if k==2 else (20,150,245)   # BGR: red full, orange partial
+        if getattr(self,'_mb',None) and self.n>1:
+            X=lambda f: int(min(max(f,0),self.n-1)/(self.n-1)*(w-1))
+            for f_,v in self._mb.items():
+                img[2*h//3:,X(f_):X(f_)+1]={2:(140,0,140),1:(220,120,220),0:(60,170,60)}[v]
         j=getattr(self,'_meta',None)
         if j and self.n>1:
             X=lambda f: int(min(max(f,0),self.n-1)/(self.n-1)*(w-1))
@@ -1586,6 +1622,7 @@ class Main(W.QMainWindow):
         if bk:                                          # blink from the calibration pass: say so on the frame
             txt={2:"BLINK (excluded from measures)",1:"PARTIAL BLINK (lid over pupil; masked, flagged)",
                  3:"near blink (margin %d fr) - measured, flagged"%self.slBlinkPad.value()}[bk]
+            if self.fi in getattr(self,'_mb',{}): txt+="  [your mark]"
             col={2:(0,0,255),1:(0,80,255),3:(150,150,255)}[bk]
             cv2.putText(vis,txt,(30,60),cv2.FONT_HERSHEY_SIMPLEX,1.4 if bk!=3 else 1.0,(0,0,0),6); cv2.putText(vis,txt,(30,60),cv2.FONT_HERSHEY_SIMPLEX,1.4 if bk!=3 else 1.0,col,3)
         op=a.get('openness') if a['ok'] else None; lc=a.get('lid_cover') if a['ok'] else None
@@ -1742,7 +1779,37 @@ class Main(W.QMainWindow):
         if os.path.exists(f):
             try: self._tl={int(k):v for k,v in json.load(open(f)).items()}
             except Exception as e: self.lblStat.setText("timeline unreadable: %s"%e)
-        self._recInfo()
+        self._mbLoad(); self._recInfo()
+    def _mbLoad(self):
+        self._mb={}; self._mbAnchor=None
+        f=os.path.join(self._recDir() or "","manual_blinks.json")
+        if os.path.exists(f):
+            try: self._mb={int(k):int(v) for k,v in json.load(open(f))['frames'].items()}
+            except Exception as e: self.lblStat.setText("manual blinks unreadable: %s"%e)
+        self._mbInfo()
+    def _mbInfo(self):
+        if not hasattr(self,'lblMB'): return
+        mb=getattr(self,'_mb',{}); n={k:sum(1 for v in mb.values() if v==k) for k in (2,1,0)}
+        a="   range start: frame %d"%self._mbAnchor if self._mbAnchor is not None else ""
+        self.lblMB.setText("manual blink marks: %d full, %d partial, %d not-blink frames%s"%(n[2],n[1],n[0],a))
+    def _mbSetAnchor(self):
+        self._mbAnchor=int(self.fi); self._mbInfo()
+    def _markBlink(self,k):
+        """mark the current frame (or range start..current) as full (2) / partial (1) / not a blink (0); None clears."""
+        if not self.path: return
+        a=self._mbAnchor if self._mbAnchor is not None else int(self.fi); f0,f1=sorted((a,int(self.fi)))
+        for f in range(f0,f1+1):
+            if k is None: self._mb.pop(f,None)
+            else: self._mb[f]=int(k)
+        self._mbAnchor=None
+        d=self._recDir(); os.makedirs(d,exist_ok=True); now=C.QDateTime.currentDateTime().toString(C.Qt.ISODate)
+        tmp=os.path.join(d,"manual_blinks.json.tmp")
+        json.dump(dict(codes={"2":"full blink","1":"partial blink","0":"not a blink (overrides automatic)"},
+                       frames={str(f):v for f,v in sorted(self._mb.items())}),open(tmp,"w"),indent=0)
+        os.replace(tmp,os.path.join(d,"manual_blinks.json"))
+        with open(os.path.join(d,"manual_blinks_history.jsonl"),"a") as fh:
+            fh.write(json.dumps(dict(time=now,first=f0,last=f1,mark={2:"full",1:"partial",0:"not blink",None:"clear"}[k]))+"\n")
+        self._mbInfo(); self._drawTimeline(); self.redraw()
     def _recInfo(self):
         if hasattr(self,'lblRec'):
             n=len(getattr(self,'_tl',{}))
