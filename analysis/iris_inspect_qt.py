@@ -719,7 +719,7 @@ class Main(W.QMainWindow):
 
         # DISPLAY: overlays only, never change the numbers
         g6=section("DISPLAY  (overlays only)"); f6=W.QFormLayout(g6)
-        self.cbMiss=W.QCheckBox("missing points (red)"); self.cbMiss.setChecked(True)
+        self.cbMiss=W.QCheckBox("pupil edge points (green; red = missing)"); self.cbMiss.setChecked(True)
         self.cbLid=W.QCheckBox("eyelid line"); self.cbLid.setChecked(True)
         self.cbCen=W.QCheckBox("center"); self.cbCen.setChecked(True)
         self.cbShowLimb=W.QCheckBox("limbus (blue circle, its edge points)"); self.cbShowLimb.setChecked(True)
@@ -766,9 +766,17 @@ class Main(W.QMainWindow):
         # ---------- right: video + playback ----------
         right=W.QVBoxLayout(); H.addLayout(right,1)
         self.view=W.QLabel("open a video"); self.view.setAlignment(C.Qt.AlignCenter); self.view.setStyleSheet("background:#000;color:#666;")
+        vr=W.QHBoxLayout(); vr.addWidget(W.QLabel("right pane shows:"))
+        self.cbGroup=W.QComboBox(); self.cbGroup.addItems(["pupil edges + lid","limbus","3D eye model","everything","(my own DISPLAY choices)"])
+        self.cbGroup.currentIndexChanged.connect(self._setGroup); vr.addWidget(self.cbGroup); vr.addStretch(1)
+        C.QTimer.singleShot(0,lambda:self._setGroup(self.cbGroup.currentIndex()))   # start with ONE overlay group
+        vr.addWidget(W.QLabel("left: RAW frame, untouched   |   right: what the algorithms see")); right.addLayout(vr)
         self.lblCalStrip=W.QLabel("calibration: --"); self.lblCalStrip.setTextFormat(C.Qt.RichText); self.lblCalStrip.setStyleSheet("font-size:10pt;padding:3px;background:#f2f2f2;")
         right.addWidget(self.lblCalStrip)
-        self.view.setMinimumSize(640,420); self.view.setSizePolicy(W.QSizePolicy.Expanding,W.QSizePolicy.Expanding); right.addWidget(self.view,1)
+        self.viewRaw=W.QLabel(); self.viewRaw.setAlignment(C.Qt.AlignCenter); self.viewRaw.setStyleSheet("background:#000;")
+        self.viewRaw.setMinimumSize(420,420); self.viewRaw.setSizePolicy(W.QSizePolicy.Expanding,W.QSizePolicy.Expanding)
+        self.view.setMinimumSize(420,420); self.view.setSizePolicy(W.QSizePolicy.Expanding,W.QSizePolicy.Expanding)
+        hv=W.QHBoxLayout(); hv.setSpacing(4); hv.addWidget(self.viewRaw,1); hv.addWidget(self.view,1); right.addLayout(hv,1)
         # boundary radius r(theta) for BOTH boundary methods about the chosen centre (gaps = missing data)
         self.fig=Figure(figsize=(8,2.2),dpi=90,facecolor="#fafafa"); self.figc=FigureCanvasQTAgg(self.fig)
         self.figc.setFixedHeight(210); right.addWidget(self.figc)
@@ -1508,7 +1516,7 @@ class Main(W.QMainWindow):
             vis=cv2.cvtColor(a.get('img',self.cur),cv2.COLOR_GRAY2BGR)
         if a['ok']:
             pts=a['pts']; miss=a['miss']; cpt=a.get('cpt'); showc=self.cbConf.isChecked(); spk=a.get('spike')
-            if not delta_mode:
+            if not delta_mode and self.cbMiss.isChecked():   # pupil edge points (green; red missing, purple spike)
                 for j,(px,py) in enumerate(pts):
                     if spk is not None and spk[j]:
                         if self.cbMiss.isChecked(): cv2.circle(vis,(int(px),int(py)),3,(255,0,200),-1)   # purple = spike (rejected)
@@ -1595,6 +1603,7 @@ class Main(W.QMainWindow):
         if self.cbShow3d.isChecked(): self._draw3d(vis,self.fi)
         self._calStrip(self.fi)
         self.showImg(self._crop(vis))
+        self.showImg(self._crop(cv2.cvtColor(self.cur,cv2.COLOR_GRAY2BGR)),self.viewRaw)   # same zoom/pan, raw pixels
         # stash current view + state and schedule a debounced live-sync write
         self._live_vis=vis; self._live_state={
             "video":os.path.basename(self.path) if self.path else None,"video_path":self.path,"frame":self.fi,"n_frames":self.n,
@@ -1607,7 +1616,8 @@ class Main(W.QMainWindow):
                        "blink":self._blinkAt(self.fi),
                        "openness":round(a['openness'],3) if a['ok'] and a.get('openness') is not None else None,
                        "lid_cover":round(a['lid_cover'],3) if a['ok'] and a.get('lid_cover') is not None else None,
-                       "limbus_R_px":round(a['limbus']['R'],1) if a['ok'] and a.get('limbus') is not None else None}}
+                       "limbus_R_px":round(a['limbus']['R'],1) if a['ok'] and a.get('limbus') is not None else None,
+                       "methods":self._methodsOut(a)}}
         self.syncTimer.start(300)
     EYE_R_MM=10.392304845413264                      # pye3d eyeball radius (Le Grand)
     def _proj3d(self,P):
@@ -1650,6 +1660,18 @@ class Main(W.QMainWindow):
         elif 0<=i<len(e['ok']) and e['ok'][i]: parts.append(tag("3D model","ok"))
         else: parts.append(tag("3D model","gap","not confident at this frame"))
         self.lblCalStrip.setText("<b>calibration (%s):</b> &nbsp; "%src+" &nbsp;|&nbsp; ".join(parts))
+    @staticmethod
+    def _methodsOut(a):
+        """BOTH boundary methods (the measured one + the comparison), with their 360-angle radius profiles."""
+        if not a.get('ok'): return None
+        def one(m):
+            pr=m.get('prof')
+            return dict(method=m.get('method'),noncirc_pct=None if not np.isfinite(m.get('nc',np.nan)) else round(float(m['nc']),3),
+                        coverage_pct=None if m.get('cov') is None else round(float(m['cov']),1),
+                        profile_px=None if pr is None else [None if not np.isfinite(v) else round(float(v),2) for v in pr])
+        out=[one(a)]
+        if a.get('alt') is not None: out.append(one(a['alt']))
+        return out
     def _paramsDict(self):
         """EVERY GUI setting (analysis + display + manual lid) as one dict: live sync, the per-clip record, restore."""
         return {"dark_offset":self.slDark.value(),"glint_thresh":self.slGl.value(),"glare_mask_px":self.slGlare.value(),
@@ -1675,6 +1697,7 @@ class Main(W.QMainWindow):
     # frames.jsonl           : append-only log of every settled view: frame, settings key, measurements
     # review.jsonl           : the user's verdicts / notes (also appended to GUI_RECORDS/REVIEW_LOG.csv)
     # lidref_f<frame>.npz    : manual-lid click-frame patches, so a restored manual lid tracks exactly as before
+    DISPLAY_KEYS=("show_delta","show_missing","show_eyelid","show_center","mark_stuck","show_limbus","show_other_boundary","show_centers")
     REC_ROOT=os.environ.get("IRIS_GUI_RECORDS","D:/Komisaruk_Lab/Iris Study/GUI_RECORDS")
     def _recDir(self):
         return os.path.join(self.REC_ROOT,os.path.splitext(os.path.basename(self.path))[0]) if self.path else None
@@ -1682,6 +1705,7 @@ class Main(W.QMainWindow):
     def _skey(pa):
         """settings identity: everything except per-frame state (lid tracking result, 'placing' toggle)."""
         q=json.loads(json.dumps(pa)); ml=q.get("manual_lid",{}) or {}
+        for k in Main.DISPLAY_KEYS: q.pop(k,None)
         for k in ("track","placing","n_points"): ml.pop(k,None)
         return json.dumps(q,sort_keys=True)
     def _recLoad(self):
@@ -1715,8 +1739,9 @@ class Main(W.QMainWindow):
         """before showing frame i: put the GUI in the settings in effect at i (if they differ from what is shown)."""
         k,pa=self._settingsAt(i)
         if pa is None or self._skey(pa)==self._skey(self._paramsDict()): return
+        keep={k:v for k,v in self._paramsDict().items() if k in self.DISPLAY_KEYS}   # what the user chose to SEE stays
         self._applying=True
-        try: self._applyParams(pa,lambda:self._lidRefFromRec(pa.get("manual_lid",{}) or {}))
+        try: self._applyParams(dict(pa,**keep),lambda:self._lidRefFromRec(pa.get("manual_lid",{}) or {}))
         finally: self._applying=False
         self.lblStat.setText("frame %d: settings of keyframe %d restored"%(i,k))
     def _record(self):
@@ -1767,10 +1792,19 @@ class Main(W.QMainWindow):
             pass
         try: self._record()
         except Exception as e: self.lblStat.setText("RECORD NOT SAVED: %s"%e)
-    def showImg(self,bgr):
-        rgb=cv2.cvtColor(bgr,cv2.COLOR_BGR2RGB); h,w,_=rgb.shape
+    def showImg(self,bgr,target=None):
+        target=target or self.view
+        rgb=np.ascontiguousarray(cv2.cvtColor(bgr,cv2.COLOR_BGR2RGB)); h,w,_=rgb.shape
         qi=G.QImage(rgb.data,w,h,3*w,G.QImage.Format_RGB888)
-        self.view.setPixmap(G.QPixmap.fromImage(qi).scaled(self.view.size(),C.Qt.KeepAspectRatio,C.Qt.SmoothTransformation))
+        target.setPixmap(G.QPixmap.fromImage(qi).scaled(target.size(),C.Qt.KeepAspectRatio,C.Qt.SmoothTransformation))
+    GROUPS={0:dict(miss=1,alt=1,cen=1,lid=1,limb=0,d3=0,stuck=0,ctrs=0),1:dict(miss=0,alt=0,cen=0,lid=0,limb=1,d3=0,stuck=0,ctrs=0),
+            2:dict(miss=0,alt=0,cen=0,lid=0,limb=0,d3=1,stuck=0,ctrs=0),3:dict(miss=1,alt=1,cen=1,lid=1,limb=1,d3=1,stuck=1,ctrs=0)}
+    def _setGroup(self,k):
+        g=self.GROUPS.get(k)
+        if g is None: return                            # "(my own DISPLAY choices)": leave the checkboxes alone
+        W_={'miss':self.cbMiss,'alt':self.cbShowAlt,'cen':self.cbCen,'lid':self.cbLid,'limb':self.cbShowLimb,'d3':self.cbShow3d,'stuck':self.cbStuck,'ctrs':self.cbShowCtrs}
+        for key,w in W_.items(): w.blockSignals(True); w.setChecked(bool(g[key])); w.blockSignals(False)
+        self.redraw()
     def resizeEvent(self,e):
         if self.cap is not None and hasattr(self,'cur'): self.redraw()
         super().resizeEvent(e); C.QTimer.singleShot(0,self._drawTimeline)
@@ -1778,7 +1812,7 @@ class Main(W.QMainWindow):
         if self.cap is None: return
         p,_=W.QFileDialog.getSaveFileName(self,"Save CSV",self.path.replace(".mp4","_track.csv"),"CSV (*.csv)")
         if not p: return
-        pa=self._params(); rows=[]; self.prog.setRange(0,self.n)
+        pa=self._params(); rows=[]; profs=[]; self.prog.setRange(0,self.n)
         orig=self._paramsDict(); lastk=object()          # each frame is measured with the settings IN EFFECT there (timeline)
         for i in range(self.n):
             g=self.frame(i)
@@ -1789,7 +1823,9 @@ class Main(W.QMainWindow):
                 try: self._applyParams(pk,lambda:self._lidRefFromRec(pk.get('manual_lid',{}) or {}))
                 finally: self._applying=False
                 pa=self._params()
-            pa['manual_up']=self._lidFor(g); a=analyze(g,self.det,**pa,prev_el=self._prevEl(i),limbus_cal=self._limbusCal(i),shape_corr=self._shapeCorr(i)); self._keepEl(a,i)
+            pa['manual_up']=self._lidFor(g); a=analyze(g,self.det,**pa,compare=True,prev_el=self._prevEl(i),limbus_cal=self._limbusCal(i),shape_corr=self._shapeCorr(i)); self._keepEl(a,i)
+            al=a.get('alt') if a['ok'] else None
+            if a['ok']: profs.append((i,a.get('prof'),al.get('prof') if al is not None else None))
             tr=self._manualOn() and self.cbTrackLid.isChecked() and self.lid_ref is not None
             dx,dy,sc,lost=self._lidShift
             bk=self._blinkAt(i); ok=a['ok'] and bk!=2       # full blink: measures left blank (no pupil to measure)
@@ -1799,9 +1835,15 @@ class Main(W.QMainWindow):
                 "%.2f"%a['nc'] if ok and np.isfinite(a['nc']) else "","%.0f"%a['cov'] if ok else "",
                 "%.0f"%dy if tr else "","%.3f"%sc if tr else "","%d"%lost if tr else "",
                 ("%d"%bk) if self.calib is not None else "","%.3f"%op if op is not None else "","%.3f"%lc if lc is not None else "")
-                +",%s,%.3f,%s"%(a.get('locator','') if a['ok'] else "",a['conf'],"" if self._settingsAt(i)[0] is None else self._settingsAt(i)[0]))
+                +",%s,%.3f,%s"%(a.get('locator','') if a['ok'] else "",a['conf'],"" if self._settingsAt(i)[0] is None else self._settingsAt(i)[0])
+                +",%s,%s,%s,%s"%(a.get('method','') if a['ok'] else "",al.get('method','') if al is not None else "",
+                                 "%.3f"%al['nc'] if al is not None and np.isfinite(al.get('nc',np.nan)) else "","%.1f"%al['cov'] if al is not None and al.get('cov') is not None else ""))
             if i%25==0: self.prog.setValue(i); self.lblStat.setText("tracking %d/%d"%(i,self.n)); W.QApplication.processEvents()
-        open(p,"w").write("frame,t_s,cx,cy,noncirc_pct,coverage_pct,lid_dy_px,lid_match,lid_lost,blink,openness_irisdiam,lid_cover,locator,detector_conf,settings_keyframe\n"+"\n".join(rows))
+        open(p,"w").write("frame,t_s,cx,cy,noncirc_pct,coverage_pct,lid_dy_px,lid_match,lid_lost,blink,openness_irisdiam,lid_cover,locator,detector_conf,settings_keyframe,method,method_other,noncirc_other_pct,coverage_other_pct\n"+"\n".join(rows))
+        if profs:                                       # 360-angle radius profiles of BOTH methods, every measured frame
+            nan=np.full(NANG,np.nan)
+            np.savez_compressed(os.path.splitext(p)[0]+"_profiles.npz",frame=np.array([f_ for f_,_,_ in profs]),
+                                measured=np.array([q if q is not None else nan for _,q,_ in profs],float),other=np.array([q if q is not None else nan for _,_,q in profs],float))
         json.dump(dict(video=self.path,timeline={str(a):b for a,b in sorted(getattr(self,'_tl',{}).items())},settings_if_no_timeline=orig),
                   open(os.path.splitext(p)[0]+"_settings.json","w"),indent=1)   # exactly which settings made this CSV
         self._applying=True
