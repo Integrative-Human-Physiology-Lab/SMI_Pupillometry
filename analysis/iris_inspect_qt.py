@@ -1542,10 +1542,14 @@ class Main(W.QMainWindow):
         pos=getattr(self,'_pos',None)
         if pos is None or self.cap is None: pos=int(self.cap.get(cv2.CAP_PROP_POS_FRAMES))
         if not (pos<=i<pos+90):                       # a jump: verified seek if we can, else decode from start
-            g0=self._seekVerified(i) if getattr(self,'calib',None) is not None and 'fp' in self.calib else None
+            tried=getattr(self,'calib',None) is not None and 'fp' in self.calib
+            g0=self._seekVerified(i) if tried else None
             if g0 is not None: fr=g0; ok=True
             else:
-                if i<pos: self.cap.release(); self.cap=cv2.VideoCapture(self.path); pos=0
+                # a FAILED verified seek has already moved the decoder (cap.set + read), so 'pos' is stale: reopen
+                # and decode from the start. (Bug until 2026-12-19: forward jumps in task clips - whose re-encoded
+                # frames never match the source fingerprint - showed a frame ~i further on, e.g. 260 for 135.)
+                if i<pos or tried: self.cap.release(); self.cap=cv2.VideoCapture(self.path); pos=0
         if fr is None:
             for _ in range(i-pos+1):                  # decode forward to i
                 ok,fr=self.cap.read()
