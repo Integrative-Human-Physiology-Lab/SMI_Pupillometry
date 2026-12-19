@@ -807,6 +807,17 @@ class Main(W.QMainWindow):
         self.selLine=self.axR.axvline(np.nan,color="#1f6fd1",lw=1.2)
         self.selMk,=self.axR.plot([],[],'o',ms=6,mfc='none',mec="#1f6fd1",mew=1.5)
         self.figc.mpl_connect('button_press_event',self._plotClick)
+        # WATERFALL (as an RF spectrum waterfall): x = angle, one row per frame, newest (current frame) at the TOP,
+        # colour = radius minus that frame's mean radius (red = edge further out, blue = further in, grey = missing).
+        # Left panel gradient, right panel intensity. Click = go to that frame + angle; mouse wheel = colour range.
+        self.wf=W.QLabel(); self.wf.setFixedHeight(240); self.wf.setMinimumWidth(300); self.wf.setStyleSheet("background:#222;")
+        self.wf.setSizePolicy(W.QSizePolicy.Ignored,W.QSizePolicy.Fixed); right.addWidget(self.wf)
+        self.wf.mousePressEvent=self._wfClick; self.wf.wheelEvent=self._wfWheel
+        self.wf.setToolTip("Waterfall: x = angle (0 right, 90 down, 180 left, 270 up), rows = frames, current frame at the top.\n"
+                           "Colour = radius minus the frame's mean radius: red = out, blue = in, grey = missing angle,\n"
+                           "dark = frame not measured yet (play through, or Track all). Left strip: gold = stimulus,\n"
+                           "red/orange = full/partial blink. Click = go there. Mouse wheel = colour range.")
+        self._wf={}; self.WF_N=220; self.WF_LIM=6.0; self._wfGeom=None
         self.view.mousePressEvent=self.onViewClick
         self.view.wheelEvent=self.onWheel
         self.view.mouseMoveEvent=self.onViewDrag
@@ -1004,6 +1015,68 @@ class Main(W.QMainWindow):
         self.axR.set_xlabel("angle (deg; 0 = right, 90 = down, 270 = up)"+("   |  "+self._selInfo(a) if s is not None else
                             "   |  click the plot or the image to link a location (right-click clears)"),fontsize=8)
         self.figc.draw_idle()
+        self._wfStore(self.fi,a); self._drawWF()
+    def _wfStore(self,i,a):
+        if not a.get('ok') or a.get('prof') is None: return
+        d={a['method']:np.asarray(a['prof'],float)}
+        if a.get('alt') is not None and a['alt'].get('prof') is not None: d[a['alt']['method']]=np.asarray(a['alt']['prof'],float)
+        self._wf[int(i)]=d
+    def _wfLoad(self):
+        """rows already measured in earlier sessions (frames.jsonl keeps both methods' 360-angle profiles)."""
+        self._wf={}
+        f=os.path.join(self._recDir() or "","frames.jsonl")
+        if not os.path.exists(f): return
+        try:
+            for line in open(f):
+                e=json.loads(line); ms=(e.get('measure') or {}).get('methods') or []
+                d={m['method']:np.array([np.nan if v is None else v for v in m['profile_px']],float) for m in ms if m.get('profile_px')}
+                if d: self._wf[int(e['frame'])]=d
+        except Exception as ex: self.lblStat.setText("waterfall: frames.jsonl unreadable (%s)"%ex)
+    def _drawWF(self):
+        if not hasattr(self,'wf') or not self.path: return
+        w=max(self.wf.width(),300); h=self.wf.height(); N=self.WF_N; top=int(self.fi); L=self.WF_LIM
+        head=16; strip=12; gap=6; pw=(w-strip-3*gap)//2; hh=h-head-2
+        img=np.full((h,w,3),34,np.uint8)
+        fr=top-np.arange(N)                                        # row r = frame top-r
+        j=getattr(self,'_meta',None) or {}; on,off=j.get('stim_on_clip_s'),j.get('stim_off_clip_s')
+        S=np.full((N,2,3),34,np.uint8)
+        for r,f in enumerate(fr):
+            if f<0: continue
+            if on is not None and on*self.fps<=f<=(off if off is not None else 1e9)*self.fps: S[r,0]=(255,200,0)
+            bk=self._blinkAt(int(f)); S[r,1]={0:(34,34,34),1:(255,150,20),2:(220,40,40),3:(250,200,200)}[bk]
+        img[head:head+hh,gap:gap+strip]=cv2.resize(S,(strip,hh),interpolation=cv2.INTER_NEAREST)
+        for k,name in enumerate(("gradient","intensity")):
+            A=np.full((N,NANG,3),48,np.uint8); A[fr<0]=18
+            for r,f in enumerate(fr):
+                d=self._wf.get(int(f))
+                if not d or name not in d: continue
+                p=d[name]; m=np.isfinite(p)
+                if m.sum()<10: A[r]=120; continue
+                t=np.clip((p-np.nanmean(p))/L,-1,1); t[~m]=0
+                pos=np.clip(t,0,1); neg=np.clip(-t,0,1)
+                row=np.stack([255*(1-neg),255*(1-pos-neg),255*(1-pos)],1)   # RGB: red out, white 0, blue in
+                row[~m]=120
+                if self._blinkAt(int(f))==2: row=row*0.35                    # full blink: not in the output
+                A[r]=row.astype(np.uint8)
+            x0=gap+strip+gap+k*(pw+gap)
+            img[head:head+hh,x0:x0+pw]=cv2.resize(A,(pw,hh),interpolation=cv2.INTER_NEAREST)
+            if self.selAng is not None:
+                xs=x0+int(self.selAng/360*pw); img[head:head+hh,max(xs-1,0):xs+1]=(31,111,209)
+            for a_ in (90,180,270): img[head:head+hh,x0+int(a_/360*pw)]=(img[head:head+hh,x0+int(a_/360*pw)]*0.6).astype(np.uint8)
+            cv2.putText(img,"%s   (top = frame %d, %d frames down)"%(name,top,N),(x0+2,12),cv2.FONT_HERSHEY_SIMPLEX,0.38,(230,230,230),1,cv2.LINE_AA)
+        cv2.putText(img,"+-%.0fpx"%L,(w-60,12),cv2.FONT_HERSHEY_SIMPLEX,0.38,(230,230,230),1,cv2.LINE_AA)
+        self._wfGeom=(head,hh,gap+strip+gap,pw,gap,N,top)
+        qi=G.QImage(img.data,w,h,3*w,G.QImage.Format_RGB888); self.wf.setPixmap(G.QPixmap.fromImage(qi.copy()))
+    def _wfClick(self,e):
+        if self._wfGeom is None: return
+        head,hh,x0,pw,gap,N,top=self._wfGeom; x,y=e.pos().x(),e.pos().y()
+        if y<head: return
+        r=int((y-head)/hh*N); xr=x-x0
+        k=0 if xr<pw else 1; xa=xr-k*(pw+gap)
+        if 0<=xa<pw: self.selAng=float(xa/pw*360)
+        self.goto(top-r)
+    def _wfWheel(self,e):
+        self.WF_LIM=float(min(30,max(1,self.WF_LIM*(0.8 if e.angleDelta().y()>0 else 1.25)))); self._drawWF()
     def _selInfo(self,a):
         """Text for the selected angle: radius of each boundary method there (NaN = missing at that angle)."""
         if self.selAng is None or not a.get('ok'): return ""
@@ -1783,7 +1856,7 @@ class Main(W.QMainWindow):
         if os.path.exists(f):
             try: self._tl={int(k):v for k,v in json.load(open(f)).items()}
             except Exception as e: self.lblStat.setText("timeline unreadable: %s"%e)
-        self._mbLoad(); self._recInfo()
+        self._mbLoad(); self._wfLoad(); self._recInfo()
     def _mbLoad(self):
         self._mb={}; self._mbAnchor=None
         f=os.path.join(self._recDir() or "","manual_blinks.json")
@@ -1916,7 +1989,7 @@ class Main(W.QMainWindow):
                 pa=self._params()
             pa['manual_up']=self._lidFor(g); a=analyze(g,self.det,**pa,compare=True,prev_el=self._prevEl(i),limbus_cal=self._limbusCal(i),shape_corr=self._shapeCorr(i)); self._keepEl(a,i)
             al=a.get('alt') if a['ok'] else None
-            if a['ok']: profs.append((i,a.get('prof'),al.get('prof') if al is not None else None))
+            if a['ok']: profs.append((i,a.get('prof'),al.get('prof') if al is not None else None)); self._wfStore(i,a)
             tr=self._manualOn() and self.cbTrackLid.isChecked() and self.lid_ref is not None
             dx,dy,sc,lost=self._lidShift
             bk=self._blinkAt(i); ok=a['ok'] and bk!=2       # full blink: measures left blank (no pupil to measure)
