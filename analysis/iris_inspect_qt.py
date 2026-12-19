@@ -1759,6 +1759,10 @@ class Main(W.QMainWindow):
                        "lid_cover":round(a['lid_cover'],3) if a['ok'] and a.get('lid_cover') is not None else None,
                        "limbus_R_px":round(a['limbus']['R'],1) if a['ok'] and a.get('limbus') is not None else None,
                        "methods":self._methodsOut(a)}}
+        # EVERY shown frame is recorded (also while playing): the 300 ms debounce below only throttles the
+        # heavy live-view PNG; the per-frame measurement goes to frames.jsonl now (fixed 2026-12-19)
+        try: self._record()
+        except Exception: pass
         self.syncTimer.start(300)
     EYE_R_MM=10.392304845413264                      # pye3d eyeball radius (Le Grand)
     def _proj3d(self,P):
