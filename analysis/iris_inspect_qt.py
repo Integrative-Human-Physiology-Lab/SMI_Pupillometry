@@ -766,6 +766,7 @@ class Main(W.QMainWindow):
         # ---------- right: video + playback ----------
         right=W.QVBoxLayout(); H.addLayout(right,1)
         self.view=W.QLabel("open a video"); self.view.setAlignment(C.Qt.AlignCenter); self.view.setStyleSheet("background:#000;color:#666;")
+        self.lblTask=W.QLabel(""); self.lblTask.setTextFormat(C.Qt.RichText); self.lblTask.setStyleSheet("font-size:10pt;padding:2px;"); right.addWidget(self.lblTask)
         self.lblCalStrip=W.QLabel("calibration: --"); self.lblCalStrip.setTextFormat(C.Qt.RichText); self.lblCalStrip.setStyleSheet("font-size:10pt;padding:3px;background:#f2f2f2;")
         right.addWidget(self.lblCalStrip)
         self.view3d=W.QLabel("3D eye model"); self.view3d.setAlignment(C.Qt.AlignCenter); self.view3d.setStyleSheet("background:#000;color:#666;")
@@ -803,7 +804,7 @@ class Main(W.QMainWindow):
         jump_on_click(self.slFrame)                   # click on the line = jump there (not one page step)
         self.lblFrame=W.QLabel("-/-"); pc.addWidget(self.lblFrame)
         # blink timeline (from the calibration pass): red = full blink, orange = partial; click to jump
-        self.tl=W.QLabel(); self.tl.setFixedHeight(14); self.tl.setStyleSheet("background:#e6e9ec;"); right.addWidget(self.tl)
+        self.tl=W.QLabel(); self.tl.setFixedHeight(20); self.tl.setStyleSheet("background:#e6e9ec;"); right.addWidget(self.tl)
         self.tl.mousePressEvent=self._tlClick; self.tl.setToolTip("blinks: red = full, orange = partial (click to jump)")
         self.calib=None; self.calibProc=None; self.calibTimer=C.QTimer(); self.calibTimer.setInterval(1000); self.calibTimer.timeout.connect(self._pollCalib)
         self.timer=C.QTimer(); self.timer.setInterval(66); self.timer.timeout.connect(lambda:self.goto(self.fi+1)); self.playing=False
@@ -1144,6 +1145,7 @@ class Main(W.QMainWindow):
         self._recLoad()                                # this clip's settings timeline + logs
         self._src=self._clipSource(p)                  # task clip -> its frames in the source recording (calibration)
         self.fps=self.cap.get(cv2.CAP_PROP_FPS) or 30; self.lblFile.setText(os.path.basename(p))
+        self._clipInfo(p)                              # task, LabChart times, stimulus, comments (needs fps)
         self.slFrame.setRange(0,max(1,self.n-1))
         self._ensureDeadmap(p)                         # dead/hot-pixel map (cached per video)
         self._loadCalib(p)                             # blinks + whole-recording pixel map, if computed
@@ -1388,6 +1390,14 @@ class Main(W.QMainWindow):
                 img[:,X(s2):max(X(s2)+1,X(e2)+1)]=(200,200,250)            # margin: pale pink
             for s,e,k in self.calib['core']:
                 img[:,X(s):max(X(s)+1,X(e)+1)]=(40,40,220) if k==2 else (20,150,245)   # BGR: red full, orange partial
+        j=getattr(self,'_meta',None)
+        if j and self.n>1:
+            X=lambda f: int(min(max(f,0),self.n-1)/(self.n-1)*(w-1))
+            on,off=j.get('stim_on_clip_s'),j.get('stim_off_clip_s')
+            if on is not None:                         # stimulus (LabChart Start..Stop Stimulus): gold band, top half
+                img[:h//2,X(on*self.fps):max(X(on*self.fps)+2,X((off if off is not None else self.n/self.fps)*self.fps))]=(0,200,255)
+            for f_,t_,x_ in getattr(self,'_cms',[]):    # every LabChart comment in the clip: black tick
+                img[:,max(0,X(f_)-1):X(f_)+1]=(0,0,0)
         if self.n>1:
             x=int(self.fi/(self.n-1)*(w-1)); img[:,max(0,x-1):x+1]=(200,90,20)
         rgb=cv2.cvtColor(img,cv2.COLOR_BGR2RGB); qi=G.QImage(rgb.data,w,h,3*w,G.QImage.Format_RGB888)
@@ -1595,7 +1605,7 @@ class Main(W.QMainWindow):
         if self.cbStuck.isChecked() and getattr(self,'deadpts',None) is not None and len(self.deadpts):
             dp=self.deadpts; ok=(dp[:,0]>=0)&(dp[:,0]<vis.shape[0])&(dp[:,1]>=0)&(dp[:,1]<vis.shape[1])
             vis[dp[ok,0],dp[ok,1]]=(255,255,0)            # the repaired pixels themselves, pure cyan (no markers)
-        self._calStrip(self.fi)
+        self._calStrip(self.fi); self._taskLine(self.fi)
         self.showImg(self._crop(vis))
         self.view3d.setVisible(self.cbShow3d.isChecked())
         if self.cbShow3d.isChecked():                   # the 3D model in its OWN pane, same frame, same zoom/pan
@@ -1638,6 +1648,28 @@ class Main(W.QMainWindow):
             cv2.polylines(vis,[self._proj3d(circ).astype(np.int32)],True,col,1)
             g=self._proj3d(np.vstack([c,c+nn*6.0])).astype(int)          # gaze: 6 mm along the pupil normal
             cv2.arrowedLine(vis,tuple(g[0]),tuple(g[1]),col,2,tipLength=0.25)
+    def _clipInfo(self,p):
+        """task clip: its protocol task, LabChart record/time of every frame, stimulus on/off and every LabChart
+        comment inside the clip (for the timeline and the task line)."""
+        self._meta=None; self._cms=[]
+        side=os.path.splitext(p)[0]+".json"
+        if not os.path.exists(side): self.lblTask.setText(""); return
+        try:
+            j=json.load(open(side)); self._meta=j
+            M=json.load(open(os.path.join(self.MAN_DIR,j['subject']+".json")))
+            rec=[r for r in M['labchart']['records'] if r['record']==j['labchart_record']]
+            if rec:
+                for t,x in rec[0]['comments']:
+                    if j['labchart_start_s']-0.01<=t<=j['labchart_end_s']+0.01: self._cms.append((int(round((t-j['labchart_start_s'])*self.fps)),t,x))
+        except Exception as e: self.lblTask.setText("task info unavailable: %s"%e)
+    def _taskLine(self,i):
+        j=getattr(self,'_meta',None)
+        if not j: self.lblTask.setText(""); return
+        t=i/self.fps; lc=j['labchart_start_s']+t; on,off=j.get('stim_on_clip_s'),j.get('stim_off_clip_s')
+        ph=("" if on is None else ("<b style='color:#b8860b'>STIMULUS ON</b>" if t>=on and (off is None or t<off) else ("before stimulus" if t<on else "after stimulus")))
+        last=[x for f_,t_,x in self._cms if f_<=i]
+        self.lblTask.setText("<b>%s</b> &nbsp; <b>%s</b> &nbsp;(LabChart record %d, as LabChart numbers it) &nbsp;|&nbsp; clip %.2f s &nbsp;=&nbsp; LabChart %.2f s &nbsp;|&nbsp; %s &nbsp;|&nbsp; last comment: <i>%s</i>"
+                             %(j['subject'],j['task'],int(j['labchart_record'])+1,t,lc,ph,last[-1] if last else "-"))
     def _calStrip(self,i):
         """always-visible status: which whole-recording calibrations this view is using, at THIS frame."""
         def tag(name,state,detail=""):
