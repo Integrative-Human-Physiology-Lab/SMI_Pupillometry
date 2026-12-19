@@ -1539,10 +1539,17 @@ class Main(W.QMainWindow):
         # area), so a seek is VERIFIED and corrected: fast (~0.1 s) and exact. Without one: forward decoding.
         if self.cap is None: return None
         i=int(max(0,min(self.n-1,i))); fr=None; ok=False
+        # FRAME CACHE (2026-12-19): the last ~120 decoded frames (grey, before pixel repair) are kept, so stepping
+        # back ('< prev', detector warm-up) needs no re-decode from the start of the clip
+        C_=getattr(self,'_fcache',None)
+        if C_ is None or C_[0]!=self.path: C_=self._fcache=(self.path,{})
+        if i in C_[1]: return self._repair(C_[1][i].copy())
         pos=getattr(self,'_pos',None)
         if pos is None or self.cap is None: pos=int(self.cap.get(cv2.CAP_PROP_POS_FRAMES))
         if not (pos<=i<pos+90):                       # a jump: verified seek if we can, else decode from start
-            tried=getattr(self,'calib',None) is not None and 'fp' in self.calib
+            # task clips are RE-ENCODED: the source fingerprint can match a neighbour frame by chance (2-3 frames
+            # late, seen 2026-12-19), so clips (short) are always decoded forward, never seeked
+            tried=getattr(self,'calib',None) is not None and 'fp' in self.calib and not getattr(self,'_src',None)
             g0=self._seekVerified(i) if tried else None
             if g0 is not None: fr=g0; ok=True
             else:
@@ -1551,12 +1558,22 @@ class Main(W.QMainWindow):
                 # frames never match the source fingerprint - showed a frame ~i further on, e.g. 260 for 135.)
                 if i<pos or tried: self.cap.release(); self.cap=cv2.VideoCapture(self.path); pos=0
         if fr is None:
-            for _ in range(i-pos+1):                  # decode forward to i
+            for k in range(pos,i+1):                  # decode forward to i (frames near i go into the cache)
                 ok,fr=self.cap.read()
                 if not ok: break
+                if i-k<self.FCACHE: self._cachePut(k,fr)
             self._pos=i+1
         if not ok or fr is None: self._pos=None; return None
         g=cv2.cvtColor(fr,cv2.COLOR_BGR2GRAY) if fr.ndim==3 else fr
+        self._cachePut(i,g)
+        return self._repair(g.copy())
+    FCACHE=120
+    def _cachePut(self,k,fr):
+        d=self._fcache[1]
+        if k in d: return
+        d[k]=cv2.cvtColor(fr,cv2.COLOR_BGR2GRAY) if fr.ndim==3 else fr
+        while len(d)>self.FCACHE: d.pop(min(d,key=lambda q:abs(q-k)*-1))   # drop the frame farthest from k
+    def _repair(self,g):
         if getattr(self,'deadpts',None) is not None and len(self.deadpts):   # repair stuck pixels (local median)
             H,Wd=g.shape
             for y,x in self.deadpts:
