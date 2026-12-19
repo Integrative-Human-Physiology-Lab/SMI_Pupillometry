@@ -667,7 +667,9 @@ class Main(W.QMainWindow):
         self.cbCenter.setToolTip("Centre that r(theta) and non-circularity are measured about. All are computed from the\n"
                                  "VALID boundary points; a wrong centre adds a false 1-lobe term. See 'all centre estimates'.")
         self._add(f3,"centre",self.cbCenter)
-        self.cbCompare=W.QCheckBox("compute the other method too (plot + overlay)"); self.cbCompare.setChecked(True); self.cbCompare.stateChanged.connect(self.redraw)
+        self.cbCompare=W.QCheckBox("both boundary methods, always (gradient + intensity)"); self.cbCompare.setChecked(True); self.cbCompare.stateChanged.connect(self.redraw)
+        # decision 2026-12-19 (Valentin): BOTH boundaries are used as two parallel measurements, never one or the other
+        self.cbCompare.setEnabled(False); self.cbCompare.setToolTip("Both boundary methods are always computed and saved:\nevery measure is reported for both (decision 2026-12-19).")
         self._add(f3,None,self.cbCompare)
         self.cbShapeCorr=W.QCheckBox("correct shape for viewing angle (3D model) - EXPERIMENTAL"); self.cbShapeCorr.setChecked(False); self.cbShapeCorr.stateChanged.connect(self.redraw)
         self.cbShapeCorr.setToolTip("Stretches the boundary by 1/cos(viewing angle) along the tilt from the 3D eye model (pye3d).\n"
@@ -884,7 +886,7 @@ class Main(W.QMainWindow):
             self.cbMiss,self.cbLid,self.cbCen,self.cbStuck,self.cbLimb,self.cbShowLimb,self.cbHeShape,self.cbHeVer,
             self.cbCenter,self.cbCompare,self.cbShowAlt,self.cbShowCtrs)
         for w in ws: w.blockSignals(True)
-        self.cbCenter.setCurrentText(pa.get("center_method","detector")); self.cbCompare.setChecked(pa.get("compare_boundary",True))
+        self.cbCenter.setCurrentText(pa.get("center_method","detector")); self.cbCompare.setChecked(True)   # always both (decision 2026-12-19)
         self.slSpike.blockSignals(True); self.slSpike.setValue(int(pa.get("spike_tol_px",6))); self.slSpike.blockSignals(False)
         self.slLidBand.blockSignals(True); self.slLidBand.setValue(int(pa.get("lid_margin_px",6))); self.slLidBand.blockSignals(False)
         self.cbShapeCorr.blockSignals(True); self.cbShapeCorr.setChecked(bool(pa.get("shape_correction",False))); self.cbShapeCorr.blockSignals(False)
@@ -983,13 +985,15 @@ class Main(W.QMainWindow):
             vals=np.concatenate([P[np.isfinite(P)]]+([alt['prof'][np.isfinite(alt['prof'])]] if alt is not None and 'prof' in alt else []))
             if vals.size:
                 lo,hi=np.percentile(vals,1),np.percentile(vals,99); pad=max(3.0,0.15*(hi-lo)); self.axR.set_ylim(lo-pad,hi+pad)
+            full=self._blinkAt(self.fi)==2                 # full blink: shown faded, NOT in the Track-all output
+            for l in (self.lnP,self.lnA,self.lnPm,self.lnAm): l.set_alpha(0.2 if full else 1.0)
             t="%s  non-circ %.2f%%  cov %.0f%%"%(a['method'],a['nc'],a['cov'])
             if alt is not None and 'prof' in alt: t+="      |      %s  non-circ %.2f%%  cov %.0f%%"%(alt['method'],alt['nc'],alt['cov'])
-            self.axR.set_title(t+"      (about centre: %s)"%self.cbCenter.currentText(),fontsize=8.5)
+            self.axR.set_title(("FULL BLINK - excluded from output (faded)      " if full else "")+t+"      (about centre: %s)"%self.cbCenter.currentText(),fontsize=8.5,color="#c0392b" if full else "black")
         else:
             for l in (self.lnP,self.lnA): l.set_data([],[])
             for l in (self.lnPm,self.lnAm): l.set_ydata([np.nan]*2)
-            self.axR.set_title("no pupil" if not self._blinkAt(self.fi) else "no pupil (blink)",fontsize=8.5)
+            self.axR.set_title("no pupil" if not self._blinkAt(self.fi) else "no pupil (blink)",fontsize=8.5,color="black")
         # selected angle (from a click on the plot or on the image)
         s=self.selAng
         self.selLine.set_xdata([np.nan]*2 if s is None else [s]*2)
