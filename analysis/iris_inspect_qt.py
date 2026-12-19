@@ -751,6 +751,13 @@ class Main(W.QMainWindow):
         bt=W.QPushButton("Track all → CSV"); bt.clicked.connect(self.trackAll)
         be=W.QPushButton("Export overlay video"); be.clicked.connect(self.exportVid)
         gov.addWidget(self._row(bt,be))
+        # REVIEW: verdict / note on the shown frame; everything (settings per frame, views, notes) is recorded
+        self.edNote=W.QLineEdit(); self.edNote.setPlaceholderText("note on this frame (Enter = note)"); gov.addWidget(self.edNote)
+        bOK=W.QPushButton("OK"); bOK.clicked.connect(lambda:self._review("OK"))
+        bPr=W.QPushButton("problem"); bPr.clicked.connect(lambda:self._review("problem"))
+        bNo=W.QPushButton("note"); bNo.clicked.connect(lambda:self._review("note")); self.edNote.returnPressed.connect(lambda:self._review("note"))
+        rw=W.QWidget(); rh=W.QHBoxLayout(rw); rh.setContentsMargins(0,0,0,0); [rh.addWidget(b) for b in (bOK,bPr,bNo)]; gov.addWidget(rw)
+        self.lblRec=W.QLabel("record: -"); self.lblRec.setStyleSheet("color:#555;font-size:9pt;"); gov.addWidget(self.lblRec)
         self.prog=W.QProgressBar(); self.prog.setValue(0); self.prog.setTextVisible(False); self.prog.setFixedHeight(8); gov.addWidget(self.prog)
         self.lblStat=W.QLabel("ready"); self.lblStat.setWordWrap(True); gov.addWidget(self.lblStat)
         pv.addWidget(go)                                # the scroll area above takes all spare height
@@ -842,44 +849,52 @@ class Main(W.QMainWindow):
                 elif k in ck: ck[k].setChecked(bool(v))
             self.redraw()
         elif a=="clear_lid": self._manualClear()
+    def _applyParams(self,pa,lidref=lambda:False):
+        """Set EVERY GUI control from a settings dict (as _paramsDict() writes it), signals blocked; the caller redraws.
+        lidref() reloads the manual lid's click-frame patch (True if found). Used by session restore and by the
+        per-frame record (revisiting a frame restores the settings it was viewed with)."""
+        mm=(self.spMin.value(),self.spMax.value())
+        ws=(self.slDark,self.slGl,self.slGlare,self.slRej,self.slFlat,self.slConf,self.slDepth,self.slWin,self.slMinG,
+            self.spMin,self.spMax,self.cbMode,self.cbScope,self.cbBound,self.cbTrackLid,self.cbUseManual,self.cbFlat,self.cbConf,self.cbDelta,
+            self.cbMiss,self.cbLid,self.cbCen,self.cbStuck,self.cbLimb,self.cbShowLimb,self.cbHeShape,self.cbHeVer,
+            self.cbCenter,self.cbCompare,self.cbShowAlt,self.cbShowCtrs)
+        for w in ws: w.blockSignals(True)
+        self.cbCenter.setCurrentText(pa.get("center_method","detector")); self.cbCompare.setChecked(pa.get("compare_boundary",True))
+        self.slSpike.blockSignals(True); self.slSpike.setValue(int(pa.get("spike_tol_px",6))); self.slSpike.blockSignals(False)
+        self.slLidBand.blockSignals(True); self.slLidBand.setValue(int(pa.get("lid_margin_px",6))); self.slLidBand.blockSignals(False)
+        self.cbShapeCorr.blockSignals(True); self.cbShapeCorr.setChecked(bool(pa.get("shape_correction",False))); self.cbShapeCorr.blockSignals(False)
+        self.slMinConf.blockSignals(True); self.slMinConf.setValue(int(pa.get("detector_min_conf_pct",55))); self.slMinConf.blockSignals(False)
+        self.slBlinkPad.blockSignals(True); self.slBlinkPad.setValue(int(pa.get("blink_margin",2))); self.lblBlinkPad.setText(str(self.slBlinkPad.value())); self.slBlinkPad.blockSignals(False)
+        self.cbShowAlt.setChecked(pa.get("show_other_boundary",True)); self.cbShowCtrs.setChecked(pa.get("show_centers",False))
+        self.cbHeVer.setCurrentIndex(1 if str(pa.get("he_filter","2008")).startswith("2009") else 0)
+        self.cbLimb.setChecked(pa.get("detect_limbus",True)); self.cbShowLimb.setChecked(pa.get("show_limbus",True))
+        self.cbHeShape.setCurrentIndex(0 if str(pa.get("he_shape","my")).startswith("Fig") else 1)
+        self.slWin.setValue(pa.get("grad_window_px",28)); self.slMinG.setValue(int(round(pa.get("grad_min_strength",1.5)*10)))
+        for k,w in (("show_delta",self.cbDelta),("show_missing",self.cbMiss),("show_eyelid",self.cbLid),("show_center",self.cbCen),("mark_stuck",self.cbStuck)):
+            if k in pa: w.setChecked(bool(pa[k]))
+        self.slDark.setValue(pa.get("dark_offset",25)); self.slGl.setValue(pa.get("glint_thresh",200))
+        self.slGlare.setValue(pa.get("glare_mask_px",3)); self.slRej.setValue(pa.get("shadow_reject_pct",8))
+        self.slFlat.setValue(pa.get("flatten_strength_pct",100)); self.slConf.setValue(pa.get("min_edge_contrast",35))
+        self.slDepth.setValue(pa.get("shadow_depth_px",200))
+        self.spMin.setValue(pa.get("pupil_size_min",20)); self.spMax.setValue(pa.get("pupil_size_max",250))
+        self._setMode(pa.get("eyelid_mode","slit")); self.cbScope.setCurrentText(pa.get("flatten_scope","global")); self.cbBound.setCurrentText(pa.get("boundary","gradient")); self.cbTrackLid.setChecked(pa.get("track_manual_lid",True)); self.cbUseManual.setChecked(pa.get("use_manual_lid",True))
+        self.cbFlat.setChecked(pa.get("flatten",True)); self.cbConf.setChecked(pa.get("confidence_zones",False))
+        ml=pa.get("manual_lid",{}); self.manual_pts=[tuple(pt) for pt in ml.get("points",[])]; self._fitManual()
+        if self.manual_up is not None and lidref(): self._need_base=False   # reuse the real click-frame patch
+        elif self.manual_up is None: self.lid_ref=None; self._need_base=False
+        else: self._need_base=True                                     # else re-anchor at the shown frame
+        for w in ws: w.blockSignals(False)
+        if (self.spMin.value(),self.spMax.value())!=mm: self.remakeDet()   # only a size change needs a new detector
     def _restore(self):
         """Reload the last session from _live/state.json so my relaunches don't wipe the user's work
         (params, manual lid points, video, frame). Everything is set with signals blocked, then one redraw."""
+        if getattr(self,'_noRestore',False): return     # started with a clip: its own record decides the settings
         try:
             p=os.path.join(self.liveDir,"state.json")
             if not os.path.exists(p): return
             st=json.load(open(p)); pa=st.get("params",{})
             W.QApplication.processEvents()
-            ws=(self.slDark,self.slGl,self.slGlare,self.slRej,self.slFlat,self.slConf,self.slDepth,self.slWin,self.slMinG,
-                self.spMin,self.spMax,self.cbMode,self.cbScope,self.cbBound,self.cbTrackLid,self.cbUseManual,self.cbFlat,self.cbConf,self.cbDelta,
-                self.cbMiss,self.cbLid,self.cbCen,self.cbStuck,self.cbLimb,self.cbShowLimb,self.cbHeShape,self.cbHeVer,
-                self.cbCenter,self.cbCompare,self.cbShowAlt,self.cbShowCtrs)
-            for w in ws: w.blockSignals(True)
-            self.cbCenter.setCurrentText(pa.get("center_method","detector")); self.cbCompare.setChecked(pa.get("compare_boundary",True))
-            self.slSpike.blockSignals(True); self.slSpike.setValue(int(pa.get("spike_tol_px",6))); self.slSpike.blockSignals(False)
-            self.slLidBand.blockSignals(True); self.slLidBand.setValue(int(pa.get("lid_margin_px",6))); self.slLidBand.blockSignals(False)
-            self.cbShapeCorr.blockSignals(True); self.cbShapeCorr.setChecked(bool(pa.get("shape_correction",False))); self.cbShapeCorr.blockSignals(False)
-            self.slMinConf.blockSignals(True); self.slMinConf.setValue(int(pa.get("detector_min_conf_pct",55))); self.slMinConf.blockSignals(False)
-            self.slBlinkPad.blockSignals(True); self.slBlinkPad.setValue(int(pa.get("blink_margin",2))); self.lblBlinkPad.setText(str(self.slBlinkPad.value())); self.slBlinkPad.blockSignals(False)
-            self.cbShowAlt.setChecked(pa.get("show_other_boundary",True)); self.cbShowCtrs.setChecked(pa.get("show_centers",False))
-            self.cbHeVer.setCurrentIndex(1 if str(pa.get("he_filter","2008")).startswith("2009") else 0)
-            self.cbLimb.setChecked(pa.get("detect_limbus",True)); self.cbShowLimb.setChecked(pa.get("show_limbus",True))
-            self.cbHeShape.setCurrentIndex(0 if str(pa.get("he_shape","my")).startswith("Fig") else 1)
-            self.slWin.setValue(pa.get("grad_window_px",28)); self.slMinG.setValue(int(round(pa.get("grad_min_strength",1.5)*10)))
-            for k,w in (("show_delta",self.cbDelta),("show_missing",self.cbMiss),("show_eyelid",self.cbLid),("show_center",self.cbCen),("mark_stuck",self.cbStuck)):
-                if k in pa: w.setChecked(bool(pa[k]))
-            self.slDark.setValue(pa.get("dark_offset",25)); self.slGl.setValue(pa.get("glint_thresh",200))
-            self.slGlare.setValue(pa.get("glare_mask_px",3)); self.slRej.setValue(pa.get("shadow_reject_pct",8))
-            self.slFlat.setValue(pa.get("flatten_strength_pct",100)); self.slConf.setValue(pa.get("min_edge_contrast",35))
-            self.slDepth.setValue(pa.get("shadow_depth_px",200))
-            self.spMin.setValue(pa.get("pupil_size_min",20)); self.spMax.setValue(pa.get("pupil_size_max",250))
-            self._setMode(pa.get("eyelid_mode","slit")); self.cbScope.setCurrentText(pa.get("flatten_scope","global")); self.cbBound.setCurrentText(pa.get("boundary","gradient")); self.cbTrackLid.setChecked(pa.get("track_manual_lid",True)); self.cbUseManual.setChecked(pa.get("use_manual_lid",True))
-            self.cbFlat.setChecked(pa.get("flatten",True)); self.cbConf.setChecked(pa.get("confidence_zones",False))
-            ml=pa.get("manual_lid",{}); self.manual_pts=[tuple(pt) for pt in ml.get("points",[])]; self._fitManual()
-            if self.manual_up is not None and self._loadLidRef(st.get("video_path")): self._need_base=False   # reuse the real click-frame patch
-            else: self._need_base=True                                     # else re-anchor at the shown frame
-            for w in ws: w.blockSignals(False)
-            self.remakeDet()
+            self._applyParams(pa,lambda:self._loadLidRef(st.get("video_path")))
             vp=st.get("video_path")
             if vp and os.path.exists(vp):
                 self.load(vp); self.goto(int(st.get("frame",0)))
@@ -1027,6 +1042,9 @@ class Main(W.QMainWindow):
             os.makedirs(self.liveDir,exist_ok=True)
             np.savez(os.path.join(self.liveDir,"lid_ref.npz"),patch=self.lid_ref['patch'],x0=x0,y0=y0,frame=self.fi,
                      video=str(self.path),pts=np.array(self.manual_pts,float))
+            if self.path:
+                d=self._recDir(); os.makedirs(d,exist_ok=True)
+                np.savez(os.path.join(d,"lidref_f%06d.npz"%self.fi),patch=self.lid_ref['patch'],x0=x0,y0=y0,frame=self.fi,pts=np.array(self.manual_pts,float))
         except Exception: pass
     def _loadLidRef(self,video):
         """Reuse the saved click-frame patch on restore, if it belongs to these exact points on this video."""
@@ -1117,6 +1135,7 @@ class Main(W.QMainWindow):
         self.load(p)
     def load(self,p):
         self.path=p; self.cap=cv2.VideoCapture(p); self.n=int(self.cap.get(cv2.CAP_PROP_FRAME_COUNT)); self._pos=0
+        self._recLoad()                                # this clip's settings timeline + logs
         self.fps=self.cap.get(cv2.CAP_PROP_FPS) or 30; self.lblFile.setText(os.path.basename(p))
         self.slFrame.setRange(0,max(1,self.n-1))
         self._ensureDeadmap(p)                         # dead/hot-pixel map (cached per video)
@@ -1362,6 +1381,7 @@ class Main(W.QMainWindow):
         self._lastgoto=i; self.fi=i
         g=self.frame(i)
         if g is None: return
+        self._followTimeline(i)                        # the settings in effect at this frame
         self.cur=g; self.redraw()
         self.slFrame.blockSignals(True); self.slFrame.setValue(i); self.slFrame.blockSignals(False)
         self.lblFrame.setText("%d/%d"%(i,self.n)); self._drawTimeline()
@@ -1483,7 +1503,19 @@ class Main(W.QMainWindow):
         self._live_vis=vis; self._live_state={
             "video":os.path.basename(self.path) if self.path else None,"video_path":self.path,"frame":self.fi,"n_frames":self.n,
             "stuck_pixels":{"hot":int(getattr(self,'n_hot',0)),"dead":int(getattr(self,'n_dead',0))},
-            "params":{"dark_offset":self.slDark.value(),"glint_thresh":self.slGl.value(),"glare_mask_px":self.slGlare.value(),
+            "params":self._paramsDict(),
+            "measure":{"ok":bool(a['ok']),"confidence":round(float(a['conf']),3),
+                       "noncirc_pct":round(float(a['nc']),2) if a['ok'] and np.isfinite(a['nc']) else None,
+                       "diameter_px":round(float(a['dia']),1) if a['ok'] and np.isfinite(a['dia']) else None,
+                       "coverage_pct":round(float(a['cov']),1) if a['ok'] else None,
+                       "blink":self._blinkAt(self.fi),
+                       "openness":round(a['openness'],3) if a['ok'] and a.get('openness') is not None else None,
+                       "lid_cover":round(a['lid_cover'],3) if a['ok'] and a.get('lid_cover') is not None else None,
+                       "limbus_R_px":round(a['limbus']['R'],1) if a['ok'] and a.get('limbus') is not None else None}}
+        self.syncTimer.start(300)
+    def _paramsDict(self):
+        """EVERY GUI setting (analysis + display + manual lid) as one dict: live sync, the per-clip record, restore."""
+        return {"dark_offset":self.slDark.value(),"glint_thresh":self.slGl.value(),"glare_mask_px":self.slGlare.value(),
                       "eyelid_mode":self._mode(),"shadow_reject_pct":self.slRej.value(),
                       "flatten":self.cbFlat.isChecked(),"flatten_strength_pct":self.slFlat.value(),"flatten_scope":self.cbScope.currentText(),
                       "confidence_zones":self.cbConf.isChecked(),"min_edge_contrast":self.slConf.value(),"shadow_depth_px":self.slDepth.value(),"boundary":self.cbBound.currentText(),"track_manual_lid":self.cbTrackLid.isChecked(),"use_manual_lid":self.cbUseManual.isChecked(),
@@ -1498,16 +1530,92 @@ class Main(W.QMainWindow):
                                     "points":[[round(float(x),1),round(float(y),1)] for x,y in self.manual_pts],
                                     "up_coef":[float(c) for c in self.manual_up] if self.manual_up is not None else None,
                                     "ref_frame":self.lid_ref['frame'] if self.lid_ref is not None else None,
-                                    "track":{"dx":round(self._lidShift[0],1),"dy":round(self._lidShift[1],1),"match":round(self._lidShift[2],3),"lost":bool(self._lidShift[3])}}},
-            "measure":{"ok":bool(a['ok']),"confidence":round(float(a['conf']),3),
-                       "noncirc_pct":round(float(a['nc']),2) if a['ok'] and np.isfinite(a['nc']) else None,
-                       "diameter_px":round(float(a['dia']),1) if a['ok'] and np.isfinite(a['dia']) else None,
-                       "coverage_pct":round(float(a['cov']),1) if a['ok'] else None,
-                       "blink":self._blinkAt(self.fi),
-                       "openness":round(a['openness'],3) if a['ok'] and a.get('openness') is not None else None,
-                       "lid_cover":round(a['lid_cover'],3) if a['ok'] and a.get('lid_cover') is not None else None,
-                       "limbus_R_px":round(a['limbus']['R'],1) if a['ok'] and a.get('limbus') is not None else None}}
-        self.syncTimer.start(300)
+                                    "track":{"dx":round(self._lidShift[0],1),"dy":round(self._lidShift[1],1),"match":round(self._lidShift[2],3),"lost":bool(self._lidShift[3])}}}
+    # ---- per-clip RECORD (GUI_RECORDS/<clip>/): nothing the user does is lost --------------------------------
+    # settings_timeline.json : keyframes {frame: settings}. A change made while at frame f applies from f onward,
+    #                          until the next keyframe; revisiting a frame restores the settings in effect there.
+    # history.jsonl          : append-only log of every keyframe ever written (old values are never lost)
+    # frames.jsonl           : append-only log of every settled view: frame, settings key, measurements
+    # review.jsonl           : the user's verdicts / notes (also appended to GUI_RECORDS/REVIEW_LOG.csv)
+    # lidref_f<frame>.npz    : manual-lid click-frame patches, so a restored manual lid tracks exactly as before
+    REC_ROOT=os.environ.get("IRIS_GUI_RECORDS","D:/Komisaruk_Lab/Iris Study/GUI_RECORDS")
+    def _recDir(self):
+        return os.path.join(self.REC_ROOT,os.path.splitext(os.path.basename(self.path))[0]) if self.path else None
+    @staticmethod
+    def _skey(pa):
+        """settings identity: everything except per-frame state (lid tracking result, 'placing' toggle)."""
+        q=json.loads(json.dumps(pa)); ml=q.get("manual_lid",{}) or {}
+        for k in ("track","placing","n_points"): ml.pop(k,None)
+        return json.dumps(q,sort_keys=True)
+    def _recLoad(self):
+        self._tl={}; self._recLast=None; self._applying=False
+        f=os.path.join(self._recDir(),"settings_timeline.json")
+        if os.path.exists(f):
+            try: self._tl={int(k):v for k,v in json.load(open(f)).items()}
+            except Exception as e: self.lblStat.setText("timeline unreadable: %s"%e)
+        self._recInfo()
+    def _recInfo(self):
+        if hasattr(self,'lblRec'):
+            n=len(getattr(self,'_tl',{}))
+            self.lblRec.setText("record: %s  -  %d settings keyframe%s"%(os.path.basename(self._recDir() or "-"),n,"" if n==1 else "s"))
+    def _settingsAt(self,i):
+        tl=getattr(self,'_tl',{})
+        if not tl: return (None,None)
+        ks=[k for k in tl if k<=i]
+        k=max(ks) if ks else min(tl)                    # before the first keyframe: the first keyframe's settings
+        return (k,tl[k])
+    def _lidRefFromRec(self,ml):
+        """reload the click-frame patch of a recorded manual lid (exact points + frame)."""
+        try:
+            rf=ml.get("ref_frame")
+            if rf is None: return False
+            z=np.load(os.path.join(self._recDir(),"lidref_f%06d.npz"%int(rf)))
+            if np.allclose(z['pts'],np.array(self.manual_pts,float)):
+                self.lid_ref=dict(patch=z['patch'],x0=int(z['x0']),y0=int(z['y0']),frame=int(z['frame'])); self._lidShift=(0.0,0.0,1.0,False); return True
+        except Exception: pass
+        return False
+    def _followTimeline(self,i):
+        """before showing frame i: put the GUI in the settings in effect at i (if they differ from what is shown)."""
+        k,pa=self._settingsAt(i)
+        if pa is None or self._skey(pa)==self._skey(self._paramsDict()): return
+        self._applying=True
+        try: self._applyParams(pa,lambda:self._lidRefFromRec(pa.get("manual_lid",{}) or {}))
+        finally: self._applying=False
+        self.lblStat.setText("frame %d: settings of keyframe %d restored"%(i,k))
+    def _record(self):
+        """called after each settled view: settings changed here -> new keyframe; always log the view."""
+        st=self._live_state
+        if not st or not self.path or st.get('video_path')!=self.path or getattr(self,'_applying',False): return
+        d=self._recDir(); os.makedirs(d,exist_ok=True); fr=int(st['frame']); pa=st['params']; now=C.QDateTime.currentDateTime().toString(C.Qt.ISODate)
+        k,cur=self._settingsAt(fr)
+        if cur is None or self._skey(cur)!=self._skey(pa):
+            self._tl[fr]=json.loads(json.dumps(pa))
+            tmp=os.path.join(d,"settings_timeline.json.tmp"); json.dump({str(a):b for a,b in sorted(self._tl.items())},open(tmp,"w"),indent=1)
+            os.replace(tmp,os.path.join(d,"settings_timeline.json"))
+            with open(os.path.join(d,"history.jsonl"),"a") as f: f.write(json.dumps(dict(time=now,frame=fr,replaced_keyframe=k,settings=pa))+"\n")
+            self._recInfo()
+        key=(fr,self._skey(pa))
+        if key!=self._recLast:
+            self._recLast=key
+            with open(os.path.join(d,"frames.jsonl"),"a") as f:
+                f.write(json.dumps(dict(time=now,frame=fr,t_s=round(fr/self.fps,4),keyframe=self._settingsAt(fr)[0],measure=st.get('measure')))+"\n")
+    def _review(self,verdict):
+        """the user's verdict / note on the shown frame, with the settings in effect (also -> REVIEW_LOG.csv)."""
+        if not self.path: return
+        self._writeLive()                                # make sure this exact view is recorded first
+        note=self.edNote.text().strip(); now=C.QDateTime.currentDateTime().toString(C.Qt.ISODate); fr=int(self.fi)
+        side=os.path.splitext(self.path)[0]+".json"; meta=json.load(open(side)) if os.path.exists(side) else {}
+        e=dict(time=now,clip=os.path.basename(self.path),subject=meta.get("subject"),task=meta.get("task"),frame=fr,t_s=round(fr/self.fps,3),
+               verdict=verdict,note=note,keyframe=self._settingsAt(fr)[0],measure=self._live_state.get('measure'))
+        d=self._recDir(); os.makedirs(d,exist_ok=True)
+        with open(os.path.join(d,"review.jsonl"),"a") as f: f.write(json.dumps(e)+"\n")
+        import csv
+        lp=os.path.join(self.REC_ROOT,"REVIEW_LOG.csv"); new=not os.path.exists(lp)
+        with open(lp,"a",newline="",encoding="utf-8") as f:
+            w=csv.writer(f)
+            if new: w.writerow(["time","subject","task","clip","frame","t_s","verdict","note","settings_keyframe"])
+            w.writerow([now,e['subject'],e['task'],e['clip'],fr,e['t_s'],verdict,note,e['keyframe']])
+        self.edNote.clear(); self.lblStat.setText("saved: frame %d  %s  %s"%(fr,verdict,note))
     def _writeLive(self):
         try:
             os.makedirs(self.liveDir,exist_ok=True)
@@ -1520,6 +1628,8 @@ class Main(W.QMainWindow):
             json.dump(self._live_state,open(os.path.join(self.liveDir,"state.json"),"w"),indent=2)
         except Exception:
             pass
+        try: self._record()
+        except Exception as e: self.lblStat.setText("RECORD NOT SAVED: %s"%e)
     def showImg(self,bgr):
         rgb=cv2.cvtColor(bgr,cv2.COLOR_BGR2RGB); h,w,_=rgb.shape
         qi=G.QImage(rgb.data,w,h,3*w,G.QImage.Format_RGB888)
@@ -1532,9 +1642,16 @@ class Main(W.QMainWindow):
         p,_=W.QFileDialog.getSaveFileName(self,"Save CSV",self.path.replace(".mp4","_track.csv"),"CSV (*.csv)")
         if not p: return
         pa=self._params(); rows=[]; self.prog.setRange(0,self.n)
+        orig=self._paramsDict(); lastk=object()          # each frame is measured with the settings IN EFFECT there (timeline)
         for i in range(self.n):
             g=self.frame(i)
             if g is None: break
+            k,pk=self._settingsAt(i)
+            if pk is not None and k!=lastk:
+                lastk=k; self._applying=True
+                try: self._applyParams(pk,lambda:self._lidRefFromRec(pk.get('manual_lid',{}) or {}))
+                finally: self._applying=False
+                pa=self._params()
             pa['manual_up']=self._lidFor(g); a=analyze(g,self.det,**pa,prev_el=self._prevEl(i),limbus_cal=self._limbusCal(i),shape_corr=self._shapeCorr(i)); self._keepEl(a,i)
             tr=self._manualOn() and self.cbTrackLid.isChecked() and self.lid_ref is not None
             dx,dy,sc,lost=self._lidShift
@@ -1545,9 +1662,14 @@ class Main(W.QMainWindow):
                 "%.2f"%a['nc'] if ok and np.isfinite(a['nc']) else "","%.0f"%a['cov'] if ok else "",
                 "%.0f"%dy if tr else "","%.3f"%sc if tr else "","%d"%lost if tr else "",
                 ("%d"%bk) if self.calib is not None else "","%.3f"%op if op is not None else "","%.3f"%lc if lc is not None else "")
-                +",%s,%.3f"%(a.get('locator','') if a['ok'] else "",a['conf']))
+                +",%s,%.3f,%s"%(a.get('locator','') if a['ok'] else "",a['conf'],"" if self._settingsAt(i)[0] is None else self._settingsAt(i)[0]))
             if i%25==0: self.prog.setValue(i); self.lblStat.setText("tracking %d/%d"%(i,self.n)); W.QApplication.processEvents()
-        open(p,"w").write("frame,t_s,cx,cy,noncirc_pct,coverage_pct,lid_dy_px,lid_match,lid_lost,blink,openness_irisdiam,lid_cover,locator,detector_conf\n"+"\n".join(rows))
+        open(p,"w").write("frame,t_s,cx,cy,noncirc_pct,coverage_pct,lid_dy_px,lid_match,lid_lost,blink,openness_irisdiam,lid_cover,locator,detector_conf,settings_keyframe\n"+"\n".join(rows))
+        json.dump(dict(video=self.path,timeline={str(a):b for a,b in sorted(getattr(self,'_tl',{}).items())},settings_if_no_timeline=orig),
+                  open(os.path.splitext(p)[0]+"_settings.json","w"),indent=1)   # exactly which settings made this CSV
+        self._applying=True
+        try: self._applyParams(orig,lambda:self._lidRefFromRec(orig.get('manual_lid',{}) or {}))
+        finally: self._applying=False
         self.prog.setValue(self.n); self.lblStat.setText("saved "+os.path.basename(p)); self.goto(self.fi)
     def exportVid(self):
         if self.cap is None: return
@@ -1568,4 +1690,8 @@ class Main(W.QMainWindow):
         vw.release(); self.prog.setValue(self.n); self.lblStat.setText("saved "+os.path.basename(p)); self.goto(self.fi)
 
 if __name__=="__main__":
-    app=W.QApplication(sys.argv); m=Main(); m.show(); sys.exit(app.exec_())
+    app=W.QApplication(sys.argv); m=Main()
+    if len(sys.argv)>1 and os.path.exists(sys.argv[1]): m._noRestore=True
+    m.show()
+    if getattr(m,'_noRestore',False): m.load(sys.argv[1])     # e.g. a TASK_CLIPS clip
+    sys.exit(app.exec_())

@@ -264,7 +264,7 @@ def build(subject):
                     end = next((t2 for t2, x2 in nxt if 'End Task' in x2), None)
                     if end is not None: nxt = [(t2, x2) for t2, x2 in nxt if t2 <= end]     # this block's marks only
                     if end is None: end = t+(360 if 'Slow' in x else 300 if 'Baseline' in x else 60)
-                    on = next((t2 for t2, x2 in nxt if 'Start Stim' in x2), None); off = next((t2 for t2, x2 in nxt if 'Stop Stim' in x2), None)
+                    on = next((t2 for t2, x2 in nxt if 'Start Stim' in x2 or 'Stimulus Start' in x2), None); off = next((t2 for t2, x2 in nxt if 'Stop Stim' in x2 or 'Stimulus End' in x2), None)   # V3-5 wording; WT = protocol V2 wording
                     fit = R['timing'] if (R['timing'] and any(d['record'] == s['record'] for d in R['timing']['intercepts'])) else None
                     if fit is None and R['timing'] and s['offset_source'] != 'sync':   # derived record: shift the fitted intercepts
                         ref = R['timing']['intercepts'][0]; dsh = s['offset']-next(x['offset'] for x in R['sync'] if x['record'] == ref['record'])

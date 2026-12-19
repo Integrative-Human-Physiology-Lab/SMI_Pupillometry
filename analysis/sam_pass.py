@@ -26,6 +26,10 @@ CK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_models", "sam2.1
 CFG = "configs/sam2.1/sam2.1_hiera_s.yaml"
 CHUNK = 300
 SEED_WIN = 100          # one seed mask per 100 frames (~3 s at 30 fps)
+# quick mode (SAM_STRIDE=6, SAM_STIMWIN=1): only the stimulus window (onset-12 s .. onset+32 s), every 6th frame.
+# Enough for pupil size/shape (seconds); NOT for blinks (100-300 ms). video_time stays exact (showinfo after select).
+STRIDE = int(os.environ.get("SAM_STRIDE", "1")); STIMWIN = os.environ.get("SAM_STIMWIN") == "1"
+SEL = ("select=not(mod(n\\,%d))," % STRIDE) if STRIDE > 1 else ""
 
 
 def decode_raw(rec, blk, subject, d, cols, raw_root):
@@ -40,7 +44,7 @@ def decode_raw(rec, blk, subject, d, cols, raw_root):
         if e < a: continue
         t0 = (a-v['first_frame'])/fps; dur = (e-a+1)/fps; k0 = len(files)
         r = subprocess.run(["ffmpeg", "-hide_banner", "-ss", "%.6f" % t0, "-t", "%.6f" % dur, "-i", os.path.join(raw_root, subject, v['file']),
-                            "-vf", "crop=%d:1080:%d:0,scale=iw*%g:ih*%g,showinfo" % (w, cols[0], sc, sc), "-vsync", "0", "-q:v", "2",
+                            "-vf", "%scrop=%d:1080:%d:0,scale=iw*%g:ih*%g,showinfo" % (SEL, w, cols[0], sc, sc), "-vsync", "0", "-q:v", "2",
                             "-start_number", str(k0), os.path.join(d, "%06d.jpg")], capture_output=True, text=True)
         pts = [float(x) for x in re.findall(r"pts_time:([0-9.]+)", r.stderr)]
         n_new = len(sorted(glob.glob(os.path.join(d, "*.jpg"))))-k0
@@ -227,6 +231,12 @@ if __name__ == "__main__":
         for k, b in enumerate([b for b in R['blocks'] if b['on_video']]):
             name = "%02d_%s_f%06d-%06d" % (k+1, b['name'].replace(' ', '_'), b['first'], b['last'])
             if want and not any(w in name for w in want): continue
+            if STIMWIN:
+                on = b['stim_on_s'] if b['stim_on_s'] is not None else (b['stim_off_s']-20 if b['stim_off_s'] is not None else None)
+                if on is None: continue
+                b = dict(b); f0 = b['label_frame']+int(round((on-12-b['label_s'])*R['fps']))
+                b['first'], b['last'] = max(b['first'], f0), min(b['last'], f0+int(44*R['fps']))
+                name += "_stimwin_s%d" % STRIDE
             out = os.path.join(od, name+".sam.npz")
             if os.path.exists(out): print("skip", name); continue
             eb = cb.eye_box(R, b, cols=cols); RL = (eb[1]*min(1.0, 1024/max(cols[1]-cols[0], 1080))/min(1.0, 1024/max(cols[1]-cols[0], 1080))) if eb else None
