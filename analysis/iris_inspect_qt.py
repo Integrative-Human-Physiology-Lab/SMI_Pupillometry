@@ -726,7 +726,7 @@ class Main(W.QMainWindow):
         self.cbShowAlt=W.QCheckBox("other boundary method (orange)"); self.cbShowAlt.setChecked(True)
         self.cbShowCtrs=W.QCheckBox("all centre estimates (labelled)")
         self.cbStuck=W.QCheckBox("repaired stuck pixels (cyan)"); self.cbStuck.setChecked(True)
-        self.cbShow3d=W.QCheckBox("3D eye model (magenta: eyeball, 3D pupil circle, gaze)"); self.cbShow3d.setChecked(True)
+        self.cbShow3d=W.QCheckBox("3D eye model pane (right): eyeball, 3D pupil circle, gaze"); self.cbShow3d.setChecked(True)
         self.cbDelta=W.QCheckBox("flatten Δ heatmap"); self.cbDelta.setToolTip("red = brightened, blue = darkened by flatten")
         for c in (self.cbMiss,self.cbLid,self.cbCen,self.cbShowCtrs,self.cbShowAlt,self.cbShowLimb,self.cbStuck,self.cbShow3d,self.cbDelta):
             c.stateChanged.connect(self.redraw); self._add(f6,None,c)
@@ -766,17 +766,12 @@ class Main(W.QMainWindow):
         # ---------- right: video + playback ----------
         right=W.QVBoxLayout(); H.addLayout(right,1)
         self.view=W.QLabel("open a video"); self.view.setAlignment(C.Qt.AlignCenter); self.view.setStyleSheet("background:#000;color:#666;")
-        vr=W.QHBoxLayout(); vr.addWidget(W.QLabel("right pane shows:"))
-        self.cbGroup=W.QComboBox(); self.cbGroup.addItems(["pupil edges + lid","limbus","3D eye model","everything","(my own DISPLAY choices)"])
-        self.cbGroup.currentIndexChanged.connect(self._setGroup); vr.addWidget(self.cbGroup); vr.addStretch(1)
-        C.QTimer.singleShot(0,lambda:self._setGroup(self.cbGroup.currentIndex()))   # start with ONE overlay group
-        vr.addWidget(W.QLabel("left: RAW frame, untouched   |   right: what the algorithms see")); right.addLayout(vr)
         self.lblCalStrip=W.QLabel("calibration: --"); self.lblCalStrip.setTextFormat(C.Qt.RichText); self.lblCalStrip.setStyleSheet("font-size:10pt;padding:3px;background:#f2f2f2;")
         right.addWidget(self.lblCalStrip)
-        self.viewRaw=W.QLabel(); self.viewRaw.setAlignment(C.Qt.AlignCenter); self.viewRaw.setStyleSheet("background:#000;")
-        self.viewRaw.setMinimumSize(420,420); self.viewRaw.setSizePolicy(W.QSizePolicy.Expanding,W.QSizePolicy.Expanding)
+        self.view3d=W.QLabel("3D eye model"); self.view3d.setAlignment(C.Qt.AlignCenter); self.view3d.setStyleSheet("background:#000;color:#666;")
+        self.view3d.setMinimumSize(420,420); self.view3d.setSizePolicy(W.QSizePolicy.Expanding,W.QSizePolicy.Expanding)
         self.view.setMinimumSize(420,420); self.view.setSizePolicy(W.QSizePolicy.Expanding,W.QSizePolicy.Expanding)
-        hv=W.QHBoxLayout(); hv.setSpacing(4); hv.addWidget(self.viewRaw,1); hv.addWidget(self.view,1); right.addLayout(hv,1)
+        hv=W.QHBoxLayout(); hv.setSpacing(4); hv.addWidget(self.view,1); hv.addWidget(self.view3d,1); right.addLayout(hv,1)   # video | 3D model
         # boundary radius r(theta) for BOTH boundary methods about the chosen centre (gaps = missing data)
         self.fig=Figure(figsize=(8,2.2),dpi=90,facecolor="#fafafa"); self.figc=FigureCanvasQTAgg(self.fig)
         self.figc.setFixedHeight(210); right.addWidget(self.figc)
@@ -1600,10 +1595,11 @@ class Main(W.QMainWindow):
         if self.cbStuck.isChecked() and getattr(self,'deadpts',None) is not None and len(self.deadpts):
             dp=self.deadpts; ok=(dp[:,0]>=0)&(dp[:,0]<vis.shape[0])&(dp[:,1]>=0)&(dp[:,1]<vis.shape[1])
             vis[dp[ok,0],dp[ok,1]]=(255,255,0)            # the repaired pixels themselves, pure cyan (no markers)
-        if self.cbShow3d.isChecked(): self._draw3d(vis,self.fi)
         self._calStrip(self.fi)
         self.showImg(self._crop(vis))
-        self.showImg(self._crop(cv2.cvtColor(self.cur,cv2.COLOR_GRAY2BGR)),self.viewRaw)   # same zoom/pan, raw pixels
+        self.view3d.setVisible(self.cbShow3d.isChecked())
+        if self.cbShow3d.isChecked():                   # the 3D model in its OWN pane, same frame, same zoom/pan
+            v3=cv2.cvtColor(self.cur,cv2.COLOR_GRAY2BGR); self._draw3d(v3,self.fi); self.showImg(self._crop(v3),self.view3d)
         # stash current view + state and schedule a debounced live-sync write
         self._live_vis=vis; self._live_state={
             "video":os.path.basename(self.path) if self.path else None,"video_path":self.path,"frame":self.fi,"n_frames":self.n,
@@ -1797,14 +1793,6 @@ class Main(W.QMainWindow):
         rgb=np.ascontiguousarray(cv2.cvtColor(bgr,cv2.COLOR_BGR2RGB)); h,w,_=rgb.shape
         qi=G.QImage(rgb.data,w,h,3*w,G.QImage.Format_RGB888)
         target.setPixmap(G.QPixmap.fromImage(qi).scaled(target.size(),C.Qt.KeepAspectRatio,C.Qt.SmoothTransformation))
-    GROUPS={0:dict(miss=1,alt=1,cen=1,lid=1,limb=0,d3=0,stuck=0,ctrs=0),1:dict(miss=0,alt=0,cen=0,lid=0,limb=1,d3=0,stuck=0,ctrs=0),
-            2:dict(miss=0,alt=0,cen=0,lid=0,limb=0,d3=1,stuck=0,ctrs=0),3:dict(miss=1,alt=1,cen=1,lid=1,limb=1,d3=1,stuck=1,ctrs=0)}
-    def _setGroup(self,k):
-        g=self.GROUPS.get(k)
-        if g is None: return                            # "(my own DISPLAY choices)": leave the checkboxes alone
-        W_={'miss':self.cbMiss,'alt':self.cbShowAlt,'cen':self.cbCen,'lid':self.cbLid,'limb':self.cbShowLimb,'d3':self.cbShow3d,'stuck':self.cbStuck,'ctrs':self.cbShowCtrs}
-        for key,w in W_.items(): w.blockSignals(True); w.setChecked(bool(g[key])); w.blockSignals(False)
-        self.redraw()
     def resizeEvent(self,e):
         if self.cap is not None and hasattr(self,'cur'): self.redraw()
         super().resizeEvent(e); C.QTimer.singleShot(0,self._drawTimeline)
