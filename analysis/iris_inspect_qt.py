@@ -681,7 +681,7 @@ class Main(W.QMainWindow):
 
         # 4 · OCCLUSION: boundary points hidden by glare or eyelid become MISSING (red), never guessed
         g4=section("4 · OCCLUSION  (red = missing)"); f4=W.QFormLayout(g4)
-        self.slGlare,self.lblGlare=self._srow(f4,"glare mask ± px",0,20,3)
+        self.slGlare,self.lblGlare=self._srow(f4,"glare mask ± px",0,60,3)   # 60: glint tails (BN f90: 38 px from the glint, iris-bright) need ~25-30
         self.slSpike,self.lblSpike=self._srow(f4,"spike tolerance px",0,30,6,lambda v:"off" if v==0 else str(v))
         self.slLidBand,self.lblLidBand=self._srow(f4,"lid margin px",0,30,6)
         self._rowOf[self.slLidBand][0].setToolTip("Boundary points closer than this to a lid line count as LID (missing): where the lid covers\n"
