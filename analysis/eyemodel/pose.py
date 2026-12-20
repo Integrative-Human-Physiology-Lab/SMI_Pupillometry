@@ -197,18 +197,31 @@ def measure_block(sub, block_name, out_dir=MEAS):
     return p
 
 
-def solve_subject(sub, meas_dir=MEAS, out_dir=OUT, D=78.0, n_fit=120):
-    """per-subject rig fit on the subject's own frames (both conditions), then the per-frame pose and the
-    pose-corrected profiles for each condition."""
+def solve_subject(sub, meas_dir=MEAS, out_dir=OUT, D=78.0, n_fit=40, per_window=True):
+    """rig fit (LED directions) on the subject's own frames, then the per-frame pose and the pose-corrected profiles.
+    per_window: one rig per condition window (a fit over both windows of DB left a median glint error of 8.9 px vs
+    1.8 px per window: the goggles sit differently between the blocks, e.g. a re-seat or a depth slip)."""
+    if per_window:
+        outs = []
+        for c in CONDS.values():
+            if (meas_dir / f"{sub}_{c}.npz").exists():
+                outs += _solve(sub, {c: np.load(meas_dir / f"{sub}_{c}.npz")}, out_dir, D, n_fit)
+        return outs
+    Z = {c: np.load(meas_dir / f"{sub}_{c}.npz") for c in CONDS.values() if (meas_dir / f"{sub}_{c}.npz").exists()}
+    return _solve(sub, Z, out_dir, D, n_fit) if Z else []
+
+
+def _solve(sub, Z, out_dir, D, n_fit):
     sys.path.insert(0, str(S.HERE))
     import iris_inspect_qt as IQ
-    Z = {c: np.load(meas_dir / f"{sub}_{c}.npz") for c in CONDS.values() if (meas_dir / f"{sub}_{c}.npz").exists()}
-    if not Z:
-        return []
     def obs(z):
         ok = z["ok"]; lim = z["lim"]; has_l = np.isfinite(lim[:, 0])
         c = np.where(has_l[:, None], lim[:, :2], np.c_[z["cx"], z["cy"]])
-        return ok, c, z["gn"], z["gt"], (~has_l).astype(int)
+        # the rim LEDs sit at eye level: a "main glint" far above/below the pupil centre is another reflection
+        # (DB R Nipple: a blob up-left taken as the temporal glint)
+        far = lambda g: np.abs(g[:, 1] - z["cy"]) > G.MAX_DV * z["Rr"]
+        gn = np.where(far(z["gn"])[:, None], np.nan, z["gn"]); gt = np.where(far(z["gt"])[:, None], np.nan, z["gt"])
+        return ok, c, gn, gt, (~has_l).astype(int)
     # R_limbus: the calibrated limbus radius (frames), else the recording's, else (CL) the override
     Rl = np.concatenate([z["lim"][z["ok"], 2] for z in Z.values()]); Rl = Rl[np.isfinite(Rl)]
     Rrec = np.concatenate([z["Rrec"] for z in Z.values()]); Rrec = Rrec[np.isfinite(Rrec)]
@@ -228,8 +241,20 @@ def solve_subject(sub, meas_dir=MEAS, out_dir=OUT, D=78.0, n_fit=120):
         sel = sel[np.linspace(0, len(sel) - 1, min(len(sel), n_fit // len(Z))).astype(int)] if len(sel) else sel
         C.append(c[sel]); GN_.append(gn[sel]); GT_.append(gt[sel]); SP.append(sp[sel])
     C, GN_, GT_, SP = (np.concatenate(a) for a in (C, GN_, GT_, SP))
+    one_glint = False
     if len(C) < 10:
-        raise RuntimeError(f"{sub}: only {len(C)} frames with both glints for the rig fit")
+        # too few frames with both glints (CL: the temporal glint is mostly absent): fit on frames with the nasal
+        # glint only; the temporal LED keeps its prior direction (flagged)
+        C, GN_, GT_, SP = [], [], [], []
+        for z in Z.values():
+            ok, c, gn, gt, sp = obs(z)
+            sel = np.where(ok & np.isfinite(gn[:, 0]) & np.isfinite(c[:, 0]))[0]
+            sel = sel[np.linspace(0, len(sel) - 1, min(len(sel), n_fit // len(Z))).astype(int)] if len(sel) else sel
+            C.append(c[sel]); GN_.append(gn[sel]); GT_.append(np.full((len(sel), 2), np.nan)); SP.append(sp[sel])
+        C, GN_, GT_, SP = (np.concatenate(a) for a in (C, GN_, GT_, SP))
+        one_glint = True
+        if len(C) < 10:
+            raise RuntimeError(f"{sub}: only {len(C)} frames with a glint for the rig fit")
     rig = PC.fit_rig(C, GN_, GT_, SP, R_limbus, D=D)
     outs = []
     for cond, z in Z.items():
@@ -260,10 +285,12 @@ def solve_subject(sub, meas_dir=MEAS, out_dir=OUT, D=78.0, n_fit=120):
                     px_per_mm_pupil_plane=ppm, led_az_el_deg=[float(v) for v in rig["led"]], rig_fit_frames=int(len(C)),
                     rig_fit_median_px=rig["median_px"], rig_fit_p90_px=rig["p90_px"], rig_fit_rejected=rig["rejected"],
                     pose_median_rms_px=float(np.nanmedian(rr)),
+                    rig_scope="per condition window" if len(Z) == 1 else "per subject (both windows)",
                     approximations=["camera distance = thin-lens 78 mm (not identifiable from glints); scale from the limbus radius (%s)" % R_src,
                                     "LED directions fitted per subject on its own frames; gauge: mean gaze over the fit frames = 0 (absolute gaze unknown)",
                                     "back-projection on the apparent pupil plane (no corneal refraction)",
-                                    "frames without a calibrated limbus use the pupil centre (src_pupil = 1)"],
+                                    "frames without a calibrated limbus use the pupil centre (src_pupil = 1)"] +
+                                   (["rig fitted on the NASAL glint only (too few frames with both glints): the temporal LED keeps its prior direction"] if one_glint else []),
                     frames=int(n), valid=int(len(idx)), analyze=P)
         out_dir.mkdir(parents=True, exist_ok=True)
         p = out_dir / f"{sub}_{cond}.npz"

@@ -32,8 +32,11 @@ def _blobs(gray, th, cx, cy, maxd):
     return out
 
 
+MAX_DV = 0.8     # main glints lie within 0.8 pupil radii of the pupil centre's height (rim LEDs at eye level)
+
+
 def detect_glints(gray, cx, cy, Rr, glint_th=200, small_th=150, eye="LEFT", max_dist=1.8, limbus=None,
-                  extra_dist=3.0) -> dict:
+                  extra_dist=3.0, max_dv=MAX_DV) -> dict:
     """{'nasal': {u,v,area,peak} | None, 'temporal': ... | None, 'extra': [...]} (frame pixels)."""
     gray = np.asarray(gray)
     if gray.dtype != np.uint8:
@@ -44,7 +47,7 @@ def detect_glints(gray, cx, cy, Rr, glint_th=200, small_th=150, eye="LEFT", max_
         on_cornea = lambda b: np.hypot(b["u"] - limbus[0], b["v"] - limbus[1]) <= 0.95 * limbus[2]
     else:
         on_cornea = lambda b: np.hypot(b["u"] - cx, b["v"] - cy) <= max_dist * Rr
-    main = [b for b in allb if b["peak"] >= glint_th and on_cornea(b)]
+    main = [b for b in allb if b["peak"] >= glint_th and on_cornea(b) and abs(b["v"] - cy) <= max_dv * Rr]
     nasal_right = (eye.upper() == "LEFT")
     best = {"nasal": None, "temporal": None}
     for b in main:

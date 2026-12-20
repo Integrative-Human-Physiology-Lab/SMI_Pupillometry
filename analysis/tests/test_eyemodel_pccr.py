@@ -16,7 +16,7 @@ def test_glint_reflection_law():
 
 def _synthetic(n=40, noise=0.5, seed=0, slip=None):
     rng = np.random.default_rng(seed)
-    gx = rng.uniform(-12, 12, n); gy = rng.uniform(-8, 8, n); gx -= gx.mean(); gy -= gy.mean()
+    gx = rng.uniform(-12, 12, n); gy = rng.uniform(-8, 8, n); gx -= gx.mean() - PC.GAUGE_LEFT[0]; gy -= gy.mean() - PC.GAUGE_LEFT[1]
     eu = 760 + rng.uniform(-30, 30, n); ev = 530 + rng.uniform(-20, 20, n)
     if slip is not None:
         eu = eu + slip

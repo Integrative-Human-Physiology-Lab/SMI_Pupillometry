@@ -67,7 +67,13 @@ def _resid(c, gn, gt, pc, pn, pt):
     return np.concatenate([(pc - c), rn, rt], 1)          # (n, 6)
 
 
-def fit_rig(c, gn, gt, src_pupil, R_limbus_px, D=78.0, x0_leds=(-42.0, 0.0, 52.0, 0.0), f_scale=3.0, trim=True):
+# gauge prior (Valentin 2026-12-20): the subject fixates a Brock string on a door ~1.5 m away, straight ahead, so the
+# LEFT eye converges slightly toward the nose (subject's right = -x): gazeX = -atan(32 mm / 1500 mm) = -1.2 deg
+GAUGE_LEFT = (-1.2, 0.0)
+
+
+def fit_rig(c, gn, gt, src_pupil, R_limbus_px, D=78.0, x0_leds=(-42.0, 0.0, 52.0, 0.0), f_scale=3.0, trim=True,
+            gauge=GAUGE_LEFT):
     """LED directions + per-frame pose from n frames. c, gn, gt: (n, 2) arrays (NaN = missing). Robust: soft-L1, then
     glints off by more than max(10 px, 5 x median) are dropped and the fit repeated. Returns dict."""
     c, gn, gt = (np.asarray(a, float) for a in (c, gn, gt)); src_pupil = np.asarray(src_pupil)
@@ -75,12 +81,14 @@ def fit_rig(c, gn, gt, src_pupil, R_limbus_px, D=78.0, x0_leds=(-42.0, 0.0, 52.0
 
     def make_res(gn_, gt_):
         both = np.isfinite(gn_[:, 0]) & np.isfinite(gt_[:, 0])
+        if both.sum() < 10:                       # one glint per frame (CL): the gauge over frames with any glint
+            both = np.isfinite(gn_[:, 0]) | np.isfinite(gt_[:, 0])
         def res(x):
             led = x[:4]; P = x[4:].reshape(n, 4)
             LN, LT = led_pos(led[0], led[1]), led_pos(led[2], led[3])
             pc, pn, pt = predict(P[:, 0], P[:, 1], P[:, 2], P[:, 3], D, fpx, LN, LT, src_pupil)
             r = _resid(c, gn_, gt_, pc, pn, pt).ravel()
-            g = 20 * np.array([P[both, 0].mean(), P[both, 1].mean()]) if both.any() else np.zeros(2)
+            g = 20 * np.array([P[both, 0].mean() - gauge[0], P[both, 1].mean() - gauge[1]]) if both.any() else np.zeros(2)
             return np.concatenate([r, g])
         return res
 
@@ -94,7 +102,8 @@ def fit_rig(c, gn, gt, src_pupil, R_limbus_px, D=78.0, x0_leds=(-42.0, 0.0, 52.0
     hi = np.concatenate([[0, 40, 89, 40], np.tile([40, 40, np.inf, np.inf], n)])
     gn_, gt_ = gn.copy(), gt.copy()
     for _ in range(2 if trim else 1):
-        sol = least_squares(make_res(gn_, gt_), x0, jac_sparsity=S, bounds=(lo, hi), loss="soft_l1", f_scale=f_scale)
+        sol = least_squares(make_res(gn_, gt_), x0, jac_sparsity=S, bounds=(lo, hi), loss="soft_l1", f_scale=f_scale,
+                            max_nfev=200, x_scale="jac")
         x0 = sol.x
         led = sol.x[:4]; P = sol.x[4:].reshape(n, 4)
         LN, LT = led_pos(led[0], led[1]), led_pos(led[2], led[3])
@@ -120,7 +129,7 @@ def pose(c, gn, gt, src_pupil, LN, LT, D, fpx, f_scale=3.0):
     for i in range(n):
         S[6 * i:6 * i + 6, 4 * i:4 * i + 4] = 1
     lo = np.tile([-40, -40, -np.inf, -np.inf], n); hi = np.tile([40, 40, np.inf, np.inf], n)
-    sol = least_squares(res, x0, jac_sparsity=S, bounds=(lo, hi), loss="soft_l1", f_scale=f_scale)
+    sol = least_squares(res, x0, jac_sparsity=S, bounds=(lo, hi), loss="soft_l1", f_scale=f_scale, max_nfev=40, x_scale="jac")
     P = sol.x.reshape(n, 4)
     r = res(sol.x).reshape(n, 6)
     return P, np.sqrt(np.mean(r ** 2, 1))

@@ -102,3 +102,13 @@ def test_glint_off_cornea_is_not_main():
     r = G.detect_glints(g, cx, cy, Rr, eye="LEFT", limbus=(500, 400, 160))
     assert abs(r["nasal"]["u"] - 585) < 1
     assert any(abs(e["u"] - 720) < 1 for e in r["extra"])
+
+
+def test_glint_far_above_pupil_is_not_main():
+    """the rim LEDs are at eye level: a bright blob well above the pupil centre is not a main glint (DB R Nipple)."""
+    g = np.full((800, 1000), 80, np.uint8)
+    cx, cy, Rr = 500, 400, 100
+    _blob(g, 585, 405, 5, 250)          # nasal
+    _blob(g, 440, 300, 6, 255)          # up-left (temporal side), 1.0 Rr above
+    r = G.detect_glints(g, cx, cy, Rr, eye="LEFT")
+    assert r["temporal"] is None and abs(r["nasal"]["u"] - 585) < 1
