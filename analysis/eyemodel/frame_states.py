@@ -64,6 +64,12 @@ class FrameTable:
         A = self.arrays
         if frame < 0 or frame >= self.n:
             return None
+        every = int(A["every"]) if "every" in A else 1
+        if every > 1 and not np.isfinite(A["gazeX"][frame]):      # tables sampled every k frames: nearest sample
+            lo, hi = max(0, frame - every + 1), min(self.n, frame + every)
+            cand = [j for j in range(lo, hi) if np.isfinite(A["gazeX"][j])]
+            if cand:
+                frame = min(cand, key=lambda j: abs(j - frame))
         vals = [A[k][frame] for k in ("gazeX", "gazeY", "eye_u", "eye_v", "lidY0", "lidCurv", "lidTilt", "pupilR_mm")]
         if not np.all(np.isfinite(vals)):
             return None
@@ -104,3 +110,77 @@ def write_table(path, arrays: dict, meta: dict | None = None):
     path.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(path, meta_json=json.dumps(meta or {}), **arrays)
     return path
+
+
+# ------------------------------------------------------------------------------------------------------------------
+# building the tables in Python (pccr.py mirrors the C# frame_states job; the shared server stays free)
+# ------------------------------------------------------------------------------------------------------------------
+
+LEGRAND_SPHERES = None
+
+
+def _legrand():
+    from . import pccr as PC
+    return dict(sclera_R=PC.SCLERA_R, cornea_R=PC.CORNEA_R, cornea_centre=PC.CORNEA_C)
+
+
+def build_session(session: str, every: int = 3, D: float = 78.0, plan2_root: Path | None = None, R_limbus_px=None):
+    """frame_states/<clip>.npz for every pilot clip of a session: clip_obs (every `every` frames) -> per-session PCCR
+    rig fit (LED directions) -> per-frame pose, LidSpec (Le Grand two-sphere eye), true pupil radius."""
+    from . import observations as OB
+    from . import pccr as PC
+    from .geometry import Cam, lid_spec_from_curve
+    root = Path(plan2_root or S.PLAN2) / session
+    obs_files = []
+    for clip in S.session_clips(session):
+        p = root / "clip_obs" / (Path(clip).stem + ".npz")
+        if not p.exists():
+            p = OB.build_clip_obs(clip, every=every, out_root=Path(plan2_root or S.PLAN2))
+        obs_files.append((clip, p))
+    Z = [(clip, np.load(p)) for clip, p in obs_files]
+    def obs(z):
+        has_l = np.isfinite(z["lx"])
+        c = np.where(has_l[:, None], np.c_[z["lx"], z["ly"]], np.c_[z["cx"], z["cy"]])
+        return c, np.c_[z["gnu"], z["gnv"]], np.c_[z["gtu"], z["gtv"]], (~has_l).astype(int)
+    Rl = np.concatenate([z["lR"][np.isfinite(z["lR"])] for _, z in Z])
+    if R_limbus_px is None:
+        R_limbus_px = float(np.median(Rl)) if len(Rl) else 392.0
+    C, GN, GT, SP = [], [], [], []
+    for _, z in Z:
+        c, gn, gt, sp = obs(z)
+        sel = np.where(np.isfinite(c[:, 0]) & np.isfinite(gn[:, 0]) & np.isfinite(gt[:, 0]))[0]
+        sel = sel[np.linspace(0, len(sel) - 1, min(len(sel), 60)).astype(int)] if len(sel) else sel
+        C.append(c[sel]); GN.append(gn[sel]); GT.append(gt[sel]); SP.append(sp[sel])
+    rig = PC.fit_rig(*(np.concatenate(a) for a in (C, GN, GT)), np.concatenate(SP), R_limbus_px, D=D)
+    cam = Cam(fPx=rig["fpx"], distMm=D); sph = _legrand()
+    outs = []
+    for clip, z in Z:
+        c, gn, gt, sp = obs(z)
+        n = len(c); idx = np.where(np.isfinite(c[:, 0]))[0]
+        P, rms = PC.pose(c[idx], gn[idx], gt[idx], sp[idx], rig["LN"], rig["LT"], D, rig["fpx"]) if len(idx) else (np.zeros((0, 4)), np.zeros(0))
+        A = {k: np.full(n, np.nan) for k in ("gazeX", "gazeY", "eye_u", "eye_v", "lidY0", "lidCurv", "lidTilt", "lid_rms_mm", "pupilR_mm", "rms_px")}
+        A["gazeX"][idx], A["gazeY"][idx], A["eye_u"][idx], A["eye_v"][idx] = P.T
+        A["rms_px"][idx] = rms
+        A["src_gaze"] = np.where(np.isfinite(c[:, 0]), np.where(sp > 0, 2, 1), 0).astype(np.int8)
+        A["lid_coef"] = np.asarray(z["lid"], float)
+        ppm = rig["fpx"] / (D - PC.IRIS_Z)
+        A["pupilR_mm"] = np.asarray(z["Rr"], float) / ppm / 1.13
+        for i in idx:
+            if np.all(np.isfinite(A["lid_coef"][i])):
+                y0, cv_, t, r = lid_spec_from_curve(A["lid_coef"][i], cam, (A["eye_u"][i], A["eye_v"][i]),
+                                                    (A["gazeX"][i], A["gazeY"][i]), sph, half_span_px=1.2 * z["Rr"][i],
+                                                    centre_u=z["cx"][i])
+                A["lidY0"][i], A["lidCurv"][i], A["lidTilt"][i], A["lid_rms_mm"][i] = y0, cv_, t, r
+        G = np.full((n, 2, 4), np.nan)
+        _, pn, pt = PC.predict(np.nan_to_num(A["gazeX"]), np.nan_to_num(A["gazeY"]), np.nan_to_num(A["eye_u"]),
+                               np.nan_to_num(A["eye_v"]), D, rig["fpx"], rig["LN"], rig["LT"], np.zeros(n, int))
+        ok = np.isfinite(A["gazeX"])
+        G[ok, 0, :2] = pn[ok]; G[ok, 1, :2] = pt[ok]; G[ok, :, 2] = 1.0; G[ok, :, 3] = 0
+        A["glints"] = G; A["fPx"] = np.float64(rig["fpx"]); A["distMm"] = np.float64(D); A["px_per_mm"] = np.float64(ppm)
+        A["every"] = np.int64(z["every"]) if "every" in z.files else np.int64(every)
+        meta = dict(spheres=sph, kinds=["P1", "P2", "P3", "P4", "ghost"], rig=dict(led_az_el=[float(v) for v in rig["led"]],
+                    LN=rig["LN"].tolist(), LT=rig["LT"].tolist(), D=D, fpx=rig["fpx"], R_limbus_px=R_limbus_px,
+                    median_px=rig["median_px"], p90_px=rig["p90_px"]), source="pccr.py (Python mirror of the C# frame_states job)")
+        outs.append(write_table(root / "frame_states" / (Path(clip).stem + ".npz"), A, meta))
+    (root / "rig_pccr.json").write_text(json.dumps(meta["rig"], indent=1))
+    return outs
