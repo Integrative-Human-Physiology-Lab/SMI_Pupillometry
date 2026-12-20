@@ -713,10 +713,10 @@ class Main(W.QMainWindow):
         # 3 · BOUNDARY: how the pupil edge points are found (each method has its own parameters)
         g3=section("3 · BOUNDARY"); f3=W.QFormLayout(g3)
         self.cbBound=W.QComboBox(); self.cbBound.addItems(["gradient","intensity"]); self.cbBound.setCurrentText("gradient"); self.cbBound.currentTextChanged.connect(self.redraw)
-        self._add(f3,"method",self.cbBound)
-        self.slWin,self.lblWin=self._srow(f3,"   search ± px",5,80,28)                  # gradient only
-        self.slMinG,self.lblMinG=self._srow(f3,"   min edge strength",1,100,15,lambda v:"%.1f"%(v/10.0))
-        self.slDark,self.lblDark=self._srow(f3,"   dark offset",5,70,25)                  # intensity only
+        self._add(f3,"method",self.cbBound)        # hidden (2026-12-20): BOTH methods are always measured and shown
+        self.slWin,self.lblWin=self._srow(f3,"gradient (green): search ± px",5,80,28)
+        self.slMinG,self.lblMinG=self._srow(f3,"gradient (green): min edge strength",1,100,15,lambda v:"%.1f"%(v/10.0))
+        self.slDark,self.lblDark=self._srow(f3,"intensity (orange): dark offset",5,70,25)
         self.lblBoundHelp=hint(f3)
         self.cbCenter=W.QComboBox(); self.cbCenter.addItems(list(CENTER_METHODS)); self.cbCenter.currentIndexChanged.connect(self.redraw)
         self.cbCenter.setToolTip("Centre that r(theta) and non-circularity are measured about. All are computed from the\n"
@@ -1023,13 +1023,13 @@ class Main(W.QMainWindow):
         if lab is not None: lab.setVisible(on)
     def _syncEnabled(self):
         """Enable only the controls that affect the current result (pipeline-aware), and explain why."""
-        grad=self.cbBound.currentText()=="gradient"
-        self._vis(self.slWin,grad); self._vis(self.slMinG,grad); self._vis(self.slDark,not grad)   # only the method's own knobs
+        # BOTH boundary methods are measured and drawn (2026-12-20): all their knobs are always shown
+        if self.cbBound.currentText()!="gradient": self.cbBound.setCurrentText("gradient")   # gradient = green, intensity = orange
+        self._vis(self.cbBound,False); self._vis(self.slWin,True); self._vis(self.slMinG,True); self._vis(self.slDark,True)
         self.lblBoundHelp.setText(
-            "Steepest dark→bright edge along 360 rays, searched ± px around the fitted ellipse. No brightness "
-            "threshold. Rays whose edge is weaker than the minimum strength are marked missing." if grad else
-            "Outline of the pixels darker than the pupil level + dark offset. The shape depends on that "
-            "threshold, so shadow and uneven light move it (use flatten).")
+            "GRADIENT (green): steepest dark→bright edge along 360 rays, searched ± px around the fitted ellipse; no "
+            "brightness threshold; weaker than the minimum strength = missing.  INTENSITY (orange): outline of the "
+            "pixels darker than the pupil level + dark offset; depends on that threshold (shadow / uneven light).")
         fl=self.cbFlat.isChecked()
         self._en(self.cbScope,fl); self._en(self.slFlat,fl)
         self._en(self.slDepth,fl and self.cbScope.currentText()=="shadow-model")
@@ -1840,9 +1840,10 @@ class Main(W.QMainWindow):
                 for x,y in zip(xr,np.polyval(self.manual_lo,xr).astype(int)):
                     if 0<=y<vis.shape[0]: cv2.circle(vis,(x,y),1,(255,0,255),-1)
             q="" if a.get('clean',True) else "   [low quality]"
-            self.lblNC.setText("non-circularity: %s %%%s"%(("%.1f"%a['nc'] if np.isfinite(a['nc']) else "--"),q))
+            al_=a.get('alt') or {}; f_=lambda v: "%.1f"%v if v is not None and np.isfinite(v) else "--"
+            self.lblNC.setText("non-circularity: gradient %s %% | intensity %s %%%s"%(f_(a['nc']),f_(al_.get('nc')),q))
             self.lblDia.setText("diameter: %s px"%("%.0f"%a['dia'] if np.isfinite(a['dia']) else "--"))
-            self.lblCov.setText("coverage: %.0f %%  (red=missing)"%a['cov'])
+            self.lblCov.setText("coverage: gradient %.0f %% | intensity %s %%  (red=missing)"%(a['cov'],"%.0f"%al_['cov'] if al_.get('cov') is not None else "--"))
             self.lblHi.setText("high-confidence: %.0f %%  (white ring = low)"%a.get('hiconf',0))
             L=a.get('limbus')
             self.lblLimb.setText("limbus: R %.0f px  (iris/pupil %.2f)  %s"%(L['R'],L['R']/a['Rr'],"CALIBRATED (pooled + eye track)" if L.get('calibrated') else "per-frame fit (no calibration here)") if L is not None else
