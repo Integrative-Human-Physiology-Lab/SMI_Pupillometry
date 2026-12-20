@@ -147,6 +147,48 @@ def fit_circle(P):
     if min((side < 0).sum(), (side > 0).sum()) < 8: return None      # need BOTH side arcs
     return float(a), float(b), float(R), float(np.median(r[inl])), int(inl.sum())
 
+# v6 (2026-12-20): limbus by RADIUS PRIOR, not by a band tied to the pupil. The v5 band (1.2-2.0 x pupil radius)
+# missed the limbus whenever the pupil was small: the limbus is 350-415 px in every subject (same camera, same
+# iris size), so any pupil under ~195 px radius put it outside the band (CL, NS, WT, ML-R, KC-R), and the fit
+# then landed on an inner iris ring. Now: the strongest 3 dark->bright steps per ray (rays still cast from the
+# pupil centre over the side arcs), RANSAC circle with R in LIMBUS_R px, then the v5 least-squares refit on the
+# inliers. Gate: the pupil centre must be dark and inside the circle (drops closed-eye segments). Pooled-image
+# test, 772 segments: good fits 336 -> 471; Valentin checked the disputed ones by eye (new as good or better).
+LIMBUS_R = (330.0, 430.0)
+def limbus_cand_points(img, c, Rp, up=15, down=40, glint_pad=12, k=3):
+    gb = cv2.GaussianBlur(img.astype(np.float32), (0, 0), 2.5); H, W = img.shape; P = []
+    glint = (cv2.dilate((img > 175).astype(np.uint8), np.ones((2*glint_pad+1,)*2, np.uint8)) > 0).astype(np.float32)
+    rr = np.arange(max(1.15*Rp, 40), LIMBUS_R[1]+300, 0.5)
+    for a0, a1 in ((-up, down), (180-down, 180+up)):
+        for a in np.radians(np.arange(a0, a1+1, 1.0)):
+            xs = c[0]+rr*np.cos(a); ys = c[1]+rr*np.sin(a); ok = (xs > 1) & (xs < W-2) & (ys > 1) & (ys < H-2)
+            if ok.sum() < 20: continue
+            X = xs[ok].astype(np.float32).reshape(1, -1); Y = ys[ok].astype(np.float32).reshape(1, -1)
+            v = cv2.remap(gb, X, Y, cv2.INTER_LINEAR)[0]; gm = cv2.remap(glint, X, Y, cv2.INTER_NEAREST)[0] > 0
+            gr = np.gradient(v); gr[gm] = 0
+            pk = np.where((gr[1:-1] > gr[:-2]) & (gr[1:-1] >= gr[2:]) & (gr[1:-1] > 0.3))[0]+1
+            for j in pk[np.argsort(gr[pk])[::-1][:k]]: P.append((xs[ok][j], ys[ok][j], gr[j]))
+    return np.array(P, float).reshape(-1, 3)
+def fit_limbus(img, c, Rp, it=3000, tol=3.0, seed=0):
+    """-> (x, y, R, median residual, n inliers) or None (see v6 note)."""
+    P = limbus_cand_points(img, c, Rp)
+    if len(P) < 20: return None
+    rng = np.random.default_rng(seed); x, y, w = P[:, 0], P[:, 1], P[:, 2]; best = None; bs = 0
+    for _ in range(it):
+        i = rng.choice(len(P), 3, replace=False); M = np.c_[2*x[i], 2*y[i], np.ones(3)]
+        try: a, b, cc = np.linalg.solve(M, x[i]**2+y[i]**2)
+        except np.linalg.LinAlgError: continue
+        R = np.sqrt(max(cc+a*a+b*b, 0))
+        if not LIMBUS_R[0] <= R <= LIMBUS_R[1]: continue
+        inl = np.abs(np.hypot(x-a, y-b)-R) < tol; sc = w[inl].sum()
+        if sc > bs: bs = sc; best = inl
+    if best is None: return None
+    F = fit_circle(P[best, :2])
+    if F is None or not (LIMBUS_R[0]-20 <= F[2] <= LIMBUS_R[1]+20): return None
+    H, W = img.shape; px = img[int(np.clip(c[1], 0, H-1)), int(np.clip(c[0], 0, W-1))]
+    if np.hypot(c[0]-F[0], c[1]-F[1]) >= 0.6*F[2] or px >= 80: return None
+    return F
+
 def limbus_good_segments(seg_tab, max_res=5.0, max_half=5.0, max_dR=0.04):
     """Quality gate for pooled-limbus segments: fit residual, agreement of the two interleaved halves, and radius
     within max_dR of the recording's median radius (the limbus is rigid). BN: 14/16 pass; the 2 failures had
@@ -159,7 +201,7 @@ def limbus_good_segments(seg_tab, max_res=5.0, max_half=5.0, max_dR=0.04):
 
 class _Seg:
     def __init__(self, g, c, Rp, first):
-        L = fit_circle(limbus_side_points(g, c, Rp)); RL = L[2] if L else 1.53*Rp
+        L = fit_limbus(g, c, Rp); RL = L[2] if L else 1.53*Rp
         self.Lc = np.array([L[0], L[1]] if L else [c[0], c[1]], float)   # motion is reported at the limbus centre
         H, W = g.shape; yy, xx = np.mgrid[0:H, 0:W]; X = xx-self.Lc[0]; Y = yy-self.Lc[1]
         r = np.hypot(X, Y); a = np.degrees(np.arctan2(Y, X)) % 360
@@ -255,11 +297,11 @@ def run(path, out, prog=None, max_frames=None):
         npool = sg.n[0]+sg.n[1]
         if npool < 60 or min(sg.n) < 20: continue
         avg = (sg.acc[0]+sg.acc[1])/npool
-        Pts = limbus_side_points(avg, sg.c, sg.Rp); F = fit_circle(Pts)
+        Pts = limbus_cand_points(avg, sg.c, sg.Rp)[:, :2]; F = fit_limbus(avg, sg.c, sg.Rp)
         seg_img.append(cv2.resize(np.clip(avg, 0, 255), None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA).astype(np.uint8))
         seg_pts.append(np.c_[np.full(len(Pts), k), Pts, np.full(len(Pts), sg.c[0]), np.full(len(Pts), sg.c[1]), np.full(len(Pts), sg.Rp)])
         if F is None: continue
-        hA = fit_circle(limbus_side_points(sg.acc[0]/sg.n[0], sg.c, sg.Rp)); hB = fit_circle(limbus_side_points(sg.acc[1]/sg.n[1], sg.c, sg.Rp))
+        hA = fit_limbus(sg.acc[0]/sg.n[0], sg.c, sg.Rp); hB = fit_limbus(sg.acc[1]/sg.n[1], sg.c, sg.Rp)
         dxy = (abs(hA[0]-hB[0]), abs(hA[1]-hB[1]), abs(hA[2]-hB[2])) if hA and hB else (np.nan,)*3
         S_ = np.array([s for s in sg.samples if np.isfinite(s[1])], float)
         if len(S_) < 2: continue
@@ -275,9 +317,9 @@ def run(path, out, prog=None, max_frames=None):
     hot, dead, blobs = defect_blobs(mean_dev, std); warm = np.zeros((0, 2), int)
     np.savez_compressed(out, bright=bright, dark=dark, base_bright=bb, base_dark=db, blink=lab, events=ev, pad=PAD,
                         pix_mean_dev=mean_dev.astype(np.float16), pix_std=std.astype(np.float16),
-                        hot=hot, dead=dead, warm=warm, n_pix_frames=m, fps=fps, n=n, version=5,
+                        hot=hot, dead=dead, warm=warm, n_pix_frames=m, fps=fps, n=n, version=6,
                         limbus_x=lim_x, limbus_y=lim_y, limbus_R=lim_R, eye_dx=eye_dx, eye_dy=eye_dy, eye_roll=eye_roll,
-                        pupil=pup, limbus_seg_img=np.array(seg_img, np.uint8).reshape(-1, *(seg_img[0].shape if seg_img else (0, 0))),
+                        pupil=pup, limbus_seg_img=np.array(seg_img, np.uint8) if seg_img else np.zeros((0, 1, 1), np.uint8),
                         limbus_seg_pts=np.vstack(seg_pts) if seg_pts else np.zeros((0, 6)),
                         limbus_segments=np.array(seg_tab, float).reshape(-1, 11))
     if prog: json.dump(dict(frame=n, n=n, elapsed=time.time()-t0, eta=0, done=True), open(prog, 'w'))
