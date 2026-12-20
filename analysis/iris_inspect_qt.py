@@ -1629,9 +1629,13 @@ class Main(W.QMainWindow):
                 if i<pos or tried: self.cap.release(); self.cap=cv2.VideoCapture(self.path); pos=0
         if fr is None:
             for k in range(pos,i+1):                  # decode forward to i (frames near i go into the cache)
+                if i-k>=self.FCACHE:                  # far from i: grab only (no colour conversion / copy-out)
+                    ok=self.cap.grab(); fr=None
+                    if not ok: break
+                    continue
                 ok,fr=self.cap.read()
                 if not ok: break
-                if i-k<self.FCACHE: self._cachePut(k,fr)
+                self._cachePut(k,fr)
             self._pos=i+1
         if not ok or fr is None: self._pos=None; return None
         g=cv2.cvtColor(fr,cv2.COLOR_BGR2GRAY) if fr.ndim==3 else fr
@@ -2028,6 +2032,24 @@ class Main(W.QMainWindow):
             self._recLast=key
             with open(os.path.join(d,"frames.jsonl"),"a") as f:
                 f.write(json.dumps(dict(time=now,frame=fr,t_s=round(fr/self.fps,4),keyframe=self._settingsAt(fr)[0],measure=st.get('measure')))+"\n")
+            self._csvRow(d,now,fr,st.get('measure') or {})
+    CSV_COLS=["time","frame","t_s","settings_keyframe","ok","confidence","blink","diameter_px","noncirc_pct","coverage_pct",
+              "method","noncirc_method_pct","coverage_method_pct","method2","noncirc_method2_pct","coverage_method2_pct",
+              "lid_cover","openness","limbus_R_px","eyelid_mode","manual_lid"]
+    def _csvRow(self,d,now,fr,m):
+        """MAUI-style plain per-frame CSV (Excel), one row per SHOWN frame, written as the video plays
+        (GUI_RECORDS/<clip>/frames_live.csv). Revisited frames add a new row; the latest row per frame is current."""
+        try:
+            f=os.path.join(d,"frames_live.csv"); new=not os.path.exists(f)
+            ms=(m.get('methods') or [])+[{},{}]; pa=self._live_state.get('params',{}) if hasattr(self,'_live_state') else {}
+            v=[now,fr,round(fr/self.fps,4),self._settingsAt(fr)[0],m.get('ok'),m.get('confidence'),m.get('blink'),m.get('diameter_px'),
+               m.get('noncirc_pct'),m.get('coverage_pct'),ms[0].get('method'),ms[0].get('noncirc_pct'),ms[0].get('coverage_pct'),
+               ms[1].get('method'),ms[1].get('noncirc_pct'),ms[1].get('coverage_pct'),m.get('lid_cover'),m.get('openness'),
+               m.get('limbus_R_px'),pa.get('eyelid_mode'),bool((pa.get('manual_lid') or {}).get('active'))]
+            with open(f,"a") as fh:
+                if new: fh.write(",".join(self.CSV_COLS)+"\n")
+                fh.write(",".join("" if x is None else str(x) for x in v)+"\n")
+        except Exception: pass
     def _review(self,verdict):
         """the user's verdict / note on the shown frame, with the settings in effect (also -> REVIEW_LOG.csv)."""
         if not self.path: return
