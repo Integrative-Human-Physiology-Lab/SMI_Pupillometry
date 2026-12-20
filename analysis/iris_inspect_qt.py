@@ -866,7 +866,7 @@ class Main(W.QMainWindow):
         # r(theta) plot drawn directly with OpenCV into a QLabel (2026-12-19 night): matplotlib's draw + text layout cost
         # ~100 ms per frame; this costs ~2 ms. Same content: shown method green, other orange, dotted means, selected
         # angle blue (click = select, right-click = clear), title with both methods' non-circularity / coverage.
-        self.rplot=W.QLabel(); self.rplot.setFixedHeight(210); self.rplot.setMinimumWidth(300)
+        self.rplot=W.QLabel(); self.rplot.setFixedHeight(190); self.rplot.setMinimumWidth(300)
         self.rplot.setSizePolicy(W.QSizePolicy.Ignored,W.QSizePolicy.Fixed); right.addWidget(self.rplot)
         self.rplot.mousePressEvent=self._plotClick; self._rgeom=None; self._rstate=None
         # linked selection: one angle shared by the plot (vertical line + markers) and the image (a ray)
@@ -874,7 +874,7 @@ class Main(W.QMainWindow):
         # WATERFALL (as an RF spectrum waterfall): x = angle, one row per frame, newest (current frame) at the TOP,
         # colour = radius minus that frame's mean radius (red = edge further out, blue = further in, grey = missing).
         # Left panel gradient, right panel intensity. Click = go to that frame + angle; mouse wheel = colour range.
-        self.wf=W.QLabel(); self.wf.setFixedHeight(240); self.wf.setMinimumWidth(300); self.wf.setStyleSheet("background:#222;")
+        self.wf=W.QLabel(); self.wf.setFixedHeight(190); self.wf.setMinimumWidth(300); self.wf.setStyleSheet("background:#222;")
         self.wf.setSizePolicy(W.QSizePolicy.Ignored,W.QSizePolicy.Fixed); right.addWidget(self.wf)
         self.wf.mousePressEvent=self._wfClick; self.wf.wheelEvent=self._wfWheel
         self.wf.setToolTip("Waterfall: x = angle (0 right, 90 down, 180 left, 270 up), rows = frames, current frame at the top.\n"
