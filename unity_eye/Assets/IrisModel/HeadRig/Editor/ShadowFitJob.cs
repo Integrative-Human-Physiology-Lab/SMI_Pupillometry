@@ -27,9 +27,12 @@ public class ShadowFitJob : IIrisJob
         public float d0 = 18f, aim0 = 0f, ledR0 = 1f;                         // physics starting values (sweep best, apex aim, 3 mm LED dome)
         public float len0 = 9f, droop0 = 30f, trans0 = 0.4f; public int strands0 = 130;
         public string ambGrid = "0,0.15,0.3,0.5,0.75,1,1.5,2";
-        public string fixedLash = "";                                          // "BN:7,42,180,0.18;ML:10,36,130,0.63" (with passes = 0: evaluate only)
+        public string fixedLash = "";
+        public string mode = "full";                                           // "full": LED + lash fit; "margin": lid margin + meniscus fit (LEDs, lashes frozen)
+        public float lashTOverride = -1f;                                      // e.g. 0.9: lashes nearly transparent so the margin effect is isolated
+        public float thick0 = 1.75f, round0 = 0.3f, menH0 = 0.25f, menR0 = 0.32f;                                          // "BN:7,42,180,0.18;ML:10,36,130,0.63" (with passes = 0: evaluate only)
     }
-    class P { public float d, aim, ledR; public Dictionary<string, float[]> lash = new Dictionary<string, float[]>(); }   // lash: len, droop, strands, trans
+    class P { public float d, aim, ledR, thick, round, menH, menR; public bool margin; public Dictionary<string, float[]> lash = new Dictionary<string, float[]>(); }   // lash: len, droop, strands, trans
     public string Kind => "shadow_fit";
 
     public IEnumerator Run(JobContext ctx)
@@ -37,7 +40,7 @@ public class ShadowFitJob : IIrisJob
         var a = JsonUtility.FromJson<In>(ctx.InputJson); Directory.CreateDirectory(a.outDir);
         var log = new List<string> { "# shadow fit log", "" };
         var subjects = a.frames.Where(f => !f.holdout).Select(f => f.subject).Distinct().ToList();
-        var p = new P { d = a.d0, aim = a.aim0, ledR = a.ledR0 };
+        var p = new P { d = a.d0, aim = a.aim0, ledR = a.ledR0, thick = a.thick0, round = a.round0, menH = a.menH0, menR = a.menR0, margin = a.mode == "margin" };
         foreach (var s in subjects) p.lash[s] = new[] { a.len0, a.droop0, a.strands0, a.trans0 };
         foreach (var part in (a.fixedLash ?? "").Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
         {
@@ -53,7 +56,8 @@ public class ShadowFitJob : IIrisJob
             {
                 tag = tag, outDir = a.outDir, width = a.width, height = a.height, variants = "rt_full,fw_full,rt_amb", depth = false, skinSssMm = 0,
                 ledSource = "glints", clampToCup = false, dNasal = p.d, dTemporal = p.d, ledR = p.ledR, aimUpMm = p.aim,
-                lashStrandLen = lash[0], lashDroopDeg = lash[1], lashStrands = Mathf.RoundToInt(lash[2]), lashTransmission = lash[3],
+                lashStrandLen = lash[0], lashDroopDeg = lash[1], lashStrands = Mathf.RoundToInt(lash[2]), lashTransmission = a.lashTOverride >= 0 ? a.lashTOverride : lash[3],
+                marginOn = p.margin, marginThick = p.thick, marginRound = p.round, menH = p.menH, menR = p.menR,
                 targetJson = f.targetJson, targetPng = f.targetPng, irisTexture = f.irisTexture, limbusR = f.limbusR, limbusX = f.limbusX, limbusY = f.limbusY,
                 lidTargetY = f.lidY, gazeDownDeg = f.gazeDownDeg, pupilFrac = f.pupilFrac, fwPhotons = a.photons, rebuild = false
             };
@@ -86,7 +90,7 @@ public class ShadowFitJob : IIrisJob
             float tot = 0;
             foreach (var f in a.frames.Where(f => !f.holdout)) { foreach (var x in EvalFrame(f, p.lash[f.subject], "fit_" + f.name)) yield return x; tot += lastErr[f.name].err; }
             lastTotal = tot;
-            log.Add($"- {why}: d {p.d:F1} mm, aim {p.aim:F1} mm, ledR {p.ledR:F2} mm, " + string.Join(", ", subjects.Select(s => $"{s} lash [len {p.lash[s][0]:F1} droop {p.lash[s][1]:F0} n {p.lash[s][2]:F0} T {p.lash[s][3]:F2}]")) +
+            log.Add($"- {why}: " + (p.margin ? $"margin ON thick {p.thick:F2} round {p.round:F2} meniscus h {p.menH:F2} R {p.menR:F2}; " : "margin OFF; ") + $"d {p.d:F1} mm, aim {p.aim:F1} mm, ledR {p.ledR:F2} mm, " + string.Join(", ", subjects.Select(s => $"{s} lash [len {p.lash[s][0]:F1} droop {p.lash[s][1]:F0} n {p.lash[s][2]:F0} T {p.lash[s][3]:F2}]")) +
                     $" -> total {tot:F3} (" + string.Join(", ", a.frames.Where(f => !f.holdout).Select(f => $"{f.name} {lastErr[f.name].err:F3}, amb {lastErr[f.name].amb}")) + ")");
             File.WriteAllLines(Path.Combine(a.outDir, "fit_log.md"), log);
         }
@@ -94,13 +98,21 @@ public class ShadowFitJob : IIrisJob
         foreach (var x in EvalAll(a.passes > 0 ? "start (physics values)" : "fixed parameters (evaluation only)")) yield return x;
         float bestTot = lastTotal;
         // coordinate descent: (getter, setter, step, lo, hi, reason)
-        var coords = new List<(string name, Func<float> get, Action<float> set, float step, float lo, float hi, string why)>
+        var coords = new List<(string name, Func<float> get, Action<float> set, float step, float lo, float hi, string why)>();
+        if (a.mode == "margin")
+        {
+            coords.Add(("margin thickness", () => p.thick, v => p.thick = v, 0.25f, 1.5f, 2.0f, "anterior lash line to posterior mucocutaneous junction (1.5-2 mm): sets how far out the margin's lower face shadows grazing LED light"));
+            coords.Add(("margin roundness", () => p.round, v => p.round = v, 0.2f, 0.1f, 0.6f, "rounding of the anterior-lower edge: sets the softness of the shadow edge"));
+            coords.Add(("meniscus height", () => p.menH, v => p.menH = v, 0.05f, 0.2f, 0.3f, "tear meniscus height 0.2-0.3 mm: water strip that refracts light under the margin"));
+            coords.Add(("meniscus radius", () => p.menR, v => p.menR = v, 0.075f, 0.25f, 0.4f, "meniscus curvature radius 0.25-0.4 mm: lens power of the strip (bright/dark rim)"));
+        }
+        else coords.AddRange(new List<(string name, Func<float> get, Action<float> set, float step, float lo, float hi, string why)>
         {
             ("LED distance d", () => p.d, v => p.d = v, 4f, 8f, 30f, "shared: sets LED solid angle + incidence through the cornea (band contrast)"),
             ("LED aim up", () => p.aim, v => p.aim = v, 2f, -3f, 6f, "shared: a beam aimed higher lights the upper lid/skin more (band ends)"),
             ("LED radius", () => p.ledR, v => p.ledR = v, 0.4f, 0.5f, 2f, "shared: emitter size sets the penumbra width of the lid/lash shadow"),
-        };
-        foreach (var s in subjects)
+        });
+        if (a.mode != "margin") foreach (var s in subjects)
         {
             var ss = s;
             coords.Add(($"{ss} lash length", () => p.lash[ss][0], v => p.lash[ss][0] = v, 2f, 5f, 13f, "per subject: lash length sets how far the fringe reaches over the iris"));

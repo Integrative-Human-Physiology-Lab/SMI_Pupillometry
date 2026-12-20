@@ -63,20 +63,21 @@ public static class ForwardIris
     }
     // through the cornea from outside (o, d in the Eye frame, d toward the eye) to the iris plane; returns the iris-plane
     // point, the transmitted fraction (Fresnel) and the cosine at the anterior surface
-    public static bool ToIris(Eye e, Vector3 o, Vector3 d, out Vector3 pIris, out float T, out float cosA, out float tA)
+    public static bool ToIris(Eye e, Vector3 o, Vector3 d, out Vector3 pIris, out float T, out float cosA, out float tA) => ToIris(e, o, d, 1f, out pIris, out T, out cosA, out tA);
+    public static bool ToIris(Eye e, Vector3 o, Vector3 d, float n0, out Vector3 pIris, out float T, out float cosA, out float tA)
     {
         pIris = Vector3.zero; T = 0; cosA = 0; tA = 0;
         if (!HitAnterior(e, o, d, out tA, out var n1)) return false;
         cosA = -Vector3.Dot(d, n1); if (cosA <= 0) return false;
         var p1 = o + d * tA;
-        if (!Refract(d, n1, 1f, e.nC, out var d1)) return false;
+        if (!Refract(d, n1, n0, e.nC, out var d1)) return false;
         if (!HitPosterior(e, p1, d1, out var t2, out var n2)) return false;
         var p2 = p1 + d1 * t2; float cos2 = Mathf.Abs(Vector3.Dot(d1, n2));
         if (!Refract(d1, n2, e.nC, e.nA, out var d2)) return false;
         if (d2.z <= 1e-4f) return false;
         float t3 = (-e.irisZ - p2.z) / d2.z; if (t3 < 0) return false;
         pIris = p2 + d2 * t3;
-        T = (1 - Fresnel(cosA, 1f, e.nC)) * (1 - Fresnel(cos2, e.nC, e.nA));
+        T = (1 - Fresnel(cosA, n0, e.nC)) * (1 - Fresnel(cos2, e.nC, e.nA));
         return true;
     }
     public static Vector2 Uv(Eye e, Vector3 pEye)
@@ -98,6 +99,35 @@ public static class ForwardIris
             if (l == LayerLash) trans *= lashT; else return 0f;
         }
         return trans;
+    }
+
+    // first stretch of a world-space segment: lashes attenuate; an opaque occluder -> 0; the tear meniscus -> stop there
+    // (water = true, hit returned) so the caller refracts into it
+    public static float PathTo(Vector3 a, Vector3 b, bool lashes, bool lid, float lashT, out bool water, out RaycastHit wh)
+    {
+        water = false; wh = default; var dir = b - a; float dist = dir.magnitude; if (dist < 1e-6f) return 1f; dir /= dist;
+        int mask = (lid ? (1 << LayerHead) | (1 << LidMargin.LayerWater) : 0) | (1 << LayerShell) | (lashes ? (1 << LayerLash) : 0);
+        var hits = Physics.RaycastAll(a, dir, dist - 0.02f, mask); System.Array.Sort(hits, (x, y) => x.distance.CompareTo(y.distance));
+        float trans = 1f;
+        foreach (var h in hits)
+        {
+            int l = h.collider.gameObject.layer;
+            if (l == LayerLash) trans *= lashT;
+            else if (l == LidMargin.LayerWater) { water = true; wh = h; return trans; }
+            else return 0f;
+        }
+        return trans;
+    }
+    // into the tear meniscus at a world hit: refract air -> water, then on to the cornea and the iris
+    public static bool ThroughWater(Eye e, RaycastHit wh, Vector3 dWorld, out Vector3 pIris, out float T, out Vector3 entryEye)
+    {
+        pIris = entryEye = Vector3.zero; T = 0;
+        var nW = e.eye.InverseTransformDirection(wh.normal).normalized; var d = e.eye.InverseTransformDirection(dWorld).normalized;
+        entryEye = e.eye.InverseTransformPoint(wh.point);
+        float ci = Mathf.Abs(Vector3.Dot(d, nW));
+        if (!Refract(d, nW, 1f, e.nA, out var dw)) return false;
+        if (!ToIris(e, entryEye + dw * 1e-3f, dw, e.nA, out pIris, out var T2, out _, out _)) return false;
+        T = (1 - Fresnel(ci, 1f, e.nA)) * T2; return true;
     }
 
     // photon map on the iris (uv grid N x N): returns E (with occluders as requested) and E0 (none)
@@ -128,11 +158,45 @@ public static class ForwardIris
                 float w = ledPower[li] * beam * cosA * dA / dist2 * T;
                 var uv = Uv(e, pI); int ix = (int)(uv.x * N), iy = (int)(uv.y * N); if (ix < 0 || iy < 0 || ix >= N || iy >= N) continue;
                 E0[iy * N + ix] += w;
-                float occ = Occlusion(e.eye.TransformPoint(S), e.eye.TransformPoint(Qp), lashes, lid, e.lashT);
-                if (occ > 0) E[iy * N + ix] += w * occ;
+                var wS = e.eye.TransformPoint(S); var wQ = e.eye.TransformPoint(Qp);
+                float occ = PathTo(wS, wQ, lashes, lid, e.lashT, out bool water, out var wh);
+                if (occ <= 0) continue;
+                if (!water) { E[iy * N + ix] += w * occ; continue; }
+                // through the meniscus: the photon lands elsewhere on the iris
+                if (!ThroughWater(e, wh, (wQ - wS).normalized, out var pW, out var Tw, out _)) continue;
+                if (InPupil(e, pW)) continue;
+                var uv2 = Uv(e, pW); int jx = (int)(uv2.x * N), jy = (int)(uv2.y * N); if (jx < 0 || jy < 0 || jx >= N || jy >= N) continue;
+                E[jy * N + jx] += w / Mathf.Max(1e-6f, T) * Tw * occ;
                 if ((k & 65535) == 0) yield return k;
             }
         }
+    }
+
+    // specular glints of the LEDs: the camera ray reflected off the anterior cornea (or the tear meniscus, whichever it
+    // reaches first) hits an LED sphere -> Fresnel x LED radiance (far above the diffuse level: saturates like the real glints)
+    public static void AddGlints(Eye e, Camera cam, float[] lum, int w, int h, Vector3[] ledsEye, float ledR, float Lg, bool lashes, bool lid)
+    {
+        var rt = new RenderTexture(w, h, 24); var prev = cam.targetTexture; cam.targetTexture = rt;
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
+            {
+                var ray = cam.ScreenPointToRay(new Vector3(x + 0.5f, y + 0.5f, 0));
+                var o = e.eye.InverseTransformPoint(ray.origin); var d = e.eye.InverseTransformDirection(ray.direction).normalized;
+                Vector3 P, n; float tr;
+                bool cor = HitAnterior(e, o, d, out var tA, out var nA);
+                var far = cor ? ray.origin + ray.direction * tA * e.eye.lossyScale.x : ray.origin + ray.direction * 200f;
+                tr = PathTo(ray.origin, far, lashes, lid, e.lashT, out bool water, out var wh);
+                if (tr <= 0) continue;
+                if (water) { P = e.eye.InverseTransformPoint(wh.point); n = e.eye.InverseTransformDirection(wh.normal).normalized; if (Vector3.Dot(n, d) > 0) n = -n; }
+                else if (cor) { P = o + d * tA; n = nA; }
+                else continue;
+                var R = Vector3.Reflect(d, n); float cosi = Mathf.Abs(Vector3.Dot(d, n));
+                foreach (var L in ledsEye)
+                {
+                    var oc = P - L; float b = Vector3.Dot(oc, R), c = oc.sqrMagnitude - ledR * ledR;
+                    if (b * b - c > 0 && -b - Mathf.Sqrt(b * b - c) > 0) { lum[y * w + x] += tr * Fresnel(cosi, 1f, water ? e.nA : e.nC) * Lg; break; }
+                }
+            }
+        cam.targetTexture = prev; rt.Release();
     }
 
     public static float[] Blur(float[] m, int N, int r)

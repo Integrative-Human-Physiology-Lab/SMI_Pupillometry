@@ -56,6 +56,9 @@ public class ShadowMatchJob : IIrisJob
         public string irisTexture = "";                              // per-subject IR iris (Assets/ThirdParty/Reference/iris_<subj>.png)
         public float aimUpMm = 0f;                                   // LED beam axis aimed this far above the corneal apex
         public float gazeDownDeg = 0f;                               // per-frame gaze (holdout f924: looking down)
+        public bool marginOn = false;                                // upper lid margin block + tear meniscus (LidMargin)
+        public float marginThick = 1.75f, marginRound = 0.3f, menH = 0.25f, menR = 0.32f;
+        public bool glints = true;                                   // analytic LED glints (cornea + meniscus) on every raster frame
         // in-process sweep (ray-traced quick pass, metrics in C#): LED distance along the glint rays x variants; then stop
         public bool sweep = false;
         public bool rebuild = false;                                // rebuild SMI_Head_Rig with the current rig code first
@@ -241,6 +244,16 @@ public class ShadowMatchJob : IIrisJob
         if (!lashMf.GetComponent<MeshCollider>()) lashMf.gameObject.AddComponent<MeshCollider>().sharedMesh = lashMesh;
         Physics.SyncTransforms();
 
+        // ---- 4b. lid margin + tear meniscus ----
+        marginGo = meniscusGo = null;
+        if (a.marginOn)
+        {
+            var lp = new LidMargin.Params { thick = a.marginThick, round = a.marginRound, menH = a.menH, menR = a.menR, corneaR = a.corneaRmm, corneaQ = a.corneaQ };
+            var built = LidMargin.Build(lp, st.eye, headCol, st.head.sharedMaterial, root);
+            marginGo = built.margin; meniscusGo = built.meniscus;
+            if (marginGo != null) marginGo.layer = ForwardIris.LayerHead;
+            Debug.Log($"LidMargin: {built.columns} contact columns, thick {a.marginThick} round {a.marginRound} meniscus {a.menH}/{a.menR}");
+        }
         // ---- 5. LEDs: emitters on the glint reflection rays ----
         foreach (var L in st.ledRoot.GetComponentsInChildren<Light>()) L.gameObject.SetActive(false);
         var leds = new List<(string, Vector3)>();
@@ -371,6 +384,7 @@ public class ShadowMatchJob : IIrisJob
             lashMf.GetComponent<MeshRenderer>().enabled = vb != "nolash" && vb != "nolid";
             st.head.enabled = vb != "nolid";
             foreach (var r in st.headRoot.GetComponentsInChildren<MeshRenderer>()) if (r != lashMf.GetComponent<MeshRenderer>()) r.enabled = vb != "nolid";
+            if (marginGo != null) { marginGo.SetActive(vb != "nolid"); meniscusGo.SetActive(vb != "nolid"); }
             // path tracing: LEDs are emissive spheres (r ledR) so the light reaching the iris is refracted by the cornea
             // (the path tracer's next-event rays toward light components do not refract); raster: spherical lights
             Light[] lights = new Light[0]; var emitters = new List<GameObject>();
@@ -417,6 +431,12 @@ public class ShadowMatchJob : IIrisJob
                 {
                     foreach (var step in ForwardCompose(a, ctx, cam, st, lashMf, leds, vb, lumr, root)) yield return null;
                 }
+                if (a.glints && vb != "amb")
+                {
+                    var eG = MakeEye(a, st); var ledsEyeG = leds.Select(l => st.eye.InverseTransformPoint(root.TransformPoint(l.Item2))).ToArray();
+                    var pos = lumr.Where(v => v > 0).OrderBy(v => v).ToArray(); float Lg = (pos.Length > 0 ? pos[pos.Length / 2] : 1f) * 4000f;
+                    ForwardIris.AddGlints(eG, cam, lumr, a.width, a.height, ledsEyeG, a.ledR, Lg, vb != "nolash" && vb != "nolid", vb != "nolid");
+                }
                 LastLum[vb == "amb" ? "amb" : variant] = lumr; LastW = a.width; LastH = a.height;
                 var bufr = new byte[lumr.Length * 4];
                 for (int i = 0; i < lumr.Length; i++) BitConverter.GetBytes(lumr[i]).CopyTo(bufr, i * 4);
@@ -459,6 +479,7 @@ public class ShadowMatchJob : IIrisJob
     static DiffusionProfileSettings skinDp;
     public static Dictionary<string, float[]> LastLum = new Dictionary<string, float[]>();   // per variant, Unity order (for ShadowFitJob)
     public static int LastW, LastH;
+    static GameObject marginGo, meniscusGo;
     static Transform irisGeoT, pupT; static Texture2D irisAlbedoTex; static Material irisMatLit, pupMatLit; static float rtIrisBelow = -1;
 
     // forward light trace of the LEDs onto the iris + camera-side refraction; adds the iris radiance into lum (Unity order)
@@ -471,8 +492,7 @@ public class ShadowMatchJob : IIrisJob
         if (gog != null) foreach (var r in gog.GetComponentsInChildren<MeshRenderer>()) if (r.enabled && r.GetComponent<MeshFilter>() != null)
                 { var mc = r.GetComponent<MeshCollider>(); if (mc == null) mc = r.gameObject.AddComponent<MeshCollider>(); mc.sharedMesh = r.GetComponent<MeshFilter>().sharedMesh; r.gameObject.layer = ForwardIris.LayerShell; }
         Physics.SyncTransforms();
-        var e = new ForwardIris.Eye { eye = st.eye, iris = irisGeoT, R = a.corneaRmm, Q = a.corneaQ, irisZ = 13.85f - a.acdMm, irisRmm = st.irisR, lashT = a.lashTransmission };
-        var pc = st.eye.InverseTransformPoint(pupT.position); e.pupilC = new Vector2(pc.x, pc.y); e.pupilR = a.pupilFrac * st.irisR;
+        var e = MakeEye(a, st);
         var ledsEye = leds.Select(l => st.eye.InverseTransformPoint(root.TransformPoint(l.Item2))).ToArray();
         float[] power = { a.cdNasal / a.cdTemporal, 1f };
         int N = a.fwGrid; var E = new float[N * N]; var E0 = new float[N * N];
@@ -497,7 +517,8 @@ public class ShadowMatchJob : IIrisJob
                 var o = st.eye.InverseTransformPoint(ray.origin); var d = st.eye.InverseTransformDirection(ray.direction).normalized;
                 if (!ForwardIris.ToIris(e, o, d, out var pI, out var T, out var cosA, out var tA)) continue;
                 var pA = st.eye.TransformPoint(o + d * tA);
-                float occ = ForwardIris.Occlusion(ray.origin, pA, lashes, lid, e.lashT); if (occ <= 0) continue;
+                float occ = ForwardIris.PathTo(ray.origin, pA, lashes, lid, e.lashT, out bool water, out var wh); if (occ <= 0) continue;
+                if (water && !ForwardIris.ThroughWater(e, wh, ray.direction, out pI, out T, out _)) continue;
                 var r2 = new Vector2(pI.x, pI.y).magnitude; if (r2 > st.irisR * 1.08f) continue;
                 var uv = ForwardIris.Uv(e, pI);
                 float albedo = ForwardIris.InPupil(e, pI) ? a.pupilAlbedo : Alb(uv);
@@ -532,6 +553,12 @@ public class ShadowMatchJob : IIrisJob
         cam.targetTexture = null; rtC.Release();
         File.WriteAllLines(pre + "_pupil_edge_shadow.csv", lines);
         Debug.Log($"ForwardIris {vb}: K {K:G4}, maps + pupil-edge shadow factor -> {pre}_*");
+    }
+
+    static ForwardIris.Eye MakeEye(In a, HeadRigState st)
+    {
+        var e = new ForwardIris.Eye { eye = st.eye, iris = irisGeoT, R = a.corneaRmm, Q = a.corneaQ, irisZ = 13.85f - a.acdMm, irisRmm = st.irisR, lashT = a.lashTransmission };
+        var pc = st.eye.InverseTransformPoint(pupT.position); e.pupilC = new Vector2(pc.x, pc.y); e.pupilR = a.pupilFrac * st.irisR; return e;
     }
 
     static void SaveMap(float[] m, int N, string path, float max = -1)
