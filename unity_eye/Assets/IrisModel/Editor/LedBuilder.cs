@@ -17,15 +17,14 @@ public class Led
 
 public static class LedBuilder
 {
-    // Rim LEDs at eye level, nasal and temporal, aimed from the glints of BN frame 531 (left eye, mirrored frame):
-    // nasal glint ~0.85 and temporal ~1.1 pupil radii (pupil ~3.7 mm) from the pupil centre, i.e. ~3.1 / 4.1 mm. On the
-    // HDRP eye mesh the glints land as on a ~10.6 mm cornea (its cornea is flatter than 7.85 mm), so the LEDs sit
-    // ~34 deg (nasal) and ~45 deg (temporal) off axis seen from the cornea's centre of curvature (0, 0, -6): both on the
-    // eye cup's front rim. Approximations until Plan 2 fits them from the glints.
+    // Rim LEDs at eye level, nasal and temporal, ON THE GOGGLE FRAME's inner edge (the cushion ring's front edge),
+    // along the directions that give BN frame 531's glints (nasal ~0.85, temporal ~1.1 pupil radii, pupil ~3.7 mm ->
+    // ~3.1 / 4.1 mm on a 7.85 mm cornea: ~46 deg / ~63 deg off axis from the cornea's centre of curvature (0, 0, -6)).
+    // Approximations until Plan 2 fits them from the glints.
     public static Led[] Defaults() => new[]
     {
-        new Led { name = "LED_nasal", x = -9.5f, y = 0f, z = -20.1f },      // left eye: nasal = subject's right = -x
-        new Led { name = "LED_temporal", x = 14.3f, y = 0f, z = -20.0f },
+        new Led { name = "LED_nasal", x = -15f, y = 0f, z = -19.5f },       // left eye: nasal = subject's right = -x
+        new Led { name = "LED_temporal", x = 20f, y = 0f, z = -16.5f },
     };
 
     // corneal glint size: HDRP shades a punctual light's specular with GGX at roughness >= (1 - maxSmoothness)^2.

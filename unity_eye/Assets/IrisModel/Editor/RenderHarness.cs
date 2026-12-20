@@ -72,18 +72,19 @@ public static class RenderHarness
         return root.Find("VirtualCam").GetComponent<Camera>();
     }
 
-    // segmentation: lid red, eye green, both unlit; the eye cup black (it occludes); everything else hidden. Materials are restored afterwards.
+    // segmentation: lid red, eye green, both unlit; eye cup and temple box blue (they occlude); everything else hidden. Materials are restored afterwards.
     static void WriteSeg(RigParams p, Transform root, Camera cam)
     {
         var saved = new System.Collections.Generic.List<(Renderer r, Material m, bool on)>();
-        var red = HdrpUtil.Unlit(Color.red); var green = HdrpUtil.Unlit(Color.green); var black = HdrpUtil.Unlit(Color.black);
+        var red = HdrpUtil.Unlit(Color.red); var green = HdrpUtil.Unlit(Color.green); var blue = HdrpUtil.Unlit(Color.blue);
         foreach (var r in root.GetComponentsInChildren<Renderer>(true))
         {
             saved.Add((r, r.sharedMaterial, r.enabled));
             bool lid = r.transform.IsChildOf(root.Find("Lid")), eye = r.transform.IsChildOf(root.Find("Eye"));
-            var cup = root.Find("Goggles/EyeCup");
+            var cup = root.Find("Goggles/EyeCup"); var box = root.Find("Goggles/TempleBox");
             if (lid) r.sharedMaterial = red; else if (eye) r.sharedMaterial = green;
-            else if (cup != null && r.transform.IsChildOf(cup)) r.sharedMaterial = black;   // the cup still occludes
+            else if ((cup != null && r.transform.IsChildOf(cup)) || (box != null && r.transform.IsChildOf(box)))
+                r.sharedMaterial = blue;                                                     // cushion, frame, temple box occlude
             else r.enabled = false;
         }
         var px = HdrpUtil.RenderFloat(cam, p.width, p.height, 1);

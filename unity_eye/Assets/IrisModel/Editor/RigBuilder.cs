@@ -7,6 +7,7 @@
 using System.IO;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.Rendering.HighDefinition;
 
 public static class RigBuilder
@@ -47,8 +48,47 @@ public static class RigBuilder
         LastLid = LidModels.For(p);                // the lid is built only through ILidModel (LidSpec), Plan 2
         LastLid.Build(LidSpec.From(p), p, root.transform);
         LedBuilder.Build(p, root.transform, rayTraced);
+        BuildOccluders(p, root.transform);
         Last = g;
         return root;
+    }
+
+    // test occluders: opaque boxes, or lash cards = quads with alpha-clipped stripes (0.25 mm lashes, 50 % cover)
+    static void BuildOccluders(RigParams p, Transform root)
+    {
+        if (p.occluders == null || p.occluders.Length == 0) return;
+        var g = new GameObject("Occluders"); g.transform.SetParent(root, false);
+        foreach (var o in p.occluders)
+        {
+            GameObject go;
+            if (!o.lash)
+            {
+                go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                go.transform.localScale = new Vector3(o.sx, o.sy, o.sz);
+                go.GetComponent<MeshRenderer>().sharedMaterial = HdrpUtil.Lit(new Color(0.1f, 0.1f, 0.1f));
+            }
+            else
+            {
+                go = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                go.transform.localScale = new Vector3(o.sx, o.sy, 1f);
+                int n = 64; var t = new Texture2D(n, 4, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Point };
+                var c = new Color[n * 4];
+                int period = Mathf.Max(2, Mathf.RoundToInt(n * 0.5f / o.sx));      // 0.5 mm period: 0.25 mm lash + gap
+                for (int y = 0; y < 4; y++) for (int x = 0; x < n; x++) c[y * n + x] = (x % period) < period / 2 ? new Color(0.1f, 0.1f, 0.1f, 1f) : new Color(0, 0, 0, 0);
+                t.SetPixels(c); t.Apply();
+                var m = new Material(Shader.Find("HDRP/Lit"));
+                m.SetTexture("_BaseColorMap", t); m.SetColor("_BaseColor", Color.white);
+                m.SetFloat("_Smoothness", 0.2f);
+                HDMaterial.SetAlphaClipping(m, true); HDMaterial.SetAlphaCutoff(m, 0.5f);
+                m.SetFloat("_DoubleSidedEnable", 1f);
+                HDMaterial.ValidateMaterial(m);
+                go.GetComponent<MeshRenderer>().sharedMaterial = m;
+            }
+            Object.DestroyImmediate(go.GetComponent<Collider>());
+            go.name = o.name; go.transform.SetParent(g.transform, false);
+            go.transform.localPosition = new Vector3(o.x, o.y, o.z);
+            go.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.TwoSided;
+        }
     }
 
     public static GameObject BuildEye(RigParams p, Transform parent, out EyeGeom g)

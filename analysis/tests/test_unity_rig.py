@@ -147,18 +147,42 @@ def test_side_cam_sees_eye_only_via_mirror():
     assert lit.mean() < 2.0, f"something lit is visible without the mirror (mean {lit.mean():.2f})"
 
 
-def test_eye_cup_blocks_direct_view_wide_angle():
-    """with a wide SideCam field of view (70 deg) the eye would be in its direct view; the foam eye cup must block
-    every direct line: no eye pixels in the side segmentation (the mirror is hidden there)."""
+def test_temple_box_blocks_direct_view_wide_angle():
+    """the eye cup is an OPEN cushion ring (no front wall); SideCam's direct view of the eye is blocked by the temple
+    box: the lens sits in its inner wall inside a barrel. With a wide field of view (70 deg) the eye would be in
+    SideCam's direct view; there must be no eye pixels in the side segmentation (the mirror is hidden there)."""
     p = {"width": 720, "height": 540, "camMode": "side", "camFovDeg": 70.0, "mirrorReflectivity": 0.0,
          "leds": FRONT_LED, "writeIllumination": False}
     out, info = render(p, "t3_side_wide")
     lid, eye = seg_masks(out, "t3_side_wide")
     assert eye.sum() == 0, f"{eye.sum()} eye pixels seen directly by SideCam (fov 70)"
-    p0 = {**p, "cupAperture": 30.0, "cupRadius": 30.0}       # control: without the cup wall the eye is visible
-    out0, _ = render(p0, "t3_side_wide_nocup")
-    _, eye0 = seg_masks(out0, "t3_side_wide_nocup")
-    assert eye0.sum() > 1000, "control failed: the eye is not in SideCam's wide view even without the cup"
+    p0 = {**p, "lensBarrelLength": 0.0}                       # control: without the barrel the eye is visible
+    out0, _ = render(p0, "t3_side_wide_nobarrel")
+    _, eye0 = seg_masks(out0, "t3_side_wide_nobarrel")
+    assert eye0.sum() > 1000, "control failed: the eye is not in SideCam's wide view even without the lens barrel"
+
+
+def test_eye_cup_is_open():
+    """no front wall: the eye cup (cushion + frame, blue in the segmentation) covers nothing inside the frame's inner
+    opening seen from the virtual camera, so the eye's mirror image and the LEDs' light pass freely."""
+    import cv2
+    p = {"width": 720, "height": 540, "camFovDeg": 45.0, "writeIllumination": False}
+    out, info = render(p, "t3_cup_open")
+    seg = cv2.imread(str(out / "t3_cup_open_seg.png"), cv2.IMREAD_COLOR).astype(int)
+    blue = (seg[..., 0] > 64) & (seg[..., 0] > 2 * seg[..., 1]) & (seg[..., 0] > 2 * seg[..., 2])
+    assert blue.sum() > 1000, "the eye cup is not in the segmentation"
+    # inner opening (superellipse, nasal 15 / temporal 20 / half-height 16 mm) at the frame's front (z -20)
+    f, D, W, H = focal_px({**p, "camDist": 73.0}), 73.0, p["width"], p["height"]
+    a = np.linspace(0, 2 * np.pi, 400)
+    hw = np.where(np.cos(a) >= 0, 20.0, 15.0) - 1.5
+    x = hw * np.sign(np.cos(a)) * np.abs(np.cos(a)) ** (2 / 3.2)
+    y = (16.0 - 1.5) * np.sign(np.sin(a)) * np.abs(np.sin(a)) ** (2 / 3.2)
+    z = -20.0
+    poly = np.c_[W / 2 + f * x / (z + D), H / 2 - f * y / (z + D)].astype(np.int32)
+    inside = np.zeros((H, W), np.uint8)
+    cv2.fillPoly(inside, [poly], 1)
+    inside = cv2.erode(inside, np.ones((7, 7), np.uint8)).astype(bool)
+    assert blue[inside].sum() == 0, f"{blue[inside].sum()} eye-cup pixels inside the opening (a front wall?)"
 
 
 # ---------------- Task 4: the parameterized upper lid ----------------
@@ -355,3 +379,59 @@ def test_saved_scene_exists_and_has_rig():
     text = scene.read_text(errors="replace")
     for name in ("Eye", "Lid", "HotMirror", "SideCam", "LED_nasal", "LED_temporal"):
         assert f"m_Name: {name}\n" in text.replace("\r\n", "\n"), f"{name} not in the scene"
+
+
+# ---------------- shadows ON the eye (Valentin 2026-12-20: "no shadow on the eyeball itself") ----------------
+
+SHADOW_LED = [{"name": "LED_front", "x": 0.0, "y": -7.0, "z": -19.5, "size": 1.0, "intensity": 120.0}]
+IRIS_PT, SCLERA_PT = (0.0, -2.0, -13.4), (6.0, -6.0, -8.5)       # targets on the cornea (over the iris) / sclera
+
+
+def _occluder_on_line(target, lash=False, name="occ"):
+    """a 2.5 x 2.5 mm occluder half-way between the LED and the target (a lash card: alpha-clipped stripes)."""
+    led = np.array([SHADOW_LED[0][k] for k in "xyz"])
+    m = (led + np.array(target)) / 2
+    return {"name": name, "x": float(m[0]), "y": float(m[1]), "z": float(m[2]), "sx": 2.5, "sy": 2.5, "sz": 0.3,
+            "lash": lash}
+
+
+def _target_px(p, pt):
+    f, D = focal_px(p), p["camDist"]
+    return int(round(p["height"] / 2 - f * pt[1] / (pt[2] + D))), int(round(p["width"] / 2 + f * pt[0] / (pt[2] + D)))
+
+
+def _drop(base, occl, p, pt, name0, name1):
+    from unity_helpers import imread_exr
+    r, c = _target_px(p, pt)
+    a = imread_exr(base / f"{name0}_lit.exr")[r - 2: r + 3, c - 2: c + 3].mean()
+    b = imread_exr(occl / f"{name1}_lit.exr")[r - 2: r + 3, c - 2: c + 3].mean()
+    return a, b
+
+
+SHADOW_P = {"width": 720, "height": 540, "camDist": 73.0, "camFovDeg": 30.0, "lidY0": 9.0, "leds": SHADOW_LED,
+            "writeIllumination": False, "writeSeg": False}
+
+
+def test_eye_receives_shadows_raytraced():
+    """an opaque occluder (and a lash card) between the LED and a point on the iris / the sclera darkens that point
+    in the ray-traced render: the eye material (EyeIOR shader) receives shadows."""
+    out0, _ = render(SHADOW_P, "sh_base")
+    for tgt, nm in ((IRIS_PT, "iris"), (SCLERA_PT, "sclera")):
+        for lash in (False, True):
+            name = f"sh_{nm}_{'lash' if lash else 'box'}"
+            out1, _ = render({**SHADOW_P, "occluders": [_occluder_on_line(tgt, lash)]}, name)
+            a, b = _drop(out0, out1, SHADOW_P, tgt, "sh_base", name)
+            need = 0.25 if lash else 0.6                        # a lash card is half stripes: a partial shadow
+            assert a > 1e-3 and b < (1 - need) * a, f"{name}: {a:.4f} -> {b:.4f} (need a drop of {need:.0%})"
+
+
+def test_eye_receives_shadows_pathtraced():
+    """the same with the path tracer and the geometric eye (refracting cornea, iris disc, sclera)."""
+    pt = {**SHADOW_P, "eyeModel": "geometric", "pathTracing": True, "ptSamples": 512, "illumLook": False,
+          "emitterRadiance": 30.0, "lidVisible": False}
+    out0, _ = render(pt, "shpt_base")
+    for tgt, nm in ((IRIS_PT, "iris"), (SCLERA_PT, "sclera")):
+        name = f"shpt_{nm}_box"
+        out1, _ = render({**pt, "occluders": [_occluder_on_line(tgt)]}, name)
+        a, b = _drop(out0, out1, pt, tgt, "shpt_base", name)
+        assert a > 1e-4 and b < 0.5 * a, f"{name}: {a:.5f} -> {b:.5f}"

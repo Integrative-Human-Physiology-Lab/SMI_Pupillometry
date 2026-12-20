@@ -303,6 +303,13 @@ def render(params: dict, name: str, timeout_s: int = 600, out_root: Path = RENDE
     return res
 
 
+def run_job(kind: str, params: dict, name: str = None, timeout_s: int = 1800, project: Path = PROJECT) -> dict:
+    """run a server job of the given kind (C# IIrisJob) and return its result JSON."""
+    start_server(project)
+    jid = _submit({"kind": kind, **params}, name or kind)
+    return wait_job(jid, timeout_s, project)
+
+
 def render_many(jobs, timeout_s: int = 600, out_root: Path = RENDERS, project: Path = PROJECT) -> list[dict]:
     """Render many (params, name) pairs through the server: all are submitted, then awaited in order."""
     prepared, pending = [], []

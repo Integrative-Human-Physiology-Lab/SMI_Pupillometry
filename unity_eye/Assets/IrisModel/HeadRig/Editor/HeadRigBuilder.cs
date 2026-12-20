@@ -48,8 +48,18 @@ public static class HeadRigBuilder
         var eye = root.transform.Find("Eye").gameObject;
         if (PrefabUtility.IsPartOfPrefabInstance(eye)) PrefabUtility.UnpackPrefabInstance(eye, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
 
-        // Gawain's cropped left orbit, aligned so his corneal apex is on our eye's apex
+        // Gawain's cropped left orbit, aligned so his corneal apex is on our eye's apex ...
         var head = GawainHead.Build(root.transform, g.apexR);
+        // ... then fitted to OUR eye: his eye centre onto ours and scaled about it so his lids rest on our 12 mm globe
+        // (his lids were modelled around a larger eyeball and floated ~2 mm off ours), then a push-out pass so no lid
+        // vertex is closer to our eye than half the tear-film gap. The cushion then seals on his skin.
+        var eyeR = eye.GetComponentInChildren<MeshRenderer>();
+        FitHeadToEye(head, eyeR, g.apexR, p.lidGap, out headScale, out headMedianGap);
+        var faceCol = BakeCollider(head.head);
+        var oldCup = goggles.Find("EyeCup"); if (oldCup != null) Object.DestroyImmediate(oldCup.gameObject);
+        var cup = GoggleBuilder.BuildEyeCup(p, goggles, xy => FaceZ(faceCol, xy, p.cupFaceZ));
+        foreach (var t in cup.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = GogglesLayer;
+        Object.DestroyImmediate(faceCol.gameObject);
 
         // physical camera (1/3" sensor, M12 lens) + manual-range DOF (the scene is in mm: HDRP's physical DOF assumes metres)
         cam.usePhysicalProperties = true; cam.sensorSize = new Vector2(4.8f, 3.6f); cam.gateFit = Camera.GateFitMode.Vertical;
@@ -99,7 +109,77 @@ public static class HeadRigBuilder
         AssetDatabase.SaveAssets();
         Debug.Log($"HeadRigBuilder: saved {ScenePath}; head triangles {head.trisBefore} -> {head.trisAfter}, lashes {head.lashTris}");
         File.WriteAllText(Path.Combine(Application.dataPath, "../Logs/head_rig_build.json"),
-            $"{{\"trisBefore\":{head.trisBefore},\"trisAfter\":{head.trisAfter},\"lashTris\":{head.lashTris},\"apexR\":{g.apexR},\"irisR\":{g.irisR},\"irisZ\":{g.irisZ},\"rayTracing\":{(rt ? "true" : "false")}}}");
+            $"{{\"headScale\":{headScale},\"headMedianGapBefore\":{headMedianGap},\"trisBefore\":{head.trisBefore},\"trisAfter\":{head.trisAfter},\"lashTris\":{head.lashTris},\"apexR\":{g.apexR},\"irisR\":{g.irisR},\"irisZ\":{g.irisZ},\"rayTracing\":{(rt ? "true" : "false")}}}");
+    }
+
+    static float headScale = 1f, headMedianGap = float.NaN;
+
+    // Gawain's eye centre in the rig frame (rig = 1000 * Rot180Y(gawain - E), E = his apex placed on ours)
+    public static Vector3 GawainEyeCentre(float apexR) => new Vector3(0, 0, GawainHead.GApexL.z * 1000f - GawainHead.GEyeL.z * 1000f - apexR);
+
+    // move his eye centre onto ours and scale the head about it: scale = median over the directions in front of the eye
+    // (within 60 deg of the gaze) of (our eye radius + gap) / (distance from his eye centre to the first head hit),
+    // for hits 9-22 mm out (lids, conjunctiva); then push lid vertices that come closer than gap/2 to our eye outward.
+    static void FitHeadToEye(GawainHead.Built head, MeshRenderer eyeR, float apexR, float gap, out float scale, out float medianGapBefore)
+    {
+        var surf = new EyeSurface(eyeR);
+        var cg = GawainEyeCentre(apexR);
+        var col = BakeCollider(head.head);
+        var ratios = new List<float>(); var gaps = new List<float>();
+        for (float el = -55; el <= 55; el += 2.5f)
+            for (float az = -55; az <= 55; az += 2.5f)
+            {
+                var d = Quaternion.Euler(-el, az, 0) * Vector3.back;          // -z = gaze
+                var hits = Physics.RaycastAll(cg, d, 30f);
+                float near = float.MaxValue;
+                foreach (var h in hits) if (h.collider == col && h.distance > 9f && h.distance < 22f) near = Mathf.Min(near, h.distance);
+                if (near == float.MaxValue) continue;
+                float re = surf.Radius(d);
+                if (float.IsNaN(re)) continue;
+                ratios.Add((re + gap) / near);
+                // gap before the fit (head as built, apex-aligned): distance from OUR centre along the same line
+                gaps.Add((cg + d * near).magnitude - re);
+            }
+        Object.DestroyImmediate(col.gameObject);
+        ratios.Sort(); gaps.Sort();
+        scale = ratios.Count > 0 ? ratios[ratios.Count / 2] : 1f;
+        medianGapBefore = gaps.Count > 0 ? gaps[gaps.Count / 2] : float.NaN;
+        head.root.localScale = Vector3.one * scale;
+        head.root.localPosition = -scale * cg;
+        Debug.Log($"HeadRigBuilder: head fitted to our eye: scale {scale:F4} over {ratios.Count} directions (median lid gap before {medianGapBefore:F2} mm)");
+
+        // push-out: base-mesh vertices of the head that lie over our eye closer than gap/2 (and not deeper than 3 mm)
+        var mesh = head.head.sharedMesh; var v = mesh.vertices; int moved = 0;
+        var M = head.root.localToWorldMatrix; var Mi = head.root.worldToLocalMatrix;
+        for (int i = 0; i < v.Length; i++)
+        {
+            var w = M.MultiplyPoint3x4(v[i]);
+            float re = surf.Radius(w.normalized);
+            if (float.IsNaN(re)) continue;
+            float r = w.magnitude, want = re + 0.5f * gap;
+            if (r < want && r > re - 3f) { v[i] = Mi.MultiplyPoint3x4(w.normalized * (re + gap)); moved++; }
+        }
+        mesh.vertices = v; mesh.RecalculateBounds();
+        Debug.Log($"HeadRigBuilder: pushed {moved} head vertices out to the tear film");
+    }
+
+    static MeshCollider BakeCollider(SkinnedMeshRenderer smr)
+    {
+        var baked = new Mesh(); smr.BakeMesh(baked, true);
+        var go = new GameObject("tmpHeadCollider");
+        go.transform.SetPositionAndRotation(smr.transform.position, smr.transform.rotation);
+        go.transform.localScale = Vector3.one;     // BakeMesh(useScale) bakes the lossy scale into the vertices
+        var c = go.AddComponent<MeshCollider>(); c.sharedMesh = baked;
+        Physics.queriesHitBackfaces = true;
+        Physics.SyncTransforms();
+        return c;
+    }
+
+    // the face behind the cushion at (x, y): first skin hit looking back (+z) from in front; fallback the flat plane
+    static float FaceZ(MeshCollider face, Vector2 xy, float fallback)
+    {
+        if (face.Raycast(new Ray(new Vector3(xy.x, xy.y, -80f), Vector3.forward), out var h, 200f)) return Mathf.Min(h.point.z - 0.3f, -2f);
+        return fallback;
     }
 
     // generated meshes / materials / profiles referenced by the scene -> assets under the git-ignored Generated folder

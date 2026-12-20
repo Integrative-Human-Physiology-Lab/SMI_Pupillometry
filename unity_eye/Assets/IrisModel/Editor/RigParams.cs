@@ -37,12 +37,19 @@ public class RigParams
     public float mirrorCutCorner = 12f;       // ... with its nasal-bottom corner cut (mm along each edge)
     public float mirrorReflectivity = 1f;     // IR reflectance of the front surface (0: no mirror image)
 
-    // ---- foam eye cup (the baffle: SideCam sees the eye only via the mirror) ----
-    public float cupFaceZ = -4f;              // where the cup meets the face
-    public float cupFrontZ = -21.9f;          // front wall of the cup (2 mm behind the plate's nasal edge)
-    public float cupAperture = 9.3f;          // radius of the opening in the front wall (the eye's mirror image passes)
-    public float cupRadius = 20f;             // inner radius of the cup's tube
-    public float cupWall = 8f;                // foam thickness
+    // ---- foam eye cup: an OPEN cushion ring sealing on the face around the orbit (no front wall), with the goggle
+    //      frame at its front edge. SideCam's direct view of the eye is blocked by the temple box (lens barrel), ----
+    public float cupFaceZ = -8f;              // back of the cushion, on the face (SMI_Head_Rig: follows Gawain's skin)
+    public float cupFrontZ = -18f;            // front edge of the cushion = the goggle frame (10 mm deep foam)
+    public float cupNasalHalfW = 15f;         // inner opening, nasal half-width (35 mm wide in all)
+    public float cupTemporalHalfW = 20f;      // inner opening, temporal half-width
+    public float cupHalfH = 16f;              // inner opening, half-height (32 mm tall)
+    public float cupWall = 12f;               // foam ring width (inner opening to outer edge)
+    public float cupReflectance = 0.07f;      // dark grey foam, NIR reflectance
+    public float cupRadius = 20f;             // (compat) largest inner half-width of the opening
+    public float cupAperture = 0f;            // (unused since 2026-12-20: there is no front wall)
+    public float lensBarrelLength = 8f;       // M12 lens barrel in the temple box's inner wall: limits SideCam's view
+    public float lensBarrelRadius = 6f;       //   cone to +-37 deg (blocks the direct line to the eye, ~47 deg off axis)
     public string camMode = "virtual";        // "virtual": camera straight in front (unflipped); "side": SideCam via the mirror
 
     // ---- upper lid (Task 4), head-fixed. Margin curve y = lidY0 - lidCurv*x^2 - lidTilt*x (virtual-camera frame) ----
@@ -67,8 +74,20 @@ public class RigParams
     public bool lidVisible = true;            // false: the lid is removed (for withlid/nolid pairs of path-traced renders)
     public bool illumLook = false;            // lit render with the illumination look (white iris, black sclera, no specular)
 
+    // ---- test occluders (shadow-receiving checks): opaque boxes or lash cards (alpha-clipped stripes) ----
+    public Occluder[] occluders = new Occluder[0];
+
     // ---- outputs ----
     public bool writeSeg = true;              // <name>_seg.png: lid red, eye green, unlit (geometry checks)
     public bool measureLidGap = false;        // info.json lidGapMin/Max/Median: physics raycasts, ~15 s per render
     public bool writeIllumination = true;     // <name>_iris_withlid.exr / _iris_nolid.exr (linear HDR, VirtualCam)
+}
+
+[Serializable]
+public class Occluder
+{
+    public string name = "occluder";
+    public float x, y, z;                     // centre, mm
+    public float sx = 2f, sy = 2f, sz = 0.3f; // size, mm (a lash card uses sx x sy)
+    public bool lash = false;                 // true: a card with alpha-clipped stripes (like the lash cards of a head model)
 }

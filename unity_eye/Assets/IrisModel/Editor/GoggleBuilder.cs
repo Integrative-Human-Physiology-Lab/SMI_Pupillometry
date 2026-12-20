@@ -16,7 +16,7 @@ public static class GoggleBuilder
 {
     // housing interior box (mm): nasal x, temporal x, bottom y, top y, front z, back z (eye-cup side, open)
     public static readonly Vector3 HousingMin = new Vector3(-36f, -32f, -64f);
-    public static readonly Vector3 HousingMax = new Vector3(50f, 32f, 6f);
+    public static readonly Vector3 HousingMax = new Vector3(60f, 32f, 6f);
 
     public static Vector3 MirrorCentre(RigParams p) => new Vector3(0, 0, -p.mirrorDist);
     public static Vector3 MirrorNormal(RigParams p)
@@ -46,7 +46,7 @@ public static class GoggleBuilder
         housing.transform.SetParent(g.transform, false);
         Vector3 lo = HousingMin, hi = HousingMax, mid = (lo + hi) / 2f, size = hi - lo;
         const float w = 1.5f;
-        Wall("Front", new Vector3(mid.x, mid.y, lo.z - w / 2), new Vector3(size.x, size.y, w), black, housing.transform);
+        // no front wall: the recordings were made with the goggle's cover/visor off (open front)
         Wall("Top", new Vector3(mid.x, hi.y + w / 2, mid.z), new Vector3(size.x, w, size.z), black, housing.transform);
         Wall("Bottom", new Vector3(mid.x, lo.y - w / 2, mid.z), new Vector3(size.x, w, size.z), black, housing.transform);
         Wall("Nasal", new Vector3(lo.x - w / 2, mid.y, mid.z), new Vector3(w, size.y, size.z), black, housing.transform);
@@ -70,14 +70,15 @@ public static class GoggleBuilder
             r.renderingLayerMask = 1u << 1;
         }
 
-        // foam eye cup around the eye, from the face to its front wall (with the aperture the eye's mirror image passes)
-        BuildEyeCup(p, g.transform);
+        // open foam cushion ring around the orbit (+ goggle frame at its front edge)
+        BuildEyeCup(p, g.transform, null);
 
         // side camera: the reflection of the virtual camera (lens at camHeight, pitch camPitchDeg) in the mirror plane
         sideCam = HdrpUtil.MakeCamera("SideCam", p.camFovDeg, g.transform);
         var vrot = Quaternion.Euler(-p.camPitchDeg, 0, 0);
         sideCam.transform.localPosition = Reflect(p, new Vector3(0, p.camHeight, -p.camDist));
         sideCam.transform.localRotation = Quaternion.LookRotation(ReflectDir(p, vrot * Vector3.forward), ReflectDir(p, vrot * Vector3.up));
+        BuildTempleBox(p, g.transform, sideCam.transform);
         return g;
     }
 
@@ -104,36 +105,118 @@ public static class GoggleBuilder
         go.AddComponent<MeshRenderer>().sharedMaterial = m;
     }
 
-    // thick foam eye cup: a tube (inner radius cupRadius, cupWall thick) from the face (cupFaceZ) to cupFrontZ, closed
-    // by a front wall with a circular aperture (radius cupAperture). Matte black, opaque.
-    static void BuildEyeCup(RigParams p, Transform parent)
+    // inner opening of the cushion ring at angle a (rad, 0 = temporal +x, pi/2 = up): a superellipse with different
+    // nasal and temporal half-widths (the nose side is narrower)
+    public static Vector2 CupOpening(RigParams p, float a, float grow = 0f)
+    {
+        float c = Mathf.Cos(a), s = Mathf.Sin(a), e = 2f / 3.2f;                 // exponent 3.2: a rounded rectangle
+        float hw = (c >= 0 ? p.cupTemporalHalfW : p.cupNasalHalfW) + grow, hh = p.cupHalfH + grow;
+        return new Vector2(hw * Mathf.Sign(c) * Mathf.Pow(Mathf.Abs(c), e), hh * Mathf.Sign(s) * Mathf.Pow(Mathf.Abs(s), e));
+    }
+
+    // the open foam cushion ring ("EyeCup/Cushion") and the goggle frame at its front edge ("EyeCup/Frame").
+    // faceZ(x, y): where the face is behind the cushion (null: the flat plane cupFaceZ). The ring is open toward the
+    // visor: no front wall; light from the LEDs and bounce light pass freely.
+    public static GameObject BuildEyeCup(RigParams p, Transform parent, System.Func<Vector2, float> faceZ)
     {
         var cup = new GameObject("EyeCup");
         cup.transform.SetParent(parent, false);
-        var foam = HdrpUtil.Lit(new Color(0.015f, 0.015f, 0.015f), 0f, 0f, true);
-        int n = 128;
-        float r0 = p.cupRadius, r1 = p.cupRadius + p.cupWall, za = p.cupFrontZ, zb = p.cupFaceZ;
+        var foam = HdrpUtil.Lit(new Color(p.cupReflectance, p.cupReflectance, p.cupReflectance), 0.05f, 0f, true);
+        foam.name = "Foam";
+        int n = 160, m = 14;                                  // around the ring x across the cushion's cross-section
         var V = new List<Vector3>(); var T = new List<int>();
-        void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d) { int k = V.Count; V.Add(a); V.Add(b); V.Add(c); V.Add(d); T.AddRange(new[] { k, k + 1, k + 2, k, k + 2, k + 3 }); }
+        for (int i = 0; i <= n; i++)
+        {
+            float a = 2 * Mathf.PI * i / n;
+            var inner = CupOpening(p, a); var outer = CupOpening(p, a, p.cupWall);
+            float zb = faceZ != null ? faceZ(0.5f * (inner + outer)) : p.cupFaceZ;   // back (on the face) at this angle
+            float zf = Mathf.Min(p.cupFrontZ, zb - 4f);                                 // front edge (at least 4 mm of foam)
+            for (int j = 0; j < m; j++)
+            {
+                // cross-section: a pillow (superellipse) between inner and outer contour, back flat on the face
+                float t = 2 * Mathf.PI * j / m, ct = Mathf.Cos(t), st = Mathf.Sin(t);
+                float u = 0.5f + 0.5f * Mathf.Sign(ct) * Mathf.Pow(Mathf.Abs(ct), 0.6f);    // 0 = inner edge, 1 = outer
+                float w = 0.5f + 0.5f * Mathf.Sign(st) * Mathf.Pow(Mathf.Abs(st), 0.6f);    // 0 = front, 1 = back (face)
+                var xy = Vector2.Lerp(inner, outer, u);
+                V.Add(new Vector3(xy.x, xy.y, Mathf.Lerp(zf, zb, w)));
+            }
+        }
+        for (int i = 0; i < n; i++)
+            for (int j = 0; j < m; j++)
+            {
+                int a0 = i * m + j, b0 = i * m + (j + 1) % m, c0 = (i + 1) * m + j, d0 = (i + 1) * m + (j + 1) % m;
+                T.AddRange(new[] { a0, b0, c0, b0, d0, c0 });
+            }
+        Part("Cushion", V, T, foam, cup.transform);
+
+        // goggle frame: a thin rigid band at the cushion's front edge, from the inner opening outward (its inner edge
+        // carries the rim LEDs)
+        var frameMat = HdrpUtil.Lit(new Color(0.03f, 0.03f, 0.03f), 0.2f, 0f, true); frameMat.name = "Frame";
+        V = new List<Vector3>(); T = new List<int>();
+        for (int i = 0; i <= n; i++)
+        {
+            float a = 2 * Mathf.PI * i / n;
+            var inner = CupOpening(p, a, -1f); var outer = CupOpening(p, a, p.cupWall + 2f);
+            float z0 = p.cupFrontZ - 2f, z1 = p.cupFrontZ;
+            V.Add(new Vector3(inner.x, inner.y, z0)); V.Add(new Vector3(outer.x, outer.y, z0));
+            V.Add(new Vector3(inner.x, inner.y, z1)); V.Add(new Vector3(outer.x, outer.y, z1));
+        }
         for (int i = 0; i < n; i++)
         {
-            float a0 = 2 * Mathf.PI * i / n, a1 = 2 * Mathf.PI * (i + 1) / n;
-            Vector3 u0 = new Vector3(Mathf.Cos(a0), Mathf.Sin(a0), 0), u1 = new Vector3(Mathf.Cos(a1), Mathf.Sin(a1), 0);
-            Vector3 Z(float z) => new Vector3(0, 0, z);
-            Quad(u0 * r0 + Z(za), u1 * r0 + Z(za), u1 * r0 + Z(zb), u0 * r0 + Z(zb));             // inner tube
-            Quad(u0 * r1 + Z(za), u0 * r1 + Z(zb), u1 * r1 + Z(zb), u1 * r1 + Z(za));             // outer tube
-            Quad(u0 * p.cupAperture + Z(za), u0 * r1 + Z(za), u1 * r1 + Z(za), u1 * p.cupAperture + Z(za));   // front wall
-            float zf = za + 1.5f;                                                                  // front wall back face
-            Quad(u0 * p.cupAperture + Z(zf), u1 * p.cupAperture + Z(zf), u1 * r0 + Z(zf), u0 * r0 + Z(zf));
-            Quad(u0 * p.cupAperture + Z(za), u1 * p.cupAperture + Z(za), u1 * p.cupAperture + Z(zf), u0 * p.cupAperture + Z(zf));  // aperture rim
+            int k = 4 * i, l = 4 * (i + 1);
+            T.AddRange(new[] { k, l, k + 1, k + 1, l, l + 1 });                 // front face
+            T.AddRange(new[] { k + 2, k + 3, l + 2, k + 3, l + 3, l + 2 });     // back face
+            T.AddRange(new[] { k, k + 2, l, k + 2, l + 2, l });                 // inner edge
         }
+        Part("Frame", V, T, frameMat, cup.transform);
+        return cup;
+    }
+
+    // the temple box: the camera body's box beside the eye at eye level, forward of the face; the lens sits in its
+    // inner wall (facing nasally at the plate) inside a barrel that limits the camera's view cone. Matte black.
+    static void BuildTempleBox(RigParams p, Transform parent, Transform cam)
+    {
+        var box = new GameObject("TempleBox");
+        box.transform.SetParent(parent, false);
+        var black = HdrpUtil.Lit(new Color(0.02f, 0.02f, 0.02f)); black.name = "TempleBox";
+        var c = cam.localPosition;
+        float x0 = c.x + 0.2f, x1 = c.x + 20f, y0 = c.y - 16f, y1 = c.y + 16f, z0 = c.z - 14f, z1 = c.z + 16f;
+        float wl = 1.5f, hole = p.lensBarrelRadius;
+        Wall("Outer", new Vector3(x1, c.y, (z0 + z1) / 2), new Vector3(wl, y1 - y0, z1 - z0), black, box.transform);
+        Wall("Top", new Vector3((x0 + x1) / 2, y1, (z0 + z1) / 2), new Vector3(x1 - x0, wl, z1 - z0), black, box.transform);
+        Wall("Bottom", new Vector3((x0 + x1) / 2, y0, (z0 + z1) / 2), new Vector3(x1 - x0, wl, z1 - z0), black, box.transform);
+        Wall("Front", new Vector3((x0 + x1) / 2, c.y, z0), new Vector3(x1 - x0, y1 - y0, wl), black, box.transform);
+        Wall("Back", new Vector3((x0 + x1) / 2, c.y, z1), new Vector3(x1 - x0, y1 - y0, wl), black, box.transform);
+        // inner wall (x = x0) with a square hole for the lens
+        Wall("InnerTop", new Vector3(x0, (c.y + hole + y1) / 2, (z0 + z1) / 2), new Vector3(wl, y1 - c.y - hole, z1 - z0), black, box.transform);
+        Wall("InnerBottom", new Vector3(x0, (y0 + c.y - hole) / 2, (z0 + z1) / 2), new Vector3(wl, c.y - hole - y0, z1 - z0), black, box.transform);
+        Wall("InnerFront", new Vector3(x0, c.y, (z0 + c.z - hole) / 2), new Vector3(wl, 2 * hole, c.z - hole - z0), black, box.transform);
+        Wall("InnerBack", new Vector3(x0, c.y, (c.z + hole + z1) / 2), new Vector3(wl, 2 * hole, z1 - c.z - hole), black, box.transform);
+        // lens barrel: a tube along the camera axis, from the lens forward (nasally) lensBarrelLength mm
+        if (p.lensBarrelLength > 0f)
+        {
+            var V = new List<Vector3>(); var T = new List<int>(); int n = 48;
+            var fwd = cam.localRotation * Vector3.forward; var up = cam.localRotation * Vector3.up; var right = Vector3.Cross(up, fwd);
+            for (int i = 0; i <= n; i++)
+            {
+                float a = 2 * Mathf.PI * i / n; var r = (Mathf.Cos(a) * right + Mathf.Sin(a) * up) * p.lensBarrelRadius;
+                V.Add(c + r); V.Add(c + r + fwd * p.lensBarrelLength);
+            }
+            for (int i = 0; i < n; i++) { int k = 2 * i; T.AddRange(new[] { k, k + 1, k + 2, k + 1, k + 3, k + 2 }); }
+            Part("LensBarrel", V, T, black, box.transform);
+        }
+        foreach (var r in box.GetComponentsInChildren<MeshRenderer>()) r.shadowCastingMode = ShadowCastingMode.Off;
+    }
+
+    static void Part(string name, List<Vector3> V, List<int> T, Material m, Transform parent)
+    {
         var mesh = new Mesh { indexFormat = IndexFormat.UInt32 };
         mesh.SetVertices(V); mesh.SetTriangles(T, 0); mesh.RecalculateNormals(); mesh.RecalculateBounds();
-        var go = new GameObject("Foam");
-        go.transform.SetParent(cup.transform, false);
+        var go = new GameObject(name);
+        go.transform.SetParent(parent, false);
         go.AddComponent<MeshFilter>().sharedMesh = mesh;
         var r = go.AddComponent<MeshRenderer>();
-        r.sharedMaterial = foam;
+        r.sharedMaterial = m;
         r.shadowCastingMode = ShadowCastingMode.TwoSided;
     }
 
@@ -172,17 +255,16 @@ public static class GoggleBuilder
         c.renderingPathCustomFrameSettings.SetEnabled(f, on);
     }
 
-    // inside the eye cup: inside the housing, in front of the eye (z < 0), outside the eyeball, not behind the
-    // mirror plate (behind its plane AND within the plate's outline)
-    // inside the eye cup: in front of the eye (z < 0), behind the cup's front wall and in front of the face, inside
-    // the cup's tube, outside the eyeball, and not behind the mirror plate
+    // inside the eye cup: in front of the eye (z < 0), between the face and the goggle frame (cupFrontZ - 2 mm), within
+    // the cushion ring's outer edge, outside the eyeball, and not behind the mirror plate
     public static string CheckInCup(RigParams p, Vector3 x)
     {
         if (x.x < HousingMin.x || x.x > HousingMax.x || x.y < HousingMin.y || x.y > HousingMax.y || x.z < HousingMin.z || x.z > HousingMax.z)
             return $"outside the goggle housing {HousingMin}..{HousingMax}";
         if (x.z >= 0f) return "behind the eye (z >= 0)";
-        if (x.z < p.cupFrontZ) return $"in front of the eye cup's front wall (z < {p.cupFrontZ})";
-        if (new Vector2(x.x, x.y).magnitude > p.cupRadius) return $"outside the eye cup's tube (radius {p.cupRadius})";
+        if (x.z < p.cupFrontZ - 2.5f) return $"in front of the goggle frame (z < {p.cupFrontZ - 2.5f})";
+        float a = Mathf.Atan2(x.y, x.x);
+        if (new Vector2(x.x, x.y).magnitude > CupOpening(p, a, p.cupWall + 2f).magnitude) return "outside the eye cup's cushion ring";
         if (x.magnitude <= p.eyeR + 0.5f) return "inside the eyeball";
         var c = MirrorCentre(p); var n = MirrorNormal(p);
         float d = Vector3.Dot(x - c, n);
