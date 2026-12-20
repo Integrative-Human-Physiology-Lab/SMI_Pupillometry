@@ -89,3 +89,19 @@ def test_lut_cost_matches_plan():
     c = SL.lut_cost(g, s_per_render=20)
     assert c["renders"] == 810 + 27
     assert 4.5 < c["hours"] < 4.8
+
+
+def test_unity_lut_job_and_numpy_reads():
+    """integration (render server): the EditMode LutJobTests pass, and numpy/ShadowLUT read the C#-written file:
+    the fake sampler's linear factor at every node."""
+    from tests.unity_tests import assert_all_passed, run_editmode
+    rows = run_editmode("LutJobTests")
+    assert_all_passed(rows, ["WritesNpzNumpyCanRead", "ResumeFromCheckpoint", "RefusesOverBudget",
+                             "RefusesMetaMismatch", "NolidShared"])
+    L = SL.ShadowLUT.load("D:/Komisaruk_Lab/Iris Study/UNITY_RENDERS/tests/lut/fake_linear.npz")
+    ax = L.grid["axes"]
+    st = dict(lidY0=2.0, lidTilt=-0.05, lidCurv=0.01, gazeX=5.0, gazeY=0.0, pupilR=3.0)
+    r = L.factor(st, [90.0, 270.0], [0.0, 0.3])
+    base = 0.5 + 0.2 - 0.05 + 0.02 + 0.05 + 0.15
+    np.testing.assert_allclose(r, [[base + 0.09, base + 0.09 + 0.09], [base + 0.27, base + 0.27 + 0.09]], atol=1e-5)
+    assert ax["gazeY"] == [0.0]
