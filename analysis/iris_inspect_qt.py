@@ -1649,12 +1649,13 @@ class Main(W.QMainWindow):
             on,off=j.get('stim_on_clip_s'),j.get('stim_off_clip_s')
             if on is not None:                         # stimulus (LabChart Start..Stop Stimulus): gold band, top half
                 img[:h//2,X(on*self.fps):max(X(on*self.fps)+2,X((off if off is not None else self.n/self.fps)*self.fps))]=(0,200,255)
-            for f_ in getattr(self,'_pins',set()):       # "use this" pins: green ticks, bottom half
-                img[h//2:,max(0,X(f_)-1):X(f_)+2]=(40,170,40)
             for f_,t_,x_ in getattr(self,'_cms',[]):    # every LabChart comment in the clip: black tick
                 img[:,max(0,X(f_)-1):X(f_)+1]=(0,0,0)
         if self.n>1:
             x=int(self.fi/(self.n-1)*(w-1)); img[:,max(0,x-1):x+1]=(200,90,20)
+            # "use this" pins drawn AFTER the playhead (never hidden by it): green block, lower half, 5 px wide
+            for f_ in getattr(self,'_pins',set()):
+                xp=int(min(max(f_,0),self.n-1)/(self.n-1)*(w-1)); img[h//2:,max(0,xp-2):min(w,xp+3)]=(40,170,40)
         rgb=cv2.cvtColor(img,cv2.COLOR_BGR2RGB); qi=G.QImage(rgb.data,w,h,3*w,G.QImage.Format_RGB888)
         self.tl.setPixmap(G.QPixmap.fromImage(qi.copy()))
     def _ensureDeadmap(self,p):
