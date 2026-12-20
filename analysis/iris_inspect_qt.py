@@ -152,7 +152,7 @@ def slit_fit(img,cx,cy,Rr,run=4,frac=0.6):
         xs=[int(v) for v in np.arange(x0,x1)[has]]; ys=[int(v) for v in (ystart-k+run)[has]]
     return _fit_parabola_constrained(xs,ys,cx,amax=0.006,smax=0.6)
 
-def lid_fit(gray,cx,cy,Rr,upper=True,pick="strong",lash=False,thr=40,he=True,keep=5.0,info=None,ell=None,on_pupil=0.03,Riris=None,shape=None,he_ver="2008",limb=None):
+def lid_fit(gray,cx,cy,Rr,upper=True,pick="strong",lash=False,thr=40,he=True,keep=5.0,info=None,ell=None,on_pupil=0.03,Riris=None,shape=None,he_ver="2008",limb=None,guide=None,topk=4,guide_dev=60):
     """He eyelid localization: ROI -> (lash) rank filter -> per-column Sobel-y edge (one point per column)
     -> noise elimination -> parabola. Noise elimination: he_ver='2008' = ICIP 2008 curvature noise
     elimination (one arc + line Hough, free tilt; default), '2009' = TPAMI 2009 histogram filter (3 models).
@@ -189,6 +189,17 @@ def lid_fit(gray,cx,cy,Rr,upper=True,pick="strong",lash=False,thr=40,he=True,kee
     if pick=="contact":                                                # lowest strong edge = slit
         strong=v>thr; has=strong.any(0); last=v.shape[0]-1-np.argmax(strong[::-1],0)
         xs=list(xlo+jj[has]); ys=list(rlo+last[has])
+    elif guide is not None:
+        # (2026-12-20, Valentin) He's per-column CANDIDATES, picked by a guide line (SAM's upper lid): keep the
+        # top-k edge peaks of each column, take the one closest to the guide (within guide_dev px). The lid's
+        # shadow on the iris can be the STRONGEST edge (BN 07-06 L Scratch f531); the guide picks the lid edge.
+        pk=np.zeros_like(v,bool); pk[1:-1]=(v[1:-1]>v[:-2])&(v[1:-1]>=v[2:])&(v[1:-1]>thr)
+        xs=[];ys=[]; gy=np.polyval(guide,xlo+jj)-rlo
+        for j in jj:
+            r_=np.where(pk[:,j])[0]
+            if not len(r_): continue
+            r_=r_[np.argsort(v[r_,j])[::-1][:topk]]; d_=np.abs(r_-gy[j]); b_=int(np.argmin(d_))
+            if d_[b_]<=guide_dev: xs.append(xlo+j); ys.append(rlo+r_[b_])
     else:                                                              # strongest edge = margin
         k=np.argmax(v,0); keep_=v[k,jj]>thr
         xs=list(xlo+jj[keep_]); ys=list(rlo+k[keep_])
@@ -361,7 +372,7 @@ def grad_edge_boundary(img,cx,cy,A,B,phi,glint_th=200,win=28,min_grad=1.5,nang=3
         pts.append((cx+rstar*np.cos(th),cy+rstar*np.sin(th))); gm.append(False)
     return np.array(pts,float), np.array(gm,bool)
 
-def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_pct=8, flatten=False, flat_strength=1.0, manual_up=None, flat_scope="global", conf_thr=35, depth_scale=200, boundary="gradient", track_manual=False, track_base=0.0, grad_win=28, grad_min=1.5, limbus=True, he_shape=None, he_ver="2008", center="detector", compare=False, spike_px=6.0, lid_band=6.0, min_conf=0.55, prev_el=None, limbus_cal=None, shape_corr=None, lower="auto", manual_lo=None, defects=None, defect_pad=6):
+def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_pct=8, flatten=False, flat_strength=1.0, manual_up=None, flat_scope="global", conf_thr=35, depth_scale=200, boundary="gradient", track_manual=False, track_base=0.0, grad_win=28, grad_min=1.5, limbus=True, he_shape=None, he_ver="2008", center="detector", compare=False, spike_px=6.0, lid_band=6.0, min_conf=0.55, prev_el=None, limbus_cal=None, shape_corr=None, lower="auto", manual_lo=None, defects=None, defect_pad=6, sam_up=None):
     raw=gray                                       # keep the ORIGINAL (pre-flatten) for confidence scoring
     sm=cv2.resize(gray,None,fx=SCALE,fy=SCALE,interpolation=cv2.INTER_AREA)
     r=det.detect(sm); el=r.get('ellipse',{}); conf=r.get('confidence',0)
@@ -442,11 +453,12 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
         up=lid(gray,cx,cy,Rr,True)                       # reference line only
     elif lid_mode=="slit":       # lash-base lid-eyeball contact (recommended)
         up=slit_fit(gray,cx,cy,Rr)
-    elif lid_mode in ("lid","lid+lash","contact","margin"):   # He 2008/2009 eyelid localization (see lid_fit)
-        lash=(lid_mode=="lid+lash"); pick="contact" if lid_mode=="contact" else "strong"
+    elif lid_mode in ("lid","lid+lash","contact","margin","lid+lash+sam"):   # He 2008/2009 eyelid localization (see lid_fit)
+        lash=lid_mode in ("lid+lash","lid+lash+sam"); pick="contact" if lid_mode=="contact" else "strong"
         ell=(ax[0]/2.0,ax[1]/2.0,np.radians(ang))       # the pupil, localized first, is not lid evidence
         lb=(L['lx'],L['R']) if L is not None else None
-        up=lid_fit(gray,cx,cy,Rr,True,pick,lash,ell=ell,Riris=Riris,shape=he_shape,he_ver=he_ver,limb=lb)
+        up=lid_fit(gray,cx,cy,Rr,True,pick,lash,ell=ell,Riris=Riris,shape=he_shape,he_ver=he_ver,limb=lb,
+                   guide=sam_up if lid_mode=="lid+lash+sam" else None)
         lo=lid_fit(gray,cx,cy,Rr,False,"strong",lash,ell=ell,Riris=Riris,shape=he_shape,he_ver=he_ver,limb=lb)
         if lid_mode=="margin":
             # 'margin' (2026-12-19): He's line = TOP of the dark lid band; Valentin traces the dark lid-margin LINE just
@@ -459,7 +471,7 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
             # inside it on top follow the lid): the lid = the lower of the two cues. Occlusion disagreement with the
             # hand-drawn lids where the lid crosses the pupil: mean 5.1 % of edge points (He 8.3 %, slit 21 %).
             cc,_n=_LM.pupil_cut(pts,cx,cy,Rr,min_deficit=6.0)
-            up=_LM.combine(up,cc,cx)
+            up=_LM.combine(up,cc,cx,half_width=0.5*Rr)   # shift the curved line, never swap in a straight one (2026-12-20)
     # LOWER lid (2026-12-20): 'auto' = He's lower lid (only computed in the He/margin modes), 'off' = none,
     # a hand-placed lower lid (manual_lo coefficients) overrides both
     if manual_lo is not None: lo=np.asarray(manual_lo,float)
@@ -1216,7 +1228,7 @@ class Main(W.QMainWindow):
         elif L<=x<=L+pw: self.selAng=float(np.clip((x-L)/pw*360.0,0,359.999))
         else: return
         self.redraw()
-    LID_MODES=(("off","off"),("shadow","shadow"),("slit","slit"),("lid","lid [He]"),("lid+lash","lid+lash [He]"),("contact","contact"),("margin","margin [best vs hand-drawn]"))
+    LID_MODES=(("off","off"),("shadow","shadow"),("slit","slit"),("lid","lid [He]"),("lid+lash","lid+lash [He]"),("contact","contact"),("margin","margin [best vs hand-drawn]"),("lid+lash+sam","lid+lash [He], SAM picks the edge"))
     def _mode(self): return self.cbMode.currentData()
     def _setMode(self,key):
         i=self.cbMode.findData(key)
@@ -1244,7 +1256,8 @@ class Main(W.QMainWindow):
                     min_conf=self.slMinConf.value()/100.0,
                     defects=getattr(self,'deadpts',None),defect_pad=self.slDefect.value(),
                     lower={"off":"off"}.get(self.cbLower.currentText(),"auto"),
-                    manual_lo=self.manual_lo if self.cbLower.currentText()=="manual" else (self._samLower(self.fi) if self.cbLower.currentText()=="SAM" else None))
+                    manual_lo=self.manual_lo if self.cbLower.currentText()=="manual" else (self._samLower(self.fi) if self.cbLower.currentText()=="SAM" else None),
+                    sam_up=self._samUpper(self.fi) if self._mode()=="lid+lash+sam" else None)
     def _row2(self,a,b):
         w=W.QWidget(); h=W.QHBoxLayout(w); h.setContentsMargins(0,0,0,0); h.addWidget(a,2); h.addWidget(b,1); return w
     # ---- manual lid placement (human-in-the-loop) ----
@@ -1310,8 +1323,9 @@ class Main(W.QMainWindow):
         if reg.shape[0]<ph or reg.shape[1]<pw: return None
         res=cv2.matchTemplate(reg,r['patch'],cv2.TM_CCOEFF_NORMED); _,sc,_,loc=cv2.minMaxLoc(res)
         return float(sx0+loc[0]-r['x0']),float(sy0+loc[1]-r['y0']),float(sc)
-    def _lidFor(self,g):
-        """The manual lid as it applies to frame g: the clicked curve moved by the tracked shift, or None if off."""
+    def _lidFor(self,g,i=None):
+        """The manual lid as it applies to frame g: the clicked curve moved by the tracked shift, or None if off.
+"""
         if not self._manualOn(): return None
         if not self.cbTrackLid.isChecked() or getattr(self,'lid_ref',None) is None or g is None: return self.manual_up
         t=self._trackLid(g)
@@ -2013,6 +2027,19 @@ class Main(W.QMainWindow):
                 break
         if len(self._samCache)>300: self._samCache.clear()
         self._samCache[i]=out; return out
+    def _samUpper(self,i):
+        """upper lid from SAM's visible-eye mask (its TOP edge per column) near the pupil, full-res coefficients, or None."""
+        F=self._samFrame(i); el=getattr(self,'_lastEl',None)
+        if F is None: return None
+        e,pm,sc,x0=F
+        if e.sum()<50: return None
+        cols=np.where(e.any(0))[0]; top=np.argmax(e[:,cols],0); X=x0+cols/sc; Y=top/sc
+        if el is not None:
+            (cx,cy),ax,_=el[1]; m=np.abs(X-cx)<2.3*max(ax)/2
+            if m.sum()>=12: X,Y=X[m],Y[m]
+        if len(X)<12: return None
+        c=np.polyfit(X,Y,2)
+        return c if abs(c[0])<0.01 else np.r_[0.0,np.polyfit(X,Y,1)]
     def _samLower(self,i):
         """lower lid from SAM's visible-eye mask (its bottom edge per column) near the pupil, as polynomial coefficients
         in full-resolution pixels, or None. (He's lower lid hugged the pupil bottom; SAM's sits on the lid margin.)"""
@@ -2308,7 +2335,8 @@ class Main(W.QMainWindow):
                 try: self._applyParams(pk,lambda:self._lidRefFromRec(pk.get('manual_lid',{}) or {}))
                 finally: self._applying=False
                 pa=self._params()
-            pa['manual_up']=self._lidFor(g)
+            pa['manual_up']=self._lidFor(g,i)
+            if self._mode()=="lid+lash+sam": pa['sam_up']=self._samUpper(i)
             if self.cbLower.currentText()=="SAM": pa['manual_lo']=self._samLower(i); pa['lower']="auto" if pa['manual_lo'] is not None else "off"
             a=analyze(g,self.det,**pa,compare=True,prev_el=self._prevEl(i),limbus_cal=self._limbusCal(i),shape_corr=self._shapeCorr(i)); self._keepEl(a,i)
             al=a.get('alt') if a['ok'] else None
@@ -2346,7 +2374,8 @@ class Main(W.QMainWindow):
         for i in range(self.n):
             g=self.frame(i)
             if g is None: break
-            pa['manual_up']=self._lidFor(g)
+            pa['manual_up']=self._lidFor(g,i)
+            if self._mode()=="lid+lash+sam": pa['sam_up']=self._samUpper(i)
             if self.cbLower.currentText()=="SAM": pa['manual_lo']=self._samLower(i); pa['lower']="auto" if pa['manual_lo'] is not None else "off"
             a=analyze(g,self.det,**pa,prev_el=self._prevEl(i),limbus_cal=self._limbusCal(i),shape_corr=self._shapeCorr(i)); self._keepEl(a,i); vis=cv2.cvtColor(a.get('img',g),cv2.COLOR_GRAY2BGR)
             if a['ok']:

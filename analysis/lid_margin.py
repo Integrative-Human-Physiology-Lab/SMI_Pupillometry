@@ -196,8 +196,16 @@ def pupil_cut(pts, cx, cy, Rr, min_deficit=4.0, min_pts=15):
     m = np.polyfit(cut[best, 0], cut[best, 1], 1)
     return np.r_[0.0, m], bc
 
-def combine(c_margin, c_cut, cx):
-    """the lid is the LOWER of the two cues at the pupil centre (larger y), when the pupil-cut cue exists."""
+def combine(c_margin, c_cut, cx, half_width=None):
+    """the lid is the LOWER of the two cues at the pupil centre (larger y), when the pupil-cut cue exists.
+    half_width (2026-12-20): instead of swapping in the straight cut line (it tilts and runs off across the whole eye;
+    when the lid only grazes the pupil the cue flickers on/off and the line jumped ~45 px between frames, BN 07-06
+    L Scratch f529-532), SHIFT the curved margin line down by the median gap to the cut line over cx +- half_width."""
     if c_cut is None: return c_margin
     if c_margin is None: return c_cut
-    return c_cut if np.polyval(c_cut, cx) > np.polyval(c_margin, cx) else c_margin
+    if half_width is None:
+        return c_cut if np.polyval(c_cut, cx) > np.polyval(c_margin, cx) else c_margin
+    xs = np.linspace(cx - half_width, cx + half_width, 21)
+    d = float(np.median(np.polyval(c_cut, xs) - np.polyval(c_margin, xs)))
+    if d <= 0: return c_margin
+    c = np.array(c_margin, float).copy(); c[-1] += d; return c
