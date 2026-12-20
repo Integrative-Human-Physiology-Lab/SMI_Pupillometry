@@ -51,6 +51,8 @@ public class RigParams
     public float lidTilt = 0f;                // mm/mm
     public float lidGap = 0.02f;              // tear film: the lid rests on the eye surface (sclera or cornea, current gaze)
     public float lidThick = 1.5f;             // shell (and lip) thickness
+    public string lidModel = "shell";       // ILidModel behind LidSpec: "shell" (LidBuilder) | "head" (Plan 2 Task 13)
+    public LashSpec lash = new LashSpec();    // eyelashes (the shell ignores them; the head model uses them)
 
     // ---- infrared LEDs (Task 5): small spherical lights, mm; empty = the two defaults (LedBuilder.Defaults) ----
     public Led[] leds = new Led[0];

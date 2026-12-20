@@ -34,6 +34,7 @@ public static class RigBuilder
     }
 
     public static EyeGeom Last;   // geometry of the most recently built rig
+    public static ILidModel LastLid;   // the lid model of the most recently built rig
 
     public static GameObject Build(RigParams p, bool rayTraced)
     {
@@ -43,7 +44,8 @@ public static class RigBuilder
         cam.transform.localPosition = new Vector3(0, p.camHeight, -p.camDist);
         cam.transform.localRotation = Quaternion.Euler(-p.camPitchDeg, 0, 0);   // looks along +z at the eye; +x = image right
         GoggleBuilder.Build(p, root.transform, out _);
-        LidBuilder.Build(p, root.transform, eye.GetComponentInChildren<MeshRenderer>(), HdrpUtil.Lit(new Color(0.75f, 0.62f, 0.58f), 0.3f, 0f, true));
+        LastLid = LidModels.For(p);                // the lid is built only through ILidModel (LidSpec), Plan 2
+        LastLid.Build(LidSpec.From(p), p, root.transform);
         LedBuilder.Build(p, root.transform, rayTraced);
         Last = g;
         return root;

@@ -27,8 +27,17 @@ def _read_json(p, tries=20):
     return None
 
 
-def start(project=ur.PROJECT):
-    return ur.start_server(project)
+def start(project=ur.PROJECT, wait_s: float = 900):
+    """the server's heartbeat; when another client is starting the server (project locked by a batch Unity of this
+    project, no heartbeat yet), wait for it instead of failing. ProjectLocked only for an Editor."""
+    t0 = time.time()
+    while True:
+        try:
+            return ur.start_server(project)
+        except ProjectLocked:
+            if time.time() - t0 > wait_s or not ur._unity_pids_for(project):
+                raise
+            time.sleep(3.0)
 
 
 def post(kind: str, payload: dict, name: str | None = None) -> str:
