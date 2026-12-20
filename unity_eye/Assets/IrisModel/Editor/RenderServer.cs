@@ -7,6 +7,9 @@
 // next to it and the job file is removed. A job failure never stops the server. A job {"stop": true} ends it with
 // EditorApplication.Exit(0). <serverDir>/heartbeat.json is rewritten every second: pid, time, started, jobsDone,
 // busy (the job being rendered; the heartbeat pauses during a render).
+// Plan 2 JOBS: a job file with a "kind" field runs the IIrisJob of that kind (JobRegistry) as a coroutine stepped from
+// EditorApplication.update (~0.2 s per tick, heartbeat between steps): <job>.progress while it runs, <job>.done (the
+// job's result JSON) or <job>.error at the end; <job>.cancel asks it to stop (ctx.CancelRequested).
 using System;
 using System.IO;
 using System.Linq;
@@ -20,6 +23,12 @@ public static class RenderServer
 
     [Serializable] class Heartbeat { public int pid; public double time, started; public int jobsDone, jobsFailed; public string busy = ""; public string state = "running"; public string project; }
     [Serializable] class StopProbe { public bool stop; }
+    [Serializable] class KindProbe { public string kind; public string outDir; }
+
+    static JobRunner run;            // the running kind-job, if any
+    static JobContext runCtx;
+    static string runBase;
+    static double runT0;
 
     static string dir, jobs;
     static Heartbeat hb;
@@ -75,9 +84,42 @@ public static class RenderServer
         }
     }
 
+    static void StepJob()
+    {
+        bool end = false;
+        try
+        {
+            run.Step(0.2);
+            if (run.Done)
+            {
+                WriteAtomic(runBase + ".done", string.IsNullOrEmpty(runCtx.ResultJson) ? "{}" : runCtx.ResultJson);
+                hb.jobsDone++; end = true;
+                Debug.Log($"RenderServer: job {runCtx.Id} done in {Now() - runT0:F1} s");
+            }
+        }
+        catch (Exception e)
+        {
+            hb.jobsFailed++; end = true;
+            Debug.LogError("RenderServer: job " + runCtx.Id + " failed: " + e);
+            try { WriteAtomic(runBase + ".error", e.GetType().Name + ": " + e.Message + "\n" + e); } catch (Exception) { }
+        }
+        if (end)
+        {
+            try { File.Delete(runBase + ".cancel"); } catch (Exception) { }
+            run = null; runCtx = null;
+            try { EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single); } catch (Exception) { }
+            EditorUtility.UnloadUnusedAssetsImmediate(true);
+            GC.Collect();
+            hb.busy = "";
+        }
+        Beat(end);
+    }
+
     static void Tick()
     {
-        if (working || stopping) return;
+        if (stopping) return;
+        if (run != null) { if (!working) { working = true; try { StepJob(); } finally { working = false; } } return; }
+        if (working) return;
         Beat();
         string job;
         try { job = Directory.GetFiles(jobs, "*.json").OrderBy(f => f, StringComparer.Ordinal).FirstOrDefault(); }
@@ -101,6 +143,18 @@ public static class RenderServer
                 EditorApplication.Exit(0);
                 return;
             }
+            var kp = JsonUtility.FromJson<KindProbe>(text);
+            if (kp != null && !string.IsNullOrEmpty(kp.kind))
+            {
+                var kj = JobRegistry.Get(kp.kind);
+                if (kj == null) throw new ArgumentException("unknown job kind '" + kp.kind + "' (known: " + string.Join(", ", JobRegistry.Kinds) + ")");
+                runCtx = new JobContext { Id = id, InputJson = text, JobsDir = jobs, OutDir = kp.outDir,
+                                          CheckpointPath = string.IsNullOrEmpty(kp.outDir) ? null : Path.Combine(kp.outDir, "checkpoint") };
+                run = new JobRunner(kj.Run(runCtx)); runBase = baseName; runT0 = Now();
+                hb.busy = kp.kind + ":" + id;
+                Debug.Log($"RenderServer: job {id} ({kp.kind}) started");
+                return;                    // stepped from the next ticks (the finally below keeps busy)
+            }
             var p = JsonUtility.FromJson<RigParams>(text);
             if (p == null || string.IsNullOrEmpty(p.outDir) || string.IsNullOrEmpty(p.name))
                 throw new ArgumentException("job is not a RigParams JSON with outDir and name");
@@ -118,7 +172,7 @@ public static class RenderServer
         }
         finally
         {
-            if (!stopping)
+            if (!stopping && run == null)
             {
                 // free what the job created (meshes, textures, materials, render textures, probe captures): without
                 // this GPU memory grows job after job until the device hangs
