@@ -37,11 +37,6 @@ public static class SaveScene
         foreach (var t in root.transform.Find("Goggles").GetComponentsInChildren<Transform>(true)) t.gameObject.layer = GogglesLayer;
         cam.cullingMask &= ~(1 << GogglesLayer);
 
-        // viewing aid, not part of the rig model: the default rim LEDs (18 mm from the eye centre, pupil height) lie
-        // behind the cornea apex plane and light the front of the eye only at grazing angles, so the iris would be
-        // black. A frontal light (like IR room light through the visor) shows the eye; disable it to see the LEDs alone.
-        HdrpUtil.PointLight("ViewLight_frontal (viewing aid)", new Vector3(0, -7, -19.5f), 120f, 0.5f, rt, root.transform);
-
         // the Eye is a prefab instance of the HDRP sample: unpack it so the scene stands on its own
         var eye = root.transform.Find("Eye").gameObject;
         if (PrefabUtility.IsPartOfPrefabInstance(eye))
