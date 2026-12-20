@@ -15,10 +15,18 @@ Valentin wants a **physical 3D model of light and shadow**, not a contrast heuri
 - **(b) undo** the lid shadow where it is partial (divide the observed image by the predicted illumination), and
   **(a) exclude** pupil-edge points where too little light arrives to undo it honestly.
 
+Valentin (2026-12-20) adds two more uses of the same model:
+- **Glints:** they cost us a lot of pupil edge. The model also predicts the glints (and their faint "baby glint"
+  copies) from the LEDs and the cornea, so they can be explained, masked exactly and designed away.
+- **Eye pose:** when the eye turns, the pupil looks smaller and oval to the camera. The 3D model maps the apparent
+  pupil back to its true size and shape (pose-corrected pupil size).
+
 Secondary purposes:
 - a rough 3D model of the SMI rig (camera, hot mirror, LEDs) to help **design a new recording system**;
-- a simulation of our **video chain** (analog composite -> wireless link -> Night Owl DVR -> Cloner H.264), so that
-  synthetic frames look like ours and show what compression did (e.g. stuck pixels smeared into blobs).
+- a simulation of our **video chain**, so that synthetic frames look like ours and show what compression did (e.g.
+  stuck pixels smeared into blobs). Two chains exist (Valentin): Komisaruk setup per the README = analog composite
+  -> HD Flow wireless -> Night Owl DVR -> Cloner H.264; Serrador lab = analog composite -> Cloner H.264 directly.
+  The simulation takes the chain as a setting.
 
 **Success = Valentin looks at it:** raw frames before and after, with overlays of the predicted shadow, the
 undone image and the excluded points, and judges that they are right.
@@ -44,7 +52,11 @@ undone image and the excluded points, and judges that they are right.
    The threshold is Valentin's call, set by looking.
 5. **Video-chain simulation:** push rendered frames through an approximation of our chain (analog blur and noise,
    DVR scaling, H.264 at the Cloner's settings, stuck pixels) so synthetic frames can be compared with real ones.
-6. **Integration:** the GUI shows the predicted shadow and the undo/exclude result as a toggleable overlay; the batch
+6. **Glint prediction:** LED reflections off the cornea (and the mirror plate's second surface) rendered per frame;
+   compared with the observed glints and tails; used to mask glint-affected edge points exactly.
+7. **Pose-corrected pupil:** from the fitted eye pose, map the observed pupil outline back to the eye's own frame
+   (true size and shape), reported next to the apparent values.
+8. **Integration:** the GUI shows the predicted shadow and the undo/exclude result as a toggleable overlay; the batch
    analysis can use the same per-frame outputs.
 
 ## 3. Non-goals (for this design)
@@ -70,8 +82,9 @@ undone image and the excluded points, and judges that they are right.
   about pupil height. Exact positions unknown, so they are fitted from the glints.
 - **Image orientation:** image left/right = the subject's anatomical left/right (mirror). Left eye nasal = image
   right; right eye nasal = image left.
-- **Video chain:** composite (NTSC/PAL unknown) -> HD Flow wireless -> Night Owl DVR (both eyes combined) -> HDMI
-  1080p -> Evolve Cloner, H.264, 4:3. Left recorder 30 fps, right 60 fps.
+- **Video chain:** Komisaruk setup: composite (NTSC/PAL unknown) -> HD Flow wireless -> Night Owl DVR (both eyes
+  combined) -> HDMI 1080p -> Evolve Cloner, H.264, 4:3. Serrador lab: composite -> Cloner directly. Left recorder
+  30 fps, right 60 fps. Which chain recorded which dataset is to be confirmed per study.
 - **Possible "baby glints":** second-surface reflections of the LEDs in the mirror plate (to be checked in the model).
 - **Data per frame already available:** the lid margin line (margin detector); glints; the pupil edge (two methods);
   the 3D eye model (left eye, focal length guessed 4000 px); SAM eye/pupil masks (left eye); stuck-pixel map.
