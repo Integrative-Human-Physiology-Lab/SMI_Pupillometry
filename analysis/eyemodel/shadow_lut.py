@@ -215,3 +215,54 @@ class ShadowLUT:
         v = ((1 - ta) * ((1 - to) * T[i0, k] + to * T[i0, k + 1]) + ta * ((1 - to) * T[i1, k] + to * T[i1, k + 1]))
         res[ok] = v[ok]
         return res
+
+
+# ------------------------------------------------------------------------------------------------------------------
+# building (client of the Unity job "build_lut", full head + goggle setup)
+# ------------------------------------------------------------------------------------------------------------------
+
+def head_grid(session: str, plan2_root: Path | None = None) -> dict:
+    """the default grid for the head-model lid: lidY0 / gaze / pupil spans as default_grid; the lid's tilt and
+    curvature are the head's own -> single values, marked free."""
+    g = default_grid(session, plan2_root)
+    for k in ("lidTilt", "lidCurv"):
+        g["axes"][k] = [float(np.median(g["axes"][k]))]
+    g["free_axes"] = ["lidTilt", "lidCurv"]
+    return g
+
+
+def rig_params(session: str, led_dist_mm: dict | None = None, led_size_mm: float = 2.0, plan2_root: Path | None = None) -> dict:
+    """RigParams for the job from the session's PCCR rig (rig_pccr.json): camera distance, LEDs along their fitted
+    directions (from the cornea centre) at the given distances (default the nominal 22 mm)."""
+    from . import pccr as PC
+    from . import sessions as S
+    rig = json.loads((Path(plan2_root or S.PLAN2) / session / "rig_pccr.json").read_text())
+    az = rig["led_az_el"]; led_dist_mm = led_dist_mm or {}
+    leds = []
+    for name, (a, e) in (("LED_nasal", az[0:2]), ("LED_temporal", az[2:4])):
+        p = PC.led_pos(a, e, led_dist_mm.get(name, PC.LED_DIST))
+        leds.append(dict(name=name, x=float(p[0]), y=float(p[1]), z=float(p[2]), size=led_size_mm, intensity=150.0))
+    return dict(camDist=float(rig["D"]), leds=leds, lidModel="head")
+
+
+def build(session: str, led_dist_mm: dict | None = None, max_hours: float = 10.5, force: bool = False,
+          s_per_render: float = 40.0, timeout_h: float = 14.0, plan2_root: Path | None = None) -> dict:
+    from . import server_client as SC
+    grid = head_grid(session, plan2_root)
+    rp = rig_params(session, led_dist_mm, plan2_root=plan2_root)
+    rh = hashlib.sha1(json.dumps(rp, sort_keys=True).encode()).hexdigest()[:10]
+    cost = lut_cost(grid, s_per_render)
+    out = lut_path(session)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    print(f"build_lut {session}: {cost['renders']} renders, ~{cost['hours']:.1f} h at {s_per_render:.0f} s/render -> {out}", flush=True)
+    return SC.submit("build_lut", dict(grid=grid, out=str(out).replace("\\", "/"), max_hours=max_hours, force=force,
+                                       s_per_render=s_per_render, rig_hash=rh, shadow_hash="", session=session,
+                                       sampler="real", checkpoint_every=5, rig=rp),
+                     timeout_s=timeout_h * 3600, on_progress=lambda f, m: print(f"  {f:5.1%} {m}", flush=True))
+
+
+if __name__ == "__main__":
+    import sys
+    if len(sys.argv) > 2 and sys.argv[1] == "build":
+        for s in sys.argv[2:]:
+            print(build(s))
