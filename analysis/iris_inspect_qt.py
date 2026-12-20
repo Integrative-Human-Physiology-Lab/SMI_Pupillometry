@@ -2340,6 +2340,13 @@ class Main(W.QMainWindow):
 if __name__=="__main__":
     app=W.QApplication(sys.argv); m=Main()
     if len(sys.argv)>1 and os.path.exists(sys.argv[1]): m._noRestore=True
-    m.show()
+    # open MAXIMIZED on the screen it was last closed on; first time: the last (non-primary) screen (2026-12-20)
+    _st=C.QSettings("Komisaruk","IrisInspect"); _scr=app.screens(); _name=_st.value("screen","")
+    _pick=[q for q in _scr if q.name()==_name] or [q for q in _scr if q is not app.primaryScreen()] or _scr
+    m.setGeometry(_pick[0].availableGeometry().adjusted(40,40,-40,-40)); m.showMaximized()
+    def _saveScreen():
+        try: _st.setValue("screen",m.screen().name())
+        except Exception: pass
+    app.aboutToQuit.connect(_saveScreen)
     if getattr(m,'_noRestore',False): m.load(sys.argv[1])     # e.g. a TASK_CLIPS clip
     sys.exit(app.exec_())
