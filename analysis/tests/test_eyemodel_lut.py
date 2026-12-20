@@ -105,3 +105,17 @@ def test_unity_lut_job_and_numpy_reads():
     base = 0.5 + 0.2 - 0.05 + 0.02 + 0.05 + 0.15
     np.testing.assert_allclose(r, [[base + 0.09, base + 0.09 + 0.09], [base + 0.27, base + 0.27 + 0.09]], atol=1e-5)
     assert ax["gazeY"] == [0.0]
+
+
+def test_free_axes_ignored(tmp_path):
+    """head-model LUTs: the lid's tilt and curvature are the head's own (single grid values marked free): a frame's
+    tilt/curv do not take it out of the grid."""
+    ax = dict(AX); ax["lidTilt"] = [0.0]; ax["lidCurv"] = [0.02]
+    f = np.ones((3, 1, 1, 3, 3, 2, len(ANG), len(OFF)), np.float32) * 0.7
+    p = SL.write_lut(tmp_path / "lut.npz", dict(axes=ax, angles_deg=ANG.tolist(), offsets_mm=OFF.tolist(),
+                                                free_axes=["lidTilt", "lidCurv"]), f)
+    L = SL.ShadowLUT.load(p)
+    st = _state(lidTilt=0.04, lidCurv=0.011)
+    assert L.in_grid(st)
+    np.testing.assert_allclose(L.factor(st, [0.0], [0.0]), [[0.7]], atol=1e-6)
+    assert not L.in_grid(_state(lidY0=3.5))

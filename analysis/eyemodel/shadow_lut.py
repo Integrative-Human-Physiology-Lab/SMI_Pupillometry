@@ -116,6 +116,7 @@ class ShadowLUT:
         self.grid = grid
         self.meta = meta
         self.axes = [np.asarray(grid["axes"][k], float) for k in STATE_AXES]
+        self.free = set(grid.get("free_axes", []))       # single-valued axes that any state matches (head-model lid)
         self.angles = np.asarray(grid["angles_deg"], float)
         self.offsets = np.asarray(grid["offsets_mm"], float)
         self.pupil_px = pupil_px
@@ -141,6 +142,8 @@ class ShadowLUT:
         """per state axis: [(index, weight), ...] or None if out of grid."""
         out = []
         for k, ax in zip(STATE_AXES, self.axes):
+            if k in self.free and len(ax) == 1:
+                out.append([(0, 1.0)]); continue
             x = state.get(k) if isinstance(state, dict) else getattr(state, k, None)
             if x is None or not np.isfinite(x):
                 return None
