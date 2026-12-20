@@ -2303,7 +2303,14 @@ class Main(W.QMainWindow):
         if not st or not self.path or st.get('video_path')!=self.path or getattr(self,'_applying',False): return
         d=self._recDir(); os.makedirs(d,exist_ok=True); fr=int(st['frame']); pa=st['params']; now=C.QDateTime.currentDateTime().toString(C.Qt.ISODate)
         k,cur=self._settingsAt(fr)
-        if cur is None or self._skey(cur)!=self._skey(pa):
+        if cur is not None and self._skey(cur)!=self._skey(pa) and fr in getattr(self,'_pins',set()):
+            # PIN PROTECTION (2026-12-20, Valentin): a ✔ pin is only replaced by clicking ✔ again. Changes made while
+            # standing ON a pinned frame are a preview: shown, logged, NOT saved; leaving the frame restores the pin.
+            if getattr(self,'_pinWarned',None)!=(fr,self._skey(pa)):
+                self._pinWarned=(fr,self._skey(pa))
+                with open(os.path.join(d,"history.jsonl"),"a") as f: f.write(json.dumps(dict(time=now,frame=fr,preview_on_pin=True,settings=pa))+"\n")
+            self.lblStat.setText("frame %d is a ✔ pin: this change is a PREVIEW (not saved). Click ✔ use this to replace the pin."%fr)
+        elif cur is None or self._skey(cur)!=self._skey(pa):
             self._tl[fr]=json.loads(json.dumps(pa))
             tmp=os.path.join(d,"settings_timeline.json.tmp"); json.dump({str(a):b for a,b in sorted(self._tl.items())},open(tmp,"w"),indent=1)
             os.replace(tmp,os.path.join(d,"settings_timeline.json"))
