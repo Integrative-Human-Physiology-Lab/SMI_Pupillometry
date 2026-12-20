@@ -15,4 +15,15 @@ public class RigParams
     public string shadowMode = "raytraced";   // "raytraced" | "shadowmap"; falls back to shadowmap if DXR is unavailable
     public float exposureEV = -3f;            // fixed exposure (EV100); no auto exposure, no tonemapping
     public int accum = 8;                     // renders averaged per output image (ray-traced shadow noise)
+
+    // ---- eye (Task 2) ----
+    public float eyeR = 12f;                  // eyeball radius
+    public float corneaIOR = 1.376f;          // human cornea (HDRP's eye hard-codes 1.3333; our shader copy exposes it)
+    public float gazeX = 0f, gazeY = 0f;      // deg: +gazeX turns the cornea toward +x (image right), +gazeY up
+    public float pupilR = 2.5f;               // pupil radius
+    public string irisLook = "ir";            // "ir": grey iris, black pupil, light sclera (like our IR frames); "sample": HDRP textures
+
+    // ---- virtual camera (Task 2): straight in front of the eye, looking along +z ----
+    public float camDist = 60f;               // virtual camera to eye centre
+    public float camFovDeg = 30f;             // vertical field of view
 }

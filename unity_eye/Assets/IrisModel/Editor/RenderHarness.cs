@@ -19,6 +19,8 @@ public static class RenderHarness
         public string graphicsDevice;
         public string camMode = "virtual";
         public float renderSeconds;
+        // geometry of the built rig (mm, px)
+        public float eyeScale, irisR, irisZ, corneaApexR, camFocalPx;
     }
 
     public static void RenderFromJson()
@@ -65,6 +67,10 @@ public static class RenderHarness
         var cam = root.transform.Find("VirtualCam").GetComponent<Camera>();
         HdrpUtil.SetCameraRayTracing(cam, rt);
 
+        var g = RigBuilder.Last;
+        info.eyeScale = g.scale; info.irisR = g.irisR; info.irisZ = g.irisZ; info.corneaApexR = g.apexR;
+        info.camFocalPx = (p.height / 2f) / Mathf.Tan(p.camFovDeg * Mathf.Deg2Rad / 2f);
+
         var px = HdrpUtil.RenderFloat(cam, p.width, p.height, p.accum);
         HdrpUtil.SavePng(px, p.width, p.height, Path.Combine(p.outDir, p.name + "_lit.png"));
 
@@ -72,25 +78,5 @@ public static class RenderHarness
         File.WriteAllText(Path.Combine(p.outDir, p.name + "_info.json"), JsonUtility.ToJson(info, true));
         Debug.Log($"RenderHarness: rendered {p.name} ({info.shadowMode}) in {info.renderSeconds:F1}s -> {p.outDir}");
         return info;
-    }
-}
-
-// Task 1 stub: one cube and one light in front of the virtual camera (replaced by the real rig in Task 2).
-public static class RigBuilder
-{
-    public static GameObject Build(RigParams p, bool rayTraced)
-    {
-        var root = new GameObject("Rig");
-        var cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
-        cube.name = "StubCube";
-        cube.transform.SetParent(root.transform, false);
-        cube.transform.localScale = Vector3.one * 15f;
-        cube.transform.localRotation = Quaternion.Euler(30, 40, 0);
-        cube.GetComponent<MeshRenderer>().sharedMaterial = HdrpUtil.Lit(new Color(0.7f, 0.7f, 0.7f));
-        HdrpUtil.PointLight("StubLight", new Vector3(-20, 20, -40), 2000f, 1f, rayTraced, root.transform);
-        var cam = HdrpUtil.MakeCamera("VirtualCam", 30f, root.transform);
-        cam.transform.localPosition = new Vector3(0, 0, -60);
-        cam.transform.LookAt(Vector3.zero);
-        return root;
     }
 }
