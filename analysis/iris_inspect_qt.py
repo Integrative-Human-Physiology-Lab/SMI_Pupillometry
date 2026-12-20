@@ -71,13 +71,17 @@ def he08_cne(xs,ys,cx,Riris,upper=True,keep=5.0,shape=None):
     a=shape[0] if shape is not None else 0.001/s
     a=abs(a)*(1.0 if upper else -HE08_LOWER_FLAT)  # upper arcs up (y down: +a), lower arcs down & flatter
     r=ys-a*dx*dx                                   # E_raw - E_model: a straight line if genuine
-    g=np.exp(-0.5*np.arange(-3,4)**2); g/=g.sum(); best=None
-    for k in np.arange(-0.6,0.6001,0.005):          # line Hough: slope k, intercept b, votes in 1-unit bins
-        b=(r-k*dx)/s
-        bins=np.arange(np.floor(b.min())-1,np.ceil(b.max())+2,1.0)
-        h=np.convolve(np.histogram(b,bins)[0].astype(float),g,mode='same'); j=int(np.argmax(h))
-        if best is None or h[j]>best[0]: best=(h[j],k,0.5*(bins[j]+bins[j+1]),b)
-    return np.abs(best[3]-best[2])<=keep, best[1]
+    g=np.exp(-0.5*np.arange(-3,4)**2); g/=g.sum()
+    K=np.arange(-0.6,0.6001,0.005)                  # line Hough: slope k, intercept b, votes in 1-unit bins
+    Bm=(r[None,:]-K[:,None]*dx[None,:])/s           # all slopes at once (vectorized 2026-12-19; same bins/votes)
+    st=np.floor(Bm.min(1))-1; nb=(np.ceil(Bm.max(1))+2-st-1).astype(int)          # bins: st+0..st+nb, width 1
+    ii=np.minimum(np.floor(Bm-st[:,None]).astype(int),nb[:,None]-1)
+    H=np.zeros((len(K),int(nb.max())+6)); np.add.at(H,(np.repeat(np.arange(len(K)),Bm.shape[1]),ii.ravel()),1.0)
+    Hc=np.zeros_like(H)
+    for t,gt in zip(range(-3,4),g): Hc[:,max(0,t):H.shape[1]+min(0,t)]+=gt*H[:,max(0,-t):H.shape[1]-max(0,t)]
+    Hc[np.arange(H.shape[1])[None,:]>=nb[:,None]]=-1                               # outside each slope's bins
+    j=np.argmax(Hc,1); hv=Hc[np.arange(len(K)),j]; kb=int(np.argmax(hv)); jb=j[kb]
+    return np.abs(Bm[kb]-(st[kb]+jb+0.5))<=keep, K[kb]
 
 def he_histogram_filter(xs,ys,cx,Riris,upper=True,keep=5.0,shape=None):
     """He 2009 step 4. For each model M_i, D_i = M_i - E_raw per column. If E_raw has M_i's shape, D_i is
@@ -95,21 +99,29 @@ def he_histogram_filter(xs,ys,cx,Riris,upper=True,keep=5.0,shape=None):
         if best is None or h[j]>best[0]: best=(h[j],k,0.5*(bins[j]+bins[j+1]),D)
     return np.abs(best[3]-best[2])<=keep, best[1]
 
+def _ransac_batch(xs,ys,idx,cx,amax,smax,thr,amin=None):
+    """Vectorized RANSAC core (2026-12-19 night): parabolas through the sampled triples (exact interpolation =
+    np.polyfit on 3 points), the same priors and inlier rule; returns the inlier mask of the FIRST sample with the
+    most inliers (the loops kept the first strict maximum), or (None, 0)."""
+    X=xs[idx]; Yv=ys[idx]                                            # (n,3)
+    V=np.stack([X*X,X,np.ones_like(X)],2)
+    det=np.linalg.det(V); ok=np.abs(det)>1e-9
+    C=np.zeros((len(idx),3)); C[ok]=np.linalg.solve(V[ok],Yv[ok][...,None])[...,0]
+    good=ok&(np.abs(2*C[:,0]*cx+C[:,1])<=smax)
+    good&=(np.abs(C[:,0])<=amax) if amin is None else ((C[:,0]>=amin)&(C[:,0]<=amax))
+    if not good.any(): return None,0
+    Cg=C[good]; R=np.abs(Cg[:,0:1]*xs[None,:]**2+Cg[:,1:2]*xs[None,:]+Cg[:,2:3]-ys[None,:])<thr
+    cnt=R.sum(1); k=int(np.argmax(cnt))
+    if cnt[k]<=0: return None,0
+    return R[k],int(cnt[k])
 def _fit_parabola_constrained(xs,ys,cx,amax=0.004,smax=0.45,thr=6.0,n=400):
     """RANSAC parabola with an anatomical shape PRIOR (the eyelid is a gently curved, near-horizontal
     arc): reject samples whose curvature |a| or whose tilt (slope at the eye center) is implausible.
     This is what makes the lid fit stable frame-to-frame instead of latching onto slanted lash edges."""
     xs=np.asarray(xs,float); ys=np.asarray(ys,float); N=len(xs)
     if N<15: return None
-    rng=np.random.default_rng(0); best=None; bc=0
-    for _ in range(n):
-        i=rng.choice(N,3,replace=False)
-        try: c=np.polyfit(xs[i],ys[i],2)
-        except Exception: continue
-        if abs(c[0])>amax: continue                    # curvature prior
-        if abs(2*c[0]*cx+c[1])>smax: continue          # tilt prior (slope at eye center)
-        inl=np.abs(np.polyval(c,xs)-ys)<thr
-        if inl.sum()>bc: bc=inl.sum(); best=inl
+    rng=np.random.default_rng(0); idx=np.array([rng.choice(N,3,replace=False) for _ in range(n)])
+    best,bc=_ransac_batch(xs,ys,idx,cx,amax,smax,thr)               # curvature + tilt priors, inlier count
     if best is None or bc<max(15,0.35*N): return None
     return np.polyfit(xs[best],ys[best],2)
 
@@ -173,15 +185,13 @@ def lid_fit(gray,cx,cy,Rr,upper=True,pick="strong",lash=False,thr=40,he=True,kee
         ea,eb,ph=ell; yy,xx=np.mgrid[rlo:rhi,xlo:xhi].astype(np.float32); dx=xx-cx; dy=yy-cy
         s=np.sqrt(((dx*np.cos(ph)+dy*np.sin(ph))/ea)**2+((-dx*np.sin(ph)+dy*np.cos(ph))/eb)**2)
         v=np.where(np.abs(s-1.0)<on_pupil,0.0,v)
-    xs=[];ys=[]
-    for j in range(band.shape[1]):
-        col=v[:,j]
-        if pick=="contact":
-            idx=np.where(col>thr)[0]
-            if idx.size: xs.append(xlo+j); ys.append(rlo+int(idx[-1]))   # lowest strong edge = slit
-        else:
-            k=int(np.argmax(col))
-            if col[k]>thr: xs.append(xlo+j); ys.append(rlo+k)            # strongest edge = margin
+    jj=np.arange(v.shape[1])
+    if pick=="contact":                                                # lowest strong edge = slit
+        strong=v>thr; has=strong.any(0); last=v.shape[0]-1-np.argmax(strong[::-1],0)
+        xs=list(xlo+jj[has]); ys=list(rlo+last[has])
+    else:                                                              # strongest edge = margin
+        k=np.argmax(v,0); keep_=v[k,jj]>thr
+        xs=list(xlo+jj[keep_]); ys=list(rlo+k[keep_])
     if not he: return _fit_parabola_constrained(xs,ys,cx)
     xs=np.asarray(xs,float); ys=np.asarray(ys,float)
     Ri=Riris if Riris else IRIS_PER_PUPIL*Rr
@@ -315,7 +325,25 @@ def grad_edge_boundary(img,cx,cy,A,B,phi,glint_th=200,win=28,min_grad=1.5,nang=3
     non-circularity does not depend on dark-offset), and it steps over a glint's bright core to the true
     edge. Returns pts and a per-point low-gradient 'miss' (edge too weak -> unreliable)."""
     H,W=img.shape; blur=cv2.GaussianBlur(img,(0,0),1.5).astype(np.float32)
-    angs=np.linspace(0,2*np.pi,nang,endpoint=False); pts=[]; gm=[]
+    angs=np.linspace(0,2*np.pi,nang,endpoint=False)
+    rho=1.0/np.sqrt((np.cos(angs-phi)/A)**2+(np.sin(angs-phi)/B)**2)
+    lens=np.array([len(np.arange(r0-win,r0+win)) for r0 in rho])    # np.arange length varies by 1 with rounding
+    out_p=np.zeros((nang,2)); out_m=np.zeros(nang,bool); done=np.zeros(nang,bool)
+    for n_ in np.unique(lens):                         # vectorized per ray length (2026-12-19; identical maths)
+        sel=np.where(lens==n_)[0]; RS=rho[sel,None]-win+np.arange(n_)[None,:]
+        XS=cx+RS*np.cos(angs[sel])[:,None]; YS=cy+RS*np.sin(angs[sel])[:,None]
+        inb=((XS>=1)&(XS<W-1)&(YS>=1)&(YS<H-1)).all(1)
+        if not inb.any() or n_<3: continue
+        sel=sel[inb]; RS=RS[inb]; XS=XS[inb]; YS=YS[inb]
+        XI=XS.astype(int); YI=YS.astype(int); GR=np.gradient(blur[YI,XI],axis=1); GR[img[YI,XI]>glint_th]=0
+        K=np.argmax(GR,1); r_=np.arange(len(sel)); gk=GR[r_,K]; weak=gk<min_grad
+        inner=(K>0)&(K<n_-1); Km=np.clip(K-1,0,n_-1); Kp=np.clip(K+1,0,n_-1)
+        den=GR[r_,Km]-2*gk+GR[r_,Kp]; big=np.abs(den)>1e-6
+        d=np.where(big,0.5*(GR[r_,Km]-GR[r_,Kp])/np.where(big,den,1.0),0.0)
+        rstar=np.where(weak|~inner,RS[r_,K],RS[r_,K]+d)
+        out_p[sel]=np.stack([cx+rstar*np.cos(angs[sel]),cy+rstar*np.sin(angs[sel])],1); out_m[sel]=weak; done[sel]=True
+    if done.all(): return out_p.astype(float), out_m
+    pts=[]; gm=[]
     for th in angs:
         rho=1.0/np.sqrt((np.cos(th-phi)/A)**2+(np.sin(th-phi)/B)**2)
         rs=np.arange(rho-win,rho+win); xs=cx+rs*np.cos(th); ys=cy+rs*np.sin(th)
@@ -525,9 +553,12 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
 def radius_profile(ap,rp,miss):
     """r(theta) in 1-degree bins (median of the valid points in each bin); NaN where no valid data."""
     R=np.full(NANG,np.nan); b=np.floor(ap).astype(int)%NANG
-    for k in range(NANG):
-        s=(b==k)&(~miss)
-        if s.any(): R[k]=np.median(rp[s])
+    v=~np.asarray(miss,bool); bv=b[v]; rv=np.asarray(rp,float)[v]
+    if rv.size==0: return R
+    o=np.lexsort((rv,bv)); bs=bv[o]; rs=rv[o]                      # grouped median, vectorized (2026-12-19 night):
+    cnt=np.bincount(bs,minlength=NANG); st=np.r_[0,np.cumsum(cnt)[:-1]]   # middle value, or the mean of the two
+    k=np.where(cnt>0)[0]; c=cnt[k]; m=st[k]+(c-1)//2                     # middle values (= np.median)
+    R[k]=np.where(c%2==1,rs[m],(rs[m]+rs[np.minimum(m+1,len(rs)-1)])/2.0)
     return R
 
 CENTER_METHODS=("detector","circle fit","ellipse fit","He pull-push","harmonic k1=0","point centroid")
@@ -659,7 +690,7 @@ class Main(W.QMainWindow):
         # 2 · ILLUMINATION: what counts as glare, and the shadow/glare flattening applied before the boundary
         g2=section("2 · ILLUMINATION"); f2=W.QFormLayout(g2)
         self.slGl,self.lblGl=self._srow(f2,"glint threshold",120,255,200)
-        self.cbFlat=W.QCheckBox("flatten illumination (shadow/glare)"); self.cbFlat.setChecked(True); self.cbFlat.stateChanged.connect(self.redraw)
+        self.cbFlat=W.QCheckBox("flatten illumination (shadow/glare)"); self.cbFlat.setChecked(False);   # default OFF (2026-12-19: no pixel modification) self.cbFlat.stateChanged.connect(self.redraw)
         self._add(f2,None,self.cbFlat)
         self.cbScope=W.QComboBox(); self.cbScope.addItems(["global","slit-band","shadow-lift","shadow-model"]); self.cbScope.currentTextChanged.connect(self.redraw)
         self._add(f2,"   scope",self.cbScope)
@@ -693,7 +724,7 @@ class Main(W.QMainWindow):
 
         # 4 · OCCLUSION: boundary points hidden by glare or eyelid become MISSING (red), never guessed
         g4=section("4 · OCCLUSION  (red = missing)"); f4=W.QFormLayout(g4)
-        self.slGlare,self.lblGlare=self._srow(f4,"glare mask ± px",0,60,3)   # 60: glint tails (BN f90: 38 px from the glint, iris-bright) need ~25-30
+        self.slGlare,self.lblGlare=self._srow(f4,"glare mask ± px",0,60,28)   # default 28; 60: glint tails (BN f90: 38 px from the glint, iris-bright) need ~25-30
         self.slSpike,self.lblSpike=self._srow(f4,"spike tolerance px",0,30,6,lambda v:"off" if v==0 else str(v))
         self.slLidBand,self.lblLidBand=self._srow(f4,"lid margin px",0,30,6)
         self._rowOf[self.slLidBand][0].setToolTip("Boundary points closer than this to a lid line count as LID (missing): where the lid covers\n"
@@ -806,19 +837,14 @@ class Main(W.QMainWindow):
         self.view.setMinimumSize(420,420); self.view.setSizePolicy(W.QSizePolicy.Expanding,W.QSizePolicy.Expanding)
         hv=W.QHBoxLayout(); hv.setSpacing(4); hv.addWidget(self.view,1); hv.addWidget(self.view3d,1); right.addLayout(hv,1)   # video | 3D model
         # boundary radius r(theta) for BOTH boundary methods about the chosen centre (gaps = missing data)
-        self.fig=Figure(figsize=(8,2.2),dpi=90,facecolor="#fafafa"); self.figc=FigureCanvasQTAgg(self.fig)
-        self.figc.setFixedHeight(210); right.addWidget(self.figc)
-        self.axR=self.fig.add_axes([0.06,0.2,0.92,0.68])
-        self.lnP,=self.axR.plot([],[],'-',color="#1a9e1a",lw=1.4); self.lnA,=self.axR.plot([],[],'-',color="#e07b14",lw=1.2)
-        self.lnPm=self.axR.axhline(np.nan,color="#1a9e1a",lw=0.8,ls=':'); self.lnAm=self.axR.axhline(np.nan,color="#e07b14",lw=0.8,ls=':')
-        self.axR.set_xlim(0,360); self.axR.set_xticks(range(0,361,45)); self.axR.tick_params(labelsize=8)
-        self.axR.set_xlabel("angle (deg; 0 = right, 90 = down, 270 = up)",fontsize=8); self.axR.set_ylabel("radius px",fontsize=8)
-        self.axR.grid(alpha=0.3)
+        # r(theta) plot drawn directly with OpenCV into a QLabel (2026-12-19 night): matplotlib's draw + text layout cost
+        # ~100 ms per frame; this costs ~2 ms. Same content: shown method green, other orange, dotted means, selected
+        # angle blue (click = select, right-click = clear), title with both methods' non-circularity / coverage.
+        self.rplot=W.QLabel(); self.rplot.setFixedHeight(210); self.rplot.setMinimumWidth(300)
+        self.rplot.setSizePolicy(W.QSizePolicy.Ignored,W.QSizePolicy.Fixed); right.addWidget(self.rplot)
+        self.rplot.mousePressEvent=self._plotClick; self._rgeom=None; self._rstate=None
         # linked selection: one angle shared by the plot (vertical line + markers) and the image (a ray)
         self.selAng=None; self._lastA=None
-        self.selLine=self.axR.axvline(np.nan,color="#1f6fd1",lw=1.2)
-        self.selMk,=self.axR.plot([],[],'o',ms=6,mfc='none',mec="#1f6fd1",mew=1.5)
-        self.figc.mpl_connect('button_press_event',self._plotClick)
         # WATERFALL (as an RF spectrum waterfall): x = angle, one row per frame, newest (current frame) at the TOP,
         # colour = radius minus that frame's mean radius (red = edge further out, blue = further in, grey = missing).
         # Left panel gradient, right panel intensity. Click = go to that frame + angle; mouse wheel = colour range.
@@ -923,12 +949,12 @@ class Main(W.QMainWindow):
         for k,w in (("show_delta",self.cbDelta),("show_missing",self.cbMiss),("show_eyelid",self.cbLid),("show_center",self.cbCen),("mark_stuck",self.cbStuck)):
             if k in pa: w.setChecked(bool(pa[k]))
         self.slDark.setValue(pa.get("dark_offset",25)); self.slGl.setValue(pa.get("glint_thresh",200))
-        self.slGlare.setValue(pa.get("glare_mask_px",3)); self.slRej.setValue(pa.get("shadow_reject_pct",8))
+        self.slGlare.setValue(pa.get("glare_mask_px",28)); self.slRej.setValue(pa.get("shadow_reject_pct",8))
         self.slFlat.setValue(pa.get("flatten_strength_pct",100)); self.slConf.setValue(pa.get("min_edge_contrast",35))
         self.slDepth.setValue(pa.get("shadow_depth_px",200))
         self.spMin.setValue(pa.get("pupil_size_min",20)); self.spMax.setValue(pa.get("pupil_size_max",250))
         self._setMode(pa.get("eyelid_mode","margin")); self.cbScope.setCurrentText(pa.get("flatten_scope","global")); self.cbBound.setCurrentText(pa.get("boundary","gradient")); self.cbTrackLid.setChecked(pa.get("track_manual_lid",True)); self.cbUseManual.setChecked(pa.get("use_manual_lid",True))
-        self.cbFlat.setChecked(pa.get("flatten",True)); self.cbConf.setChecked(pa.get("confidence_zones",False))
+        self.cbFlat.setChecked(pa.get("flatten",False)); self.cbConf.setChecked(pa.get("confidence_zones",False))
         ml=pa.get("manual_lid",{}); self.manual_pts=[tuple(pt) for pt in ml.get("points",[])]; self._fitManual()
         if self.manual_up is not None and lidref(): self._need_base=False   # reuse the real click-frame patch
         elif self.manual_up is None: self.lid_ref=None; self._need_base=False
@@ -998,35 +1024,20 @@ class Main(W.QMainWindow):
     CTR_COLS=((0,0,255),(255,0,255),(0,200,255),(160,255,160),(0,255,0),(180,180,180))   # BGR per centre method (pure cyan is reserved for repaired sensor pixels)
     def _plotProfile(self,a):
         """r(theta) for the shown method (green) and the other (orange) about the SAME chosen centre."""
-        ang=np.arange(NANG)+0.5
+        st=dict(ok=bool(a.get('ok')),P=None,A=None,title="",tcol=(0,0,0),faded=False,sel=self.selAng,xl="")
         if a.get('ok'):
-            P=a['prof']; self.lnP.set_data(ang,P); self.lnPm.set_ydata([np.nanmean(P)]*2)
-            alt=a.get('alt')
-            if alt is not None and 'prof' in alt:
-                A2=alt['prof']; self.lnA.set_data(ang,A2); self.lnAm.set_ydata([np.nanmean(A2)]*2)
-            else: self.lnA.set_data([],[]); self.lnAm.set_ydata([np.nan]*2)
-            vals=np.concatenate([P[np.isfinite(P)]]+([alt['prof'][np.isfinite(alt['prof'])]] if alt is not None and 'prof' in alt else []))
-            if vals.size:
-                lo,hi=np.percentile(vals,1),np.percentile(vals,99); pad=max(3.0,0.15*(hi-lo)); self.axR.set_ylim(lo-pad,hi+pad)
-            full=self._blinkAt(self.fi)==2                 # full blink: shown faded, NOT in the Track-all output
-            for l in (self.lnP,self.lnA,self.lnPm,self.lnAm): l.set_alpha(0.2 if full else 1.0)
+            st['P']=np.asarray(a['prof'],float); alt=a.get('alt')
+            if alt is not None and 'prof' in alt: st['A']=np.asarray(alt['prof'],float)
+            full=self._blinkAt(self.fi)==2; st['faded']=full
             t="%s  non-circ %.2f%%  cov %.0f%%"%(a['method'],a['nc'],a['cov'])
-            if alt is not None and 'prof' in alt: t+="      |      %s  non-circ %.2f%%  cov %.0f%%"%(alt['method'],alt['nc'],alt['cov'])
-            self.axR.set_title(("FULL BLINK - excluded from output (faded)      " if full else "")+t+"      (about centre: %s)"%self.cbCenter.currentText(),fontsize=8.5,color="#c0392b" if full else "black")
+            if st['A'] is not None: t+="   |   %s  non-circ %.2f%%  cov %.0f%%"%(alt['method'],alt['nc'],alt['cov'])
+            st['title']=("FULL BLINK - excluded from output (faded)   " if full else "")+t+"   (centre: %s)"%self.cbCenter.currentText()
+            st['tcol']=(192,57,43) if full else (0,0,0)
         else:
-            for l in (self.lnP,self.lnA): l.set_data([],[])
-            for l in (self.lnPm,self.lnAm): l.set_ydata([np.nan]*2)
-            self.axR.set_title("no pupil" if not self._blinkAt(self.fi) else "no pupil (blink)",fontsize=8.5,color="black")
-        # selected angle (from a click on the plot or on the image)
-        s=self.selAng
-        self.selLine.set_xdata([np.nan]*2 if s is None else [s]*2)
-        if s is not None and a.get('ok'):
-            k=int(s)%NANG; ys=[a['prof'][k]]+([a['alt']['prof'][k]] if a.get('alt') is not None and 'prof' in a['alt'] else [])
-            self.selMk.set_data([s+0.5]*len(ys),ys)
-        else: self.selMk.set_data([],[])
-        self.axR.set_xlabel("angle (deg; 0 = right, 90 = down, 270 = up)"+("   |  "+self._selInfo(a) if s is not None else
-                            "   |  click the plot or the image to link a location (right-click clears)"),fontsize=8)
-        self.figc.draw_idle()
+            st['title']="no pupil" if not self._blinkAt(self.fi) else "no pupil (blink)"
+        st['xl']="angle (deg; 0 = right, 90 = down, 270 = up)"+("   |  "+self._selInfo(a) if self.selAng is not None else
+                 "   |  click the plot or the image to link a location (right-click clears)")
+        self._rstate=st; self._drawRPlot()
         self._wfStore(self.fi,a); self._drawWF()
     def _wfStore(self,i,a):
         if not a.get('ok') or a.get('prof') is None: return
@@ -1096,11 +1107,56 @@ class Main(W.QMainWindow):
         if a.get('alt') is not None and 'prof' in a['alt']:
             r2=a['alt']['prof'][k]; t+=", %s r=%s"%(a['alt']['method'],"%.1f"%r2 if np.isfinite(r2) else "missing")
         return t
+    def _drawRPlot(self):
+        st=self._rstate
+        if st is None or not hasattr(self,'rplot'): return
+        w=max(self.rplot.width(),300); h=self.rplot.height(); L,Rm,T,B=48,10,20,32
+        img=np.full((h,w,3),250,np.uint8); pw,ph=w-L-Rm,h-T-B
+        cv2.rectangle(img,(L,T),(L+pw,T+ph),(255,255,255),-1)
+        vals=np.concatenate([v[np.isfinite(v)] for v in (st['P'],st['A']) if v is not None]) if st['P'] is not None else np.zeros(0)
+        if vals.size: lo,hi=np.percentile(vals,1),np.percentile(vals,99); pad=max(3.0,0.15*(hi-lo)); y0,y1=lo-pad,hi+pad
+        else: y0,y1=0.0,1.0
+        X=lambda ang: (L+np.asarray(ang,float)/360.0*pw)
+        Y=lambda r: (T+ph-(np.asarray(r,float)-y0)/(y1-y0)*ph)
+        F=cv2.FONT_HERSHEY_SIMPLEX
+        for g in range(0,361,45):
+            x=int(round(X(g))); cv2.line(img,(x,T),(x,T+ph),(225,225,225),1)
+            cv2.putText(img,str(g),(x-8,T+ph+13),F,0.36,(60,60,60),1,cv2.LINE_AA)
+        if vals.size:
+            step=[1,2,5,10,20,50,100][int(np.searchsorted([1,2,5,10,20,50,100],(y1-y0)/5.0))] if (y1-y0)/5.0<=100 else 200
+            for v in np.arange(np.ceil(y0/step)*step,y1,step):
+                y=int(round(Y(v))); cv2.line(img,(L,y),(L+pw,y),(225,225,225),1)
+                cv2.putText(img,("%g"%v),(4,y+4),F,0.34,(60,60,60),1,cv2.LINE_AA)
+        def col(c): return tuple(int(255-(255-v)*0.2) for v in c) if st['faded'] else c
+        ang=np.arange(NANG)+0.5
+        for prof,c,lw in ((st['A'],(224,123,20),1),(st['P'],(26,158,26),2)):
+            if prof is None: continue
+            ok=np.isfinite(prof); xs=X(ang); ys=Y(np.where(ok,prof,0))
+            segs=[]; cur=[]
+            for k in range(NANG):
+                if ok[k]: cur.append((int(round(xs[k])),int(round(ys[k]))))
+                elif cur: segs.append(np.array(cur,np.int32)); cur=[]
+            if cur: segs.append(np.array(cur,np.int32))
+            cv2.polylines(img,[sg for sg in segs if len(sg)>1],False,col(c),lw,cv2.LINE_AA)
+            if ok.any():
+                ym=int(round(Y(np.nanmean(prof))))
+                for x in range(L,L+pw,8): cv2.line(img,(x,ym),(min(x+3,L+pw),ym),col(c),1)
+        if st['sel'] is not None:
+            x=int(round(X(st['sel']))); cv2.line(img,(x,T),(x,T+ph),(31,111,209),1)
+            k=int(st['sel'])%NANG
+            for prof in (st['P'],st['A']):
+                if prof is not None and np.isfinite(prof[k]): cv2.circle(img,(x,int(round(Y(prof[k])))),5,(31,111,209),2,cv2.LINE_AA)
+        cv2.rectangle(img,(L,T),(L+pw,T+ph),(120,120,120),1)
+        cv2.putText(img,st['title'][:int(w/6.2)],(L,T-6),F,0.4,st['tcol'],1,cv2.LINE_AA)
+        cv2.putText(img,st['xl'][:int(w/6.0)],(L,h-5),F,0.36,(40,40,40),1,cv2.LINE_AA)
+        self._rgeom=(L,pw); qi=G.QImage(img.data,w,h,3*w,G.QImage.Format_RGB888); self.rplot.setPixmap(G.QPixmap.fromImage(qi.copy()))
     def _plotClick(self,ev):
         """Click on the r(theta) plot -> select that angle (shown on the image as a ray). Right-click clears."""
-        if ev.inaxes is not self.axR: return
-        if ev.button==3: self.selAng=None
-        elif ev.xdata is not None: self.selAng=float(np.clip(ev.xdata,0,359.999))
+        if self._rgeom is None: return
+        L,pw=self._rgeom; x=ev.pos().x()
+        if ev.button()==C.Qt.RightButton: self.selAng=None
+        elif L<=x<=L+pw: self.selAng=float(np.clip((x-L)/pw*360.0,0,359.999))
+        else: return
         self.redraw()
     LID_MODES=(("off","off"),("shadow","shadow"),("slit","slit"),("lid","lid [He]"),("lid+lash","lid+lash [He]"),("contact","contact"),("margin","margin [best vs hand-drawn]"))
     def _mode(self): return self.cbMode.currentData()

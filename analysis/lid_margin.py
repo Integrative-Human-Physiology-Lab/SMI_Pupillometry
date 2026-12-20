@@ -18,19 +18,22 @@ smoothed; if too few columns support the fit (blink, occlusion) the previous lid
 import numpy as np, cv2
 
 def _ransac_parabola(xs, ys, cx, amax=0.004, smax=0.45, thr=5.0, n=300, seed=0):
+    """vectorized (2026-12-19 night): the same samples in the same order, the same priors, the first sample with the
+    most inliers wins (as the loop's strict '>' did)."""
     xs = np.asarray(xs, float); ys = np.asarray(ys, float); N = len(xs)
     if N < 12: return None, 0
-    rng = np.random.default_rng(seed); best = None; bc = 0
-    for _ in range(n):
-        i = rng.choice(N, 3, replace=False)
-        if np.ptp(xs[i]) < 20: continue
-        c = np.polyfit(xs[i], ys[i], 2)
-        if c[0] < -0.0005 or c[0] > amax: continue           # upper lid is an arch (a >= 0 in image coords)
-        if abs(2 * c[0] * cx + c[1]) > smax: continue          # near-horizontal at the eye centre
-        inl = np.abs(np.polyval(c, xs) - ys) < thr
-        if inl.sum() > bc: bc = int(inl.sum()); best = inl
-    if best is None or bc < 10: return None, bc
-    c = np.polyfit(xs[best], ys[best], 2)
+    rng = np.random.default_rng(seed); idx = np.array([rng.choice(N, 3, replace=False) for _ in range(n)])
+    X = xs[idx]; Y = ys[idx]
+    okp = np.ptp(X, 1) >= 20
+    V = np.stack([X * X, X, np.ones_like(X)], 2); C = np.zeros((n, 3))
+    okd = okp & (np.abs(np.linalg.det(V)) > 1e-9)
+    if okd.any(): C[okd] = np.linalg.solve(V[okd], Y[okd][..., None])[..., 0]
+    good = okd & (C[:, 0] >= -0.0005) & (C[:, 0] <= amax) & (np.abs(2 * C[:, 0] * cx + C[:, 1]) <= smax)
+    if not good.any(): return None, 0
+    Cg = C[good]; R = np.abs(Cg[:, 0:1] * xs[None, :] ** 2 + Cg[:, 1:2] * xs[None, :] + Cg[:, 2:3] - ys[None, :]) < thr
+    cnt = R.sum(1); k = int(np.argmax(cnt)); bc = int(cnt[k])
+    if bc < 10: return None, bc
+    best = R[k]; c = np.polyfit(xs[best], ys[best], 2)
     if c[0] < -0.0005 or c[0] > amax:
         c = np.r_[0.0, np.polyfit(xs[best], ys[best], 1)]
     return c, bc
