@@ -325,7 +325,9 @@ def grad_edge_boundary(img,cx,cy,A,B,phi,glint_th=200,win=28,min_grad=1.5,nang=3
     non-circularity does not depend on dark-offset), and it steps over a glint's bright core to the true
     edge. Returns pts and a per-point low-gradient 'miss' (edge too weak -> unreliable)."""
     H,W=img.shape; blur=cv2.GaussianBlur(img,(0,0),1.5).astype(np.float32)
-    angs=np.linspace(0,2*np.pi,nang,endpoint=False)
+    # rays at HALF-degree angles (fix 2026-12-19 night): at whole degrees float rounding put ~45 of 360 points into the
+    # neighbouring 1-degree bin of radius_profile, leaving 45 bins empty (the "comb" in the gradient coverage)
+    angs=np.linspace(0,2*np.pi,nang,endpoint=False)+np.pi/nang
     rho=1.0/np.sqrt((np.cos(angs-phi)/A)**2+(np.sin(angs-phi)/B)**2)
     lens=np.array([len(np.arange(r0-win,r0+win)) for r0 in rho])    # np.arange length varies by 1 with rounding
     out_p=np.zeros((nang,2)); out_m=np.zeros(nang,bool); done=np.zeros(nang,bool)
