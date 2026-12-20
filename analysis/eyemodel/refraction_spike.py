@@ -19,8 +19,8 @@ from eyemodel import unity_render as ur
 
 OUT = ur.RENDERS / "spike"
 # LEDs above-front of the eye (inside the eye cup), 3 mm emitters: a clear band just below the lid margin.
-LEDS = [{"name": "LED_high_a", "x": 5.0, "y": 6.0, "z": -22.5, "size": 3.0, "intensity": 300.0},
-        {"name": "LED_high_b", "x": 10.0, "y": 6.0, "z": -22.0, "size": 3.0, "intensity": 300.0}]
+LEDS = [{"name": "LED_high_a", "x": 5.0, "y": 6.0, "z": -21.5, "size": 3.0, "intensity": 300.0},
+        {"name": "LED_high_b", "x": 10.0, "y": 6.0, "z": -21.0, "size": 3.0, "intensity": 300.0}]
 BASE = {"width": 720, "height": 540, "camDist": 60.0, "camFovDeg": 30.0, "lidY0": 2.0, "lidCurv": 0.015, "lidGap": 0.02,
         "leds": LEDS, "writeSeg": False}
 HALF_COLS = 15          # profile = mean over the centre column +- 15 columns

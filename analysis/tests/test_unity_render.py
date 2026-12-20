@@ -10,7 +10,7 @@ from eyemodel import unity_render as ur
 
 OUT = ur.RENDERS / "wrapper_tests"
 P = {"width": 480, "height": 360, "lidY0": 2.0,
-     "leds": [{"name": "LED_high_a", "x": 5.0, "y": 6.0, "z": -22.5, "size": 1.0, "intensity": 300.0}]}
+     "leds": [{"name": "LED_high_a", "x": 5.0, "y": 6.0, "z": -21.5, "size": 1.0, "intensity": 300.0}]}
 
 
 @pytest.fixture(autouse=True)

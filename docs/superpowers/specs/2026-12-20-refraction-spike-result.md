@@ -69,6 +69,10 @@ The band moves by more than 3 px (13.5 px with the resting lid; 14.5 px with the
 Plan 2** (fit, lookup table, undo/exclude). The eye-shader render (a) stays for the look of the eye (lit image,
 glints, Valentin's scene), not for the illumination map.
 
+Note (later the same day): the goggle geometry was updated from Valentin's photos (foam eye cup with its front wall at
+z = -21.9 mm, mirror 38 mm away). The spike's LEDs were moved from z = -22.5 / -22.0 to -21.5 / -21.0 mm so they sit
+inside the cup; the numbers above were measured before that change (virtual camera, mirror not in the light path).
+
 ## Notes for Plan 2
 - In HDRP's path tracer the LEDs must be **emissive spheres**: next-event (shadow) rays toward light components do not
   refract, so only BSDF-sampled paths that hit an emitter carry refracted light. The `LED_*` point lights are turned
