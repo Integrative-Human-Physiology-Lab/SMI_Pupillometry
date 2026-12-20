@@ -25,7 +25,7 @@ public static class HeadRigBuilder
     {
         if (!GawainHead.HaveAssets) GawainHead.ImportAssets();
         if (!GawainHead.HaveAssets) throw new System.Exception("Gawain assets missing (see GawainHead.Src)");
-        var p = new RigParams { lidVisible = false, camMode = "side" };   // side: SideCam sees the eye via the hot mirror (planar probe)
+        var p = new RigParams { lidVisible = false };
         bool rt = HdrpUtil.RayTracingAvailable(out var why);
         if (!rt) Debug.LogWarning("HeadRigBuilder: no ray tracing (" + why + ")");
         var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
@@ -36,6 +36,11 @@ public static class HeadRigBuilder
         var lid = root.transform.Find("Lid"); if (lid != null) lid.gameObject.SetActive(false);    // Gawain's lids replace it
         var cam = root.transform.Find("VirtualCam").GetComponent<Camera>();
         HdrpUtil.SetCameraRayTracing(cam, rt);
+        // SideCam at the temple sees the eye in the hot mirror: planar reflection probe on the plate (as RenderHarness "side")
+        var goggles = root.transform.Find("Goggles");
+        GoggleBuilder.AddMirrorProbe(p, goggles.Find("HotMirror"), rt);
+        var sideCam = goggles.Find("SideCam").GetComponent<Camera>();
+        HdrpUtil.SetCameraRayTracing(sideCam, rt);
         cam.tag = "MainCamera";
         foreach (var t in root.transform.Find("Goggles").GetComponentsInChildren<Transform>(true)) t.gameObject.layer = GogglesLayer;
         cam.cullingMask &= ~(1 << GogglesLayer);   // VirtualCam is the mirror image of SideCam: it stands outside the goggles
