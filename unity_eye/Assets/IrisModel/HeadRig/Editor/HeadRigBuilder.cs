@@ -59,6 +59,20 @@ public static class HeadRigBuilder
         var oldCup = goggles.Find("EyeCup"); if (oldCup != null) Object.DestroyImmediate(oldCup.gameObject);
         var cup = GoggleBuilder.BuildEyeCup(p, goggles, xy => FaceZ(faceCol, xy, p.cupFaceZ));
         foreach (var t in cup.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = GogglesLayer;
+        // LEDs must not sit inside his face: slide each one inward along its own direction from the cornea's centre of
+        // curvature (keeps its glint) until it is 1.5 mm in front of the skin
+        var cc = new Vector3(0, 0, -6f);
+        foreach (var L in root.transform.Find("LEDs").GetComponentsInChildren<Light>(true))
+        {
+            var pos = L.transform.position; var d = (pos - cc).normalized; float dist = (pos - cc).magnitude;
+            float skin = float.MaxValue;     // face skin only: hits more than 11 mm out (past the lids and canthus)
+            foreach (var h in Physics.RaycastAll(new Ray(cc, d), dist + 1.5f)) if (h.collider == faceCol && h.distance > 11f) skin = Mathf.Min(skin, h.distance);
+            if (skin < float.MaxValue && skin - 1.5f < dist)
+            {
+                L.transform.position = cc + d * (skin - 1.5f);
+                Debug.Log($"HeadRigBuilder: {L.name} moved out of the skin: {pos} -> {L.transform.position}");
+            }
+        }
         Object.DestroyImmediate(faceCol.gameObject);
 
         // physical camera (1/3" sensor, M12 lens) + manual-range DOF (the scene is in mm: HDRP's physical DOF assumes metres)
