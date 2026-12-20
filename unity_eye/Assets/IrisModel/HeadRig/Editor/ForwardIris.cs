@@ -1,0 +1,146 @@
+// ForwardIris.cs -- forward light trace of the rim LEDs through the Le Grand cornea onto the iris (Valentin's mechanism:
+// the lid rests on the cornea, the iris lies ~3.3 mm deeper behind clear cornea + aqueous, so the strip just under
+// the lid is in an INTERNAL shadow that only refracted light can show). HDRP's path tracer cannot do this caustic
+// efficiently (camera-only paths to 1 mm emitters), so it is computed here on the CPU:
+//  - photons: from each LED's emitting disc (radius ledR, beam I(theta) = cos^n, half power at beamHalfDeg, axis at the
+//    corneal apex) to uniformly sampled points on the anterior cornea; occlusion S->Q by head (opaque), goggle shell
+//    (opaque) and lashes (partial transmission per crossing) via Physics.RaycastAll; Fresnel at both corneal surfaces;
+//    refraction air -> cornea (1.376) -> aqueous (1.336); deposit on the iris plane (acd mm behind the apex) outside the pupil.
+//    Two maps: with occluders (E) and without (E0); shadow factor = E / E0.
+//  - camera: for every pixel whose ray reaches the cornea before any opaque occluder, the same exact refraction to the
+//    iris plane, radiance = albedo(uv) * E(uv) * K, attenuated by the lashes in front; added to a raster frame rendered
+//    with the iris and pupil black (sclera / skin / lids / lashes keep the ray-traced direct LED lighting).
+// Frames: the Eye transform (gaze included), mm; anterior cornea: prolate conic R 7.8, Q -0.25, apex z = -13.85;
+// posterior: sphere R 6.5, apex 0.55 mm behind (Le Grand).
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+public static class ForwardIris
+{
+    public const int LayerHead = 11, LayerLash = 12, LayerShell = 13;
+    public class Eye
+    {
+        public Transform eye, iris; public float R = 7.8f, Q = -0.25f, apex = 13.85f, R2 = 6.5f, thick = 0.55f, hMax = 5.6f;
+        public float nC = 1.376f, nA = 1.336f, irisZ, irisRmm, irisRos = 0.22f, uvScale = 1.2f;   // uv = 0.5 + 0.5 (local / irisRos) / uvScale
+        public Vector2 pupilC; public float pupilR;
+        public float lashT = 0.4f;
+    }
+
+    static float Fresnel(float cosi, float n1, float n2)
+    {
+        float r0 = (n1 - n2) / (n1 + n2); r0 *= r0; float c = 1 - Mathf.Clamp01(cosi); return r0 + (1 - r0) * c * c * c * c * c;
+    }
+    static bool Refract(Vector3 d, Vector3 n, float n1, float n2, out Vector3 t)
+    {
+        if (Vector3.Dot(d, n) > 0) n = -n;
+        float eta = n1 / n2, ci = -Vector3.Dot(d, n), k = 1 - eta * eta * (1 - ci * ci);
+        if (k < 0) { t = Vector3.zero; return false; }
+        t = (eta * d + (eta * ci - Mathf.Sqrt(k)) * n).normalized; return true;
+    }
+    // anterior conic: (1+Q) s^2 - 2 R s + x^2 + y^2 = 0, s = z + apex (0 at the apex, increasing toward the eye centre)
+    public static bool HitAnterior(Eye e, Vector3 o, Vector3 d, out float t, out Vector3 n)
+    {
+        t = 0; n = Vector3.zero; float so = o.z + e.apex, q1 = 1 + e.Q;
+        float A = q1 * d.z * d.z + d.x * d.x + d.y * d.y, B = 2 * (q1 * so * d.z - e.R * d.z + o.x * d.x + o.y * d.y), C = q1 * so * so - 2 * e.R * so + o.x * o.x + o.y * o.y;
+        float disc = B * B - 4 * A * C; if (disc < 0 || Mathf.Abs(A) < 1e-9f) return false;
+        float sq = Mathf.Sqrt(disc);
+        foreach (var tt in new[] { (-B - sq) / (2 * A), (-B + sq) / (2 * A) })
+        {
+            if (tt < 1e-4f) continue; var p = o + d * tt; float s = p.z + e.apex;
+            if (s < 0 || s > 4f || p.x * p.x + p.y * p.y > e.hMax * e.hMax) continue;
+            t = tt; n = new Vector3(2 * p.x, 2 * p.y, 2 * q1 * s - 2 * e.R).normalized; return true;   // outward (toward -z)
+        }
+        return false;
+    }
+    static bool HitPosterior(Eye e, Vector3 o, Vector3 d, out float t, out Vector3 n)
+    {
+        var c = new Vector3(0, 0, -e.apex + e.thick + e.R2); var oc = o - c; float b = Vector3.Dot(oc, d), cc = oc.sqrMagnitude - e.R2 * e.R2, disc = b * b - cc;
+        t = 0; n = Vector3.zero; if (disc < 0) return false;
+        float sq = Mathf.Sqrt(disc);
+        foreach (var tt in new[] { -b - sq, -b + sq }) { if (tt < 1e-4f) continue; var p = o + d * tt; if (p.z > c.z) continue; t = tt; n = (p - c).normalized; return true; }
+        return false;
+    }
+    // through the cornea from outside (o, d in the Eye frame, d toward the eye) to the iris plane; returns the iris-plane
+    // point, the transmitted fraction (Fresnel) and the cosine at the anterior surface
+    public static bool ToIris(Eye e, Vector3 o, Vector3 d, out Vector3 pIris, out float T, out float cosA, out float tA)
+    {
+        pIris = Vector3.zero; T = 0; cosA = 0; tA = 0;
+        if (!HitAnterior(e, o, d, out tA, out var n1)) return false;
+        cosA = -Vector3.Dot(d, n1); if (cosA <= 0) return false;
+        var p1 = o + d * tA;
+        if (!Refract(d, n1, 1f, e.nC, out var d1)) return false;
+        if (!HitPosterior(e, p1, d1, out var t2, out var n2)) return false;
+        var p2 = p1 + d1 * t2; float cos2 = Mathf.Abs(Vector3.Dot(d1, n2));
+        if (!Refract(d1, n2, e.nC, e.nA, out var d2)) return false;
+        if (d2.z <= 1e-4f) return false;
+        float t3 = (-e.irisZ - p2.z) / d2.z; if (t3 < 0) return false;
+        pIris = p2 + d2 * t3;
+        T = (1 - Fresnel(cosA, 1f, e.nC)) * (1 - Fresnel(cos2, e.nC, e.nA));
+        return true;
+    }
+    public static Vector2 Uv(Eye e, Vector3 pEye)
+    {
+        var loc = e.iris.InverseTransformPoint(e.eye.TransformPoint(pEye));
+        return new Vector2(0.5f + 0.5f * (loc.x / e.irisRos) / e.uvScale, 0.5f + 0.5f * (loc.y / e.irisRos) / e.uvScale);
+    }
+    public static bool InPupil(Eye e, Vector3 p) => (new Vector2(p.x, p.y) - e.pupilC).magnitude < e.pupilR;
+
+    // occlusion of a world-space segment: 0 if an opaque occluder (head / shell) is crossed, lashT^k for k lash crossings
+    public static float Occlusion(Vector3 a, Vector3 b, bool lashes, bool lid, float lashT)
+    {
+        var dir = b - a; float dist = dir.magnitude; if (dist < 1e-6f) return 1f; dir /= dist;
+        int mask = (lid ? (1 << LayerHead) : 0) | (1 << LayerShell) | (lashes ? (1 << LayerLash) : 0);
+        float trans = 1f;
+        foreach (var h in Physics.RaycastAll(a, dir, dist - 0.02f, mask))
+        {
+            int l = h.collider.gameObject.layer;
+            if (l == LayerLash) trans *= lashT; else return 0f;
+        }
+        return trans;
+    }
+
+    // photon map on the iris (uv grid N x N): returns E (with occluders as requested) and E0 (none)
+    public static IEnumerable<int> Trace(Eye e, Vector3[] ledsEye, float[] ledPower, float ledR, float beamHalfDeg, int photonsPerLed, int N,
+                                         bool lashes, bool lid, float[] E, float[] E0, System.Random rng)
+    {
+        float nExp = Mathf.Log(0.5f) / Mathf.Log(Mathf.Cos(beamHalfDeg * Mathf.Deg2Rad));
+        var apexP = new Vector3(0, 0, -e.apex);
+        for (int li = 0; li < ledsEye.Length; li++)
+        {
+            var L = ledsEye[li]; var axis = (apexP - L).normalized;
+            var u1 = Vector3.Cross(axis, Vector3.up).normalized; var u2 = Vector3.Cross(axis, u1);
+            for (int k = 0; k < photonsPerLed; k++)
+            {
+                // emitting disc point, cornea target point (area-uniform in the projected disc)
+                float ra = ledR * Mathf.Sqrt((float)rng.NextDouble()), aa = (float)(rng.NextDouble() * 2 * Math.PI);
+                var S = L + u1 * (ra * Mathf.Cos(aa)) + u2 * (ra * Mathf.Sin(aa));
+                float rh = e.hMax * Mathf.Sqrt((float)rng.NextDouble()), ah = (float)(rng.NextDouble() * 2 * Math.PI);
+                float x = rh * Mathf.Cos(ah), y = rh * Mathf.Sin(ah), s = (e.R - Mathf.Sqrt(Mathf.Max(0, e.R * e.R - (1 + e.Q) * rh * rh))) / (1 + e.Q);
+                var Qp = new Vector3(x, y, -e.apex + s);
+                var d = Qp - S; float dist2 = d.sqrMagnitude; d /= Mathf.Sqrt(dist2);
+                if (!ToIris(e, S, d, out var pI, out var T, out var cosA, out var tA)) continue;
+                var hitP = S + d * tA; if ((hitP - Qp).sqrMagnitude > 1e-3f) continue;          // Q is not the first surface point seen from S
+                if (InPupil(e, pI)) continue;
+                var nQ = new Vector3(2 * x, 2 * y, 2 * (1 + e.Q) * s - 2 * e.R).normalized;
+                float dA = 1f / Mathf.Max(0.05f, Mathf.Abs(nQ.z));                                // projected-disc sampling -> surface area
+                float beam = Mathf.Pow(Mathf.Max(0, Vector3.Dot(d, axis)), nExp);
+                float w = ledPower[li] * beam * cosA * dA / dist2 * T;
+                var uv = Uv(e, pI); int ix = (int)(uv.x * N), iy = (int)(uv.y * N); if (ix < 0 || iy < 0 || ix >= N || iy >= N) continue;
+                E0[iy * N + ix] += w;
+                float occ = Occlusion(e.eye.TransformPoint(S), e.eye.TransformPoint(Qp), lashes, lid, e.lashT);
+                if (occ > 0) E[iy * N + ix] += w * occ;
+                if ((k & 65535) == 0) yield return k;
+            }
+        }
+    }
+
+    public static float[] Blur(float[] m, int N, int r)
+    {
+        var o = new float[m.Length]; var t = new float[m.Length];
+        for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) { float s = 0; int c = 0; for (int d = -r; d <= r; d++) { int xx = x + d; if (xx < 0 || xx >= N) continue; s += m[y * N + xx]; c++; } t[y * N + x] = s / c; }
+        for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) { float s = 0; int c = 0; for (int d = -r; d <= r; d++) { int yy = y + d; if (yy < 0 || yy >= N) continue; s += t[yy * N + x]; c++; } o[y * N + x] = s / c; }
+        return o;
+    }
+    public static float Sample(float[] m, int N, Vector2 uv) { int x = Mathf.Clamp((int)(uv.x * N), 0, N - 1), y = Mathf.Clamp((int)(uv.y * N), 0, N - 1); return m[y * N + x]; }
+}

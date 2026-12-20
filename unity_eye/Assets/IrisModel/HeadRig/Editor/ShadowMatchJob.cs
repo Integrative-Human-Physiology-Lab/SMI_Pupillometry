@@ -36,7 +36,10 @@ public class ShadowMatchJob : IIrisJob
         public string ledSource = "rig";                            // "rig": the committed rig's rim LEDs (LedBuilder, glint-checked); "glints": my sphere solve
         public float beamHalfDeg = 25f;                             // 3 mm IR LED, half-power half-angle (dome lens), aimed at the corneal apex
         public float gazeNasalDeg = 1.5f;                           // Brock-string fixation at 1-2 m: left eye ~1-2 deg nasal (convergence)
-        public float lidTargetY = 225f;                             // picture y at the pupil-centre column; <= 0: Gawain's neutral lid
+        public float lidTargetY = 0f;                               // picture y at the pupil-centre column; 0: from the target JSON; < 0: Gawain's neutral lid
+        public float limbusR = 0f, limbusX = 0f, limbusY = 0f;        // overrides (hand measurement checked against the image)
+        public float acdMm = 3.3f;                                  // anterior chamber depth: iris/pupil plane behind the corneal apex
+        public float emitterRadiance = 30f;                         // path tracing: LEDs are emissive spheres (refracted light needs BSDF-sampled paths)
         public float lashTiltDeg = 20f, lashLength = 1.0f, lashJitterDeg = 8f, lashAlpha = 0.6f, lashGray = 0.1f;
         public int lashDup = 1;
         public float irisAlbedo = 0.4f, scleraAlbedo = 0.65f, skinAlbedo = 0.55f, pupilAlbedo = 0.03f;   // NIR ~940 nm (params_derivation.md)
@@ -48,6 +51,8 @@ public class ShadowMatchJob : IIrisJob
         public float pupilFrac = 0.57f;                             // physical pupil / iris radius (cornea magnifies ~1.13x)
         public string variants = "full,nolash,nolid,flat,occluder";
         public bool depth = true;
+        public int ptBounces = 3;
+        public int fwPhotons = 1500000, fwGrid = 256; public float lashTransmission = 0.4f;   // forward iris light trace
         // in-process sweep (ray-traced quick pass, metrics in C#): LED distance along the glint rays x variants; then stop
         public bool sweep = false;
         public bool rebuild = false;                                // rebuild SMI_Head_Rig with the current rig code first
@@ -67,9 +72,28 @@ public class ShadowMatchJob : IIrisJob
 
     public string Kind => "shadow_match";
     const int GogglesLayer = 8;
-    const float W0 = 1451f, H0 = 1080f;
-    static readonly Vector2 PupilPic = new Vector2(566.04f, 505.91f);
-    static readonly Vector2[] GlintPic = { new Vector2(772.54f, 520.01f), new Vector2(293.37f, 549.02f) };   // nasal, temporal (mirrored picture)
+    // target geometry (picture coordinates, mirrored like the SMI video, y down), set from the target JSON in Run()
+    static float W0 = 1451f, H0 = 1080f, PupilR = 251.8f, LimbusR = 392f, LidYc = 225f;
+    static Vector2 PupilPic = new Vector2(566.04f, 505.91f), LimbusPic = new Vector2(566.04f, 505.91f);
+    static Vector2[] GlintPic = { new Vector2(772.54f, 520.01f), new Vector2(293.37f, 549.02f) };   // nasal, temporal
+    [Serializable] class TJ { public float[] picture_px, pupil_centre_px; public float pupil_radius_px, limbus_radius_px, upper_lid_y_at_pupil_centre_px; public TJLimbus limbus; public TJGlint[] glints; }
+    [Serializable] class TJLimbus { public float x, y, y_assumed, R; }
+    [Serializable] class TJGlint { public float x, y, diam_px; }
+    static void LoadTarget(In a)
+    {
+        var t = JsonUtility.FromJson<TJ>(File.ReadAllText(a.targetJson));
+        if (t.picture_px != null && t.picture_px.Length == 2) { W0 = t.picture_px[0]; H0 = t.picture_px[1]; }
+        PupilPic = new Vector2(t.pupil_centre_px[0], t.pupil_centre_px[1]); PupilR = t.pupil_radius_px;
+        LimbusR = t.limbus_radius_px > 0 ? t.limbus_radius_px : (t.limbus != null ? t.limbus.R : 392f);
+        LimbusPic = PupilPic;
+        if (a.limbusR > 0) LimbusR = a.limbusR;
+        if (a.limbusX > 0) LimbusPic = new Vector2(a.limbusX, a.limbusY);
+        LidYc = a.lidTargetY != 0 ? a.lidTargetY : t.upper_lid_y_at_pupil_centre_px;
+        var g2 = t.glints.Take(2).OrderByDescending(g => g.x).ToArray();          // mirrored left eye: nasal = image right
+        GlintPic = new[] { new Vector2(g2[0].x, g2[0].y), new Vector2(g2[1].x, g2[1].y) };
+    }
+    static float Rl => LimbusR;
+    static int[] BandColsFor() => new[] { -1.06f, -0.55f, 0f, 0.55f, 1.11f, 1.62f }.Select(k => Mathf.RoundToInt(Mathf.Clamp(PupilPic.x + k * Rl, 20, W0 - 21))).ToArray();
     static readonly Vector3 CorneaC = new Vector3(0, 0, -6f); const float CorneaR = 7.85f;
 
     // picture (mirrored, y down, 1451 x 1080) -> unmirrored Unity screen (y up) at the render size
@@ -78,6 +102,7 @@ public class ShadowMatchJob : IIrisJob
     public IEnumerator Run(JobContext ctx)
     {
         var a = JsonUtility.FromJson<In>(ctx.InputJson) ?? new In();
+        LoadTarget(a);
         var o = new Out { tag = a.tag }; double t0 = JobFiles.Now();
         Directory.CreateDirectory(a.outDir);
         if (a.rebuild) HeadRigBuilder.Build();
@@ -96,16 +121,26 @@ public class ShadowMatchJob : IIrisJob
         SpikeBuilder.GeometricEye(p, eyeR, false);
         var irisGeo = eyeR.transform.Find("IrisGeo");
         // BN's own IR iris (make_nir_textures.py): planar UVs on a disc
-        irisGeo.GetComponent<MeshFilter>().sharedMesh = UvDisc(RigBuilder.BuiltinIrisRadiusOS, 256, a.irisDiscScale);
+        float acdIrisZ = 13.85f - a.acdMm;                                  // iris plane distance in front of the eye centre (Eye frame)
+        float rSclAtIris = Mathf.Sqrt(Mathf.Max(1f, 12f * 12f - acdIrisZ * acdIrisZ)) - 0.05f;   // stay inside the 12 mm globe
+        irisGeo.GetComponent<MeshFilter>().sharedMesh = UvDisc(RigBuilder.BuiltinIrisRadiusOS, 256, Mathf.Min(a.irisDiscScale, rSclAtIris / irisR));
         var irisM = HdrpUtil.Lit(Color.white, 0.2f); irisM.SetTexture("_BaseColorMap", LoadPng(Path.Combine(Application.dataPath, "ThirdParty/Reference/iris_BN_f531_NIR.png"), false));
         HDMaterial.ValidateMaterial(irisM); irisGeo.GetComponent<MeshRenderer>().sharedMaterial = irisM;
         var scl = eyeR.transform.Find("ScleraGeo"); scl.GetComponent<MeshRenderer>().sharedMaterial = HdrpUtil.Lit(Gray(a.scleraAlbedo), 0.5f);
+        irisGeoT = irisGeo; irisAlbedoTex = (Texture2D)irisM.GetTexture("_BaseColorMap"); irisMatLit = irisM;
         var pup = GameObject.CreatePrimitive(PrimitiveType.Quad); UnityEngine.Object.DestroyImmediate(pup.GetComponent<Collider>());
         pup.name = "PupilGeo"; pup.transform.SetParent(eyeR.transform, false);
         pup.GetComponent<MeshFilter>().sharedMesh = irisGeo.GetComponent<MeshFilter>().sharedMesh;
         pup.transform.localPosition = irisGeo.localPosition + new Vector3(0, 0, 0.0005f); pup.transform.localScale = Vector3.one * a.pupilFrac;
+        // anterior chamber: iris + pupil acdMm behind the corneal apex (Le Grand ~3.0-3.5 mm; the sample mesh's plane is at 2.0 mm)
+        var irisW = st.eye.TransformPoint(new Vector3(0, 0, -acdIrisZ));
+        irisGeo.position = irisW;
+        // pupil decentration as measured (target pupil centre vs limbus centre), on the iris plane; picture is mirrored, y down
+        float mmPerPx = irisR / LimbusR; var dPic = PupilPic - LimbusPic;
+        pup.transform.position = irisW + st.eye.TransformVector(new Vector3(-dPic.x * mmPerPx, -dPic.y * mmPerPx, -0.01f));
         pup.GetComponent<MeshRenderer>().sharedMaterial = HdrpUtil.Lit(Gray(a.pupilAlbedo));
         foreach (var r in new[] { irisGeo, scl, pup.transform }) if (!r.GetComponent<MeshCollider>()) r.gameObject.AddComponent<MeshCollider>();
+        pupT = pup.transform; pupMatLit = pup.GetComponent<MeshRenderer>().sharedMaterial;
         // cornea: RIT-Eyes prolate conic (apex R 7.8 mm, Q -0.25) replaces the sample mesh's cornea; IOR 1.376 (tissue)
         var oldCor = eyeR.transform.Find("CorneaGeo"); var corMat = oldCor.GetComponent<MeshRenderer>().sharedMaterial; oldCor.gameObject.SetActive(false);
         var cor = new GameObject("CorneaConic"); cor.transform.SetParent(st.eye, false);
@@ -152,10 +187,10 @@ public class ShadowMatchJob : IIrisJob
 
         // ---- 1. framing ----
         cam.usePhysicalProperties = false;
-        cam.transform.localPosition = new Vector3(0, 0, -73f); cam.transform.localRotation = Quaternion.identity;
+        cam.transform.localPosition = new Vector3(0, 0, -p.camDist); cam.transform.localRotation = Quaternion.identity;   // rig camera path (86 mm); FOV fitted below
         var rtFit = new RenderTexture(a.width, a.height, 24); cam.targetTexture = rtFit;
         var irisC = root.TransformPoint(new Vector3(0, 0, -irisZ));
-        var tgt = PicToScreen(PupilPic, a.width, a.height); float limbTgt = 392f * a.height / H0;
+        var tgt = PicToScreen(LimbusPic, a.width, a.height); float limbTgt = LimbusR * a.height / H0;
         for (int it = 0; it < 15; it++)
         {
             var s0 = cam.WorldToScreenPoint(irisC); float r = 0;
@@ -183,7 +218,8 @@ public class ShadowMatchJob : IIrisJob
             return -1f;
         }
         float lo = -100, hi = 100, wgt = 0, ly = 0;
-        if (a.lidTargetY > 0) for (int it = 0; it < 16; it++) { wgt = (lo + hi) / 2; ly = LidY(wgt); if (ly < 0 || ly > a.lidTargetY) hi = wgt; else lo = wgt; }
+        var pupScr = PicToScreen(PupilPic, a.width, a.height); tgt = pupScr;   // lid measured at the pupil-centre column
+        if (LidYc > 0) for (int it = 0; it < 16; it++) { wgt = (lo + hi) / 2; ly = LidY(wgt); if (ly < 0 || ly > LidYc) hi = wgt; else lo = wgt; }
         o.lidWeight = Mathf.Abs(wgt); o.lidShape = wgt >= 0 ? "eye_blink_2" : "upr_lid_up_1"; o.lidY = LidY(wgt);
         ctx.Progress(0.1f, $"lid {o.lidShape} {o.lidWeight:F1} -> y {o.lidY:F1}");
         yield return null;
@@ -304,24 +340,54 @@ public class ShadowMatchJob : IIrisJob
         // ---- 6. path tracing ----
         var vol = root.GetComponentsInChildren<Volume>().First(v => v.name == "GlobalVolume");
         vol.sharedProfile = UnityEngine.Object.Instantiate(vol.sharedProfile);
-        if (a.renderer != "raster") SpikeBuilder.EnablePathTracing(vol, a.chunk);
+        bool anyPT = a.variants.Split(',').Any(v => v.StartsWith("pt_")) || (a.renderer != "raster" && a.variants.Split(',').Any(v => !v.StartsWith("rt_")));
+        if (anyPT) SpikeBuilder.EnablePathTracing(vol, a.chunk);
         if (skinDp != null) { var dpl = vol.sharedProfile.Add<DiffusionProfileList>(true); dpl.diffusionProfiles.Override(new[] { skinDp }); }
         vol.sharedProfile.TryGet<PathTracing>(out var pt);
         if (pt != null)
         {
-            pt.maximumDepth.Override(6);                    // multi-bounce: occlusion of inter-reflected light under the lid
+            pt.maximumDepth.Override(a.ptBounces);         // multi-bounce, kept low (crash-safe on the shared 8 GB GPU)
             pt.seedMode.Override(SeedMode.Custom); pt.maximumIntensity.Override(50f);
         }
         cam.cullingMask |= 1 << GogglesLayer;
         HdrpUtil.SetCameraRayTracing(cam, true);
         var files = new List<string>();
         var lidRenderers = st.head.GetComponentsInChildren<Renderer>();
-        foreach (var variant in a.variants.Split(','))
+        // raster (rt_) variants first, then path-traced (pt_) ones; unprefixed = a.renderer
+        var vlist = a.variants.Split(',').OrderBy(v => v.StartsWith("pt_") || (!v.StartsWith("rt_") && a.renderer != "raster") ? 1 : 0).ToList();
+        foreach (var variant in vlist)
         {
-            lashMf.GetComponent<MeshRenderer>().enabled = variant != "nolash" && variant != "nolid";
-            st.head.enabled = variant != "nolid";
-            foreach (var r in st.headRoot.GetComponentsInChildren<MeshRenderer>()) if (r != lashMf.GetComponent<MeshRenderer>()) r.enabled = variant != "nolid";
-            var lights = MakeLeds(variant != "flat");
+            bool isFW = variant.StartsWith("fw_");
+            bool isPT = !isFW && (variant.StartsWith("pt_") || (!variant.StartsWith("rt_") && a.renderer != "raster"));
+            string vb = variant.StartsWith("pt_") || variant.StartsWith("rt_") || isFW ? variant.Substring(3) : variant;
+            // forward-traced iris: the raster frame gets a black iris + pupil; the refracted LED light is added afterwards
+            var black = HdrpUtil.Unlit(Color.black);
+            irisGeoT.GetComponent<MeshRenderer>().sharedMaterial = isFW ? black : irisMatLit;
+            pupT.GetComponent<MeshRenderer>().sharedMaterial = isFW ? black : pupMatLit;
+            if (pt != null) pt.enable.Override(isPT);
+            lashMf.GetComponent<MeshRenderer>().enabled = vb != "nolash" && vb != "nolid";
+            st.head.enabled = vb != "nolid";
+            foreach (var r in st.headRoot.GetComponentsInChildren<MeshRenderer>()) if (r != lashMf.GetComponent<MeshRenderer>()) r.enabled = vb != "nolid";
+            // path tracing: LEDs are emissive spheres (r ledR) so the light reaching the iris is refracted by the cornea
+            // (the path tracer's next-event rays toward light components do not refract); raster: spherical lights
+            Light[] lights = new Light[0]; var emitters = new List<GameObject>();
+            if (isPT)
+            {
+                for (int i = 0; i < 2; i++)
+                {
+                    var e = GameObject.CreatePrimitive(PrimitiveType.Sphere); UnityEngine.Object.DestroyImmediate(e.GetComponent<Collider>());
+                    e.name = "LED_" + leds[i].Item1 + "_emitter"; e.transform.SetParent(root, false); e.transform.localPosition = leds[i].Item2; e.transform.localScale = Vector3.one * 2f * a.ledR;
+                    e.GetComponent<MeshRenderer>().sharedMaterial = HdrpUtil.Unlit(Color.white * a.emitterRadiance * (i == 0 ? a.cdNasal / a.cdTemporal : 1f));
+                    e.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off; emitters.Add(e);
+                }
+                // the cornea must refract (and shadow) in the path-traced variants
+                foreach (var r in st.eye.GetComponentsInChildren<MeshRenderer>(true)) if (r.name == "CorneaConic") r.shadowCastingMode = ShadowCastingMode.On;
+            }
+            else
+            {
+                lights = MakeLeds(vb != "flat");
+                foreach (var r in st.eye.GetComponentsInChildren<MeshRenderer>(true)) if (r.name == "CorneaConic") r.shadowCastingMode = ShadowCastingMode.Off;
+            }
             GameObject occ = null;
             if (variant == "occluder")
             {
@@ -332,11 +398,17 @@ public class ShadowMatchJob : IIrisJob
                 occ.transform.localPosition = 0.5f * (leds[1].Item2 + irisPt); occ.transform.localScale = new Vector3(0.6f, 30f, 0.6f);
                 occ.GetComponent<MeshRenderer>().sharedMaterial = HdrpUtil.Lit(Gray(0.05f));
             }
-            if (a.renderer == "raster")
+            if (!isPT)
             {
                 var pxr = HdrpUtil.RenderFloat(cam, a.width, a.height, a.rasterAccum);
-                var bufr = new byte[pxr.Length * 4];
-                for (int i = 0; i < pxr.Length; i++) BitConverter.GetBytes(0.2126f * pxr[i].r + 0.7152f * pxr[i].g + 0.0722f * pxr[i].b).CopyTo(bufr, i * 4);
+                var lumr = pxr.Select(c => 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b).ToArray();
+                if (variant == "rt_full") rtIrisBelow = new Pic { v = lumr, w = a.width, h = a.height, unity = true }.IrisBelow();
+                if (isFW)
+                {
+                    foreach (var step in ForwardCompose(a, ctx, cam, st, lashMf, leds, vb, lumr, root)) yield return null;
+                }
+                var bufr = new byte[lumr.Length * 4];
+                for (int i = 0; i < lumr.Length; i++) BitConverter.GetBytes(lumr[i]).CopyTo(bufr, i * 4);
                 var fnr = Path.Combine(a.outDir, $"{a.tag}_{variant}.f32"); File.WriteAllBytes(fnr, bufr); files.Add(fnr);
                 foreach (var L in lights) UnityEngine.Object.DestroyImmediate(L.gameObject);
                 if (occ != null) UnityEngine.Object.DestroyImmediate(occ);
@@ -365,6 +437,7 @@ public class ShadowMatchJob : IIrisJob
             for (int i = 0; i < acc.Length; i++) BitConverter.GetBytes(acc[i] / nChunks).CopyTo(buf, i * 4);
             var fn = Path.Combine(a.outDir, $"{a.tag}_{variant}.f32"); File.WriteAllBytes(fn, buf); files.Add(fn);
             foreach (var L in lights) UnityEngine.Object.DestroyImmediate(L.gameObject);
+            foreach (var e in emitters) UnityEngine.Object.DestroyImmediate(e);
             if (occ != null) UnityEngine.Object.DestroyImmediate(occ);
         }
         o.files = string.Join(";", files); o.seconds = (float)(JobFiles.Now() - t0);
@@ -372,6 +445,82 @@ public class ShadowMatchJob : IIrisJob
     }
 
     static DiffusionProfileSettings skinDp;
+    static Transform irisGeoT, pupT; static Texture2D irisAlbedoTex; static Material irisMatLit, pupMatLit; static float rtIrisBelow = -1;
+
+    // forward light trace of the LEDs onto the iris + camera-side refraction; adds the iris radiance into lum (Unity order)
+    static IEnumerable<int> ForwardCompose(In a, JobContext ctx, Camera cam, HeadRigState st, MeshFilter lashMf, List<(string, Vector3)> leds, string vb, float[] lum, Transform root)
+    {
+        // occluder layers: head (opaque), lashes (partial), goggle shell (opaque)
+        var headCol = st.head.GetComponent<MeshCollider>(); headCol.gameObject.layer = ForwardIris.LayerHead;
+        var lc = lashMf.GetComponent<MeshCollider>(); if (lc == null) lc = lashMf.gameObject.AddComponent<MeshCollider>(); lc.sharedMesh = lashMf.sharedMesh; lashMf.gameObject.layer = ForwardIris.LayerLash;
+        var gog = root.Find("Goggles");
+        if (gog != null) foreach (var r in gog.GetComponentsInChildren<MeshRenderer>()) if (r.enabled && r.GetComponent<MeshFilter>() != null)
+                { var mc = r.GetComponent<MeshCollider>(); if (mc == null) mc = r.gameObject.AddComponent<MeshCollider>(); mc.sharedMesh = r.GetComponent<MeshFilter>().sharedMesh; r.gameObject.layer = ForwardIris.LayerShell; }
+        Physics.SyncTransforms();
+        var e = new ForwardIris.Eye { eye = st.eye, iris = irisGeoT, R = a.corneaRmm, Q = a.corneaQ, irisZ = 13.85f - a.acdMm, irisRmm = st.irisR, lashT = a.lashTransmission };
+        var pc = st.eye.InverseTransformPoint(pupT.position); e.pupilC = new Vector2(pc.x, pc.y); e.pupilR = a.pupilFrac * st.irisR;
+        var ledsEye = leds.Select(l => st.eye.InverseTransformPoint(root.TransformPoint(l.Item2))).ToArray();
+        float[] power = { a.cdNasal / a.cdTemporal, 1f };
+        int N = a.fwGrid; var E = new float[N * N]; var E0 = new float[N * N];
+        bool lashes = vb != "nolash" && vb != "nolid", lid = vb != "nolid";
+        int it = 0;
+        foreach (var k in ForwardIris.Trace(e, ledsEye, power, a.ledR, a.beamHalfDeg, a.fwPhotons, N, lashes, lid, E, E0, new System.Random(5)))
+        { if ((it++ & 7) == 0) ctx.Progress(0.5f, $"forward trace {vb}: {k}"); yield return 0; }
+        // normalised blur: bins without photons (the pupil hole, outside the iris) do not darken their neighbours
+        var mask = E0.Select(v => v > 0 ? 1f : 0f).ToArray(); var mb = ForwardIris.Blur(mask, N, 2);
+        var Eb = ForwardIris.Blur(E, N, 2); var E0b = ForwardIris.Blur(E0, N, 2);
+        for (int i = 0; i < Eb.Length; i++) { float m = mb[i]; if (m > 1e-6f) { Eb[i] /= m; E0b[i] /= m; } }
+        // albedo texture (BN's IR iris, linear) sampled at uv
+        var alb = irisAlbedoTex; var albPx = alb.GetPixels(0); int aw = alb.width, ah = alb.height;
+        float Alb(Vector2 uv) { int x = Mathf.Clamp((int)(uv.x * aw), 0, aw - 1), y = Mathf.Clamp((int)(uv.y * ah), 0, ah - 1); return albPx[y * aw + x].grayscale; }
+        // camera rays: exact refraction to the iris plane, lashes in front attenuate, opaque occluders keep the raster pixel
+        var add = new float[lum.Length]; var rtD = new RenderTexture(a.width, a.height, 24); cam.targetTexture = rtD;
+        for (int y = 0; y < a.height; y++)
+        {
+            for (int x = 0; x < a.width; x++)
+            {
+                var ray = cam.ScreenPointToRay(new Vector3(x + 0.5f, y + 0.5f, 0));
+                var o = st.eye.InverseTransformPoint(ray.origin); var d = st.eye.InverseTransformDirection(ray.direction).normalized;
+                if (!ForwardIris.ToIris(e, o, d, out var pI, out var T, out var cosA, out var tA)) continue;
+                var pA = st.eye.TransformPoint(o + d * tA);
+                float occ = ForwardIris.Occlusion(ray.origin, pA, lashes, lid, e.lashT); if (occ <= 0) continue;
+                var r2 = new Vector2(pI.x, pI.y).magnitude; if (r2 > st.irisR * 1.08f) continue;
+                var uv = ForwardIris.Uv(e, pI);
+                float albedo = ForwardIris.InPupil(e, pI) ? a.pupilAlbedo : Alb(uv);
+                add[y * a.width + x] = occ * T * albedo * ForwardIris.Sample(Eb, N, uv);
+            }
+            if ((y & 31) == 0) yield return 0;
+        }
+        cam.targetTexture = null; rtD.Release();
+        // scale: the iris below the pupil as bright as in the ray-traced pass (only relative levels are compared)
+        float ibF = new Pic { v = add, w = a.width, h = a.height, unity = true }.IrisBelow();
+        float K = rtIrisBelow > 0 ? rtIrisBelow / ibF : 1f / ibF;
+        for (int i = 0; i < lum.Length; i++) lum[i] += K * add[i];
+        // maps + shadow factor along the pupil edge (iris side), angles in the SMI picture (mirrored; 0 = image right, 90 = up)
+        string pre = Path.Combine(a.outDir, $"{a.tag}_fw_{vb}");
+        SaveMap(Eb, N, pre + "_irisE.png"); SaveMap(E0b, N, pre + "_irisE0.png");
+        var fac = new float[N * N]; for (int i = 0; i < fac.Length; i++) fac[i] = E0b[i] > 1e-12f ? Eb[i] / E0b[i] : 0; SaveMap(fac, N, pre + "_shadowfactor.png", 1f);
+        var lines = new List<string> { "angle_picture_deg,picture_x,picture_y,shadow_factor,E_rel" };
+        float eMax = E0b.Max(); var rtC = new RenderTexture(a.width, a.height, 24); cam.targetTexture = rtC;
+        for (int deg = 0; deg < 360; deg += 5)
+        {
+            float an = deg * Mathf.Deg2Rad; var pE = new Vector3(e.pupilC.x + (e.pupilR + 0.15f) * Mathf.Cos(an), e.pupilC.y + (e.pupilR + 0.15f) * Mathf.Sin(an), -e.irisZ);
+            var uv = ForwardIris.Uv(e, pE); var sp = cam.WorldToScreenPoint(st.eye.TransformPoint(pE));
+            float xp = (W0 - 1) - sp.x * W0 / a.width, yp = H0 - sp.y * H0 / a.height;
+            float ang = Mathf.Atan2(-(yp - PupilPic.y), xp - PupilPic.x) * Mathf.Rad2Deg; if (ang < 0) ang += 360;
+            lines.Add($"{ang:F1},{xp:F1},{yp:F1},{ForwardIris.Sample(fac, N, uv):F4},{ForwardIris.Sample(E0b, N, uv) / Mathf.Max(1e-12f, eMax):F4}");
+        }
+        cam.targetTexture = null; rtC.Release();
+        File.WriteAllLines(pre + "_pupil_edge_shadow.csv", lines);
+        Debug.Log($"ForwardIris {vb}: K {K:G4}, maps + pupil-edge shadow factor -> {pre}_*");
+    }
+
+    static void SaveMap(float[] m, int N, string path, float max = -1)
+    {
+        float mx = max > 0 ? max : Mathf.Max(1e-12f, m.Max()); var t = new Texture2D(N, N, TextureFormat.RGB24, false); var c = new Color[N * N];
+        for (int i = 0; i < c.Length; i++) { float g = Mathf.Clamp01(m[i] / mx); c[i] = new Color(g, g, g, 1); }
+        t.SetPixels(c); t.Apply(); File.WriteAllBytes(path, t.EncodeToPNG());
+    }
 
     static void SetVariant(string v, HeadRigState st, MeshFilter lashMf)
     {
@@ -430,7 +579,7 @@ public class ShadowMatchJob : IIrisJob
 
     [Serializable] class TargetJson { public DProf darkening_profile_above_pupil; }
     [Serializable] class DProf { public int start_row; public float[] mean_gray; }
-    static readonly int[] BandCols = { 150, 350, 566, 780, 1000, 1200 };
+
 
     // picture-space accessor (1451 x 1080, mirrored like the SMI video, y down) over an image of size w x h
     class Pic
@@ -443,16 +592,31 @@ public class ShadowMatchJob : IIrisJob
             else { x = Mathf.Clamp(Mathf.RoundToInt(xp * w / W0), 0, w - 1); y = Mathf.Clamp(Mathf.RoundToInt(yp * h / H0), 0, h - 1); }
             return v[y * w + x];
         }
-        public float IrisBelow() { var l = new List<float>(); for (int y = 775; y < 860; y += 2) for (int x = 491; x < 642; x += 2) l.Add(At(x, y)); l.Sort(); return Mathf.Max(1e-9f, l[l.Count / 2]); }
-        public float[] ColProfile() { var r = new float[253]; float k = IrisBelow(); for (int i = 0; i < 253; i++) { float s = 0; for (int x = 491; x <= 641; x++) s += At(x, 253 - i); r[i] = s / 151f / k; } return r; }
+        // iris below the pupil (target-relative; BN: rows 775-860, cols 491-641)
+        public float IrisBelow()
+        {
+            int y0 = Mathf.RoundToInt(PupilPic.y + PupilR + 0.045f * Rl), y1 = Mathf.RoundToInt(Mathf.Min(PupilPic.y + PupilR + 0.26f * Rl, LimbusPic.y + 0.9f * Rl));
+            int x0 = Mathf.RoundToInt(PupilPic.x - 0.19f * Rl), x1 = Mathf.RoundToInt(PupilPic.x + 0.19f * Rl);
+            var l = new List<float>(); for (int y = y0; y < y1; y += 2) for (int x = x0; x < x1; x += 2) l.Add(At(x, y)); l.Sort(); return Mathf.Max(1e-9f, l[l.Count / 2]);
+        }
+        // pupil-column darkening profile: from the row above the pupil top upward, cols pupil x +- 0.19 limbus R
+        public float[] ColProfile()
+        {
+            int top = Mathf.RoundToInt(PupilPic.y - PupilR) - 1, n = Mathf.Max(10, top); int x0 = Mathf.RoundToInt(PupilPic.x - 0.19f * Rl), x1 = Mathf.RoundToInt(PupilPic.x + 0.19f * Rl);
+            var r = new float[n]; float k = IrisBelow(); for (int i = 0; i < n; i++) { float s = 0; for (int x = x0; x <= x1; x++) s += At(x, top - i); r[i] = s / (x1 - x0 + 1) / k; } return r;
+        }
         // band under the lid margin at column x: margin = darkest (smoothed) row in the lid zone; profile y0-30..y0+120 / median(y0+90..y0+120)
         public (int y0, float min, int width) Band(int x)
         {
-            var c = new float[1080]; for (int y = 0; y < 1080; y++) { float s = 0; for (int dx = -6; dx <= 6; dx++) s += At(x + dx, y); c[y] = s / 13f; }
-            var sm = new float[1080]; for (int y = 4; y < 1076; y++) { float s = 0; for (int d = -4; d <= 4; d++) s += c[y + d]; sm[y] = s / 9f; }
-            int hi = (x > 300 && x < 830) ? 250 : 520, y0 = 120; for (int y = 120; y < hi; y++) if (sm[y] < sm[y0]) y0 = y;
-            var refL = new List<float>(); for (int y = y0 + 90; y <= Mathf.Min(1075, y0 + 120); y++) refL.Add(sm[y]); refL.Sort(); float rf = Mathf.Max(1e-9f, refL[refL.Count / 2]);
-            float mn = 9; int wdt = 0; for (int y = Mathf.Max(4, y0 - 30); y <= Mathf.Min(1075, y0 + 120); y++) { float q = sm[y] / rf; mn = Mathf.Min(mn, q); if (q < 0.8f) wdt++; }
+            int Hh = Mathf.RoundToInt(H0);
+            var c = new float[Hh]; for (int y = 0; y < Hh; y++) { float s = 0; for (int dx = -6; dx <= 6; dx++) s += At(x + dx, y); c[y] = s / 13f; }
+            var sm = new float[Hh]; for (int y = 4; y < Hh - 4; y++) { float s = 0; for (int d = -4; d <= 4; d++) s += c[y + d]; sm[y] = s / 9f; }
+            int lo = Mathf.Max(10, Mathf.RoundToInt(LidYc - 0.27f * Rl));
+            int hi = Mathf.Abs(x - PupilPic.x) < 1.05f * PupilR ? Mathf.RoundToInt(PupilPic.y - PupilR) - 3 : Mathf.RoundToInt(PupilPic.y + 0.04f * Rl);
+            hi = Mathf.Clamp(hi, lo + 5, Hh - 130);
+            int y0 = lo; for (int y = lo; y < hi; y++) if (sm[y] < sm[y0]) y0 = y;
+            var refL = new List<float>(); for (int y = y0 + 90; y <= Mathf.Min(Hh - 5, y0 + 120); y++) refL.Add(sm[y]); refL.Sort(); float rf = Mathf.Max(1e-9f, refL[refL.Count / 2]);
+            float mn = 9; int wdt = 0; for (int y = Mathf.Max(4, y0 - 30); y <= Mathf.Min(Hh - 5, y0 + 120); y++) { float q = sm[y] / rf; mn = Mathf.Min(mn, q); if (q < 0.8f) wdt++; }
             return (y0, mn, wdt);
         }
     }
@@ -463,8 +627,8 @@ public class ShadowMatchJob : IIrisJob
         var tt = new Texture2D(2, 2); tt.LoadImage(File.ReadAllBytes(a.targetPng));
         var tp = tt.GetPixels32(); var tv = new float[tp.Length]; for (int i = 0; i < tp.Length; i++) tv[i] = tp[(tt.height - 1 - i / tt.width) * tt.width + i % tt.width].r;   // row 0 = top
         var real = new Pic { v = tv, w = tt.width, h = tt.height, unity = false };
-        var tj = JsonUtility.FromJson<TargetJson>(File.ReadAllText(a.targetJson));
-        float kReal = real.IrisBelow(); var realProf = tj.darkening_profile_above_pupil.mean_gray.Select(g => g / kReal).ToArray();
+        var realProf = real.ColProfile();
+        var BandCols = BandColsFor();
         var realBand = BandCols.Select(x => real.Band(x)).ToArray();
         var rows = new List<string> { "| # | LED d (mm) | variant | ambient (share of iris-below) | profile RMSE 0-150 px | @0 | @60 | @150 | " + string.Join(" | ", BandCols.Select(x => $"x{x} min/width")) + " | score |",
                                       "|---|---|---|---|---|---|---|---|" + string.Concat(BandCols.Select(_ => "---|")) + "---|",
@@ -510,7 +674,7 @@ public class ShadowMatchJob : IIrisJob
                     var lum = new float[lumL.Length]; for (int i = 0; i < lum.Length; i++) lum[i] = lumL[i] + g * ambient[v][i];
                     var pc = new Pic { v = lum, w = a.width, h = a.height, unity = true };
                     var pr = pc.ColProfile(); var bd = BandCols.Select(x => pc.Band(x)).ToArray();
-                    float rm = Mathf.Sqrt(Enumerable.Range(0, 151).Average(i => (pr[i] - realProf[i]) * (pr[i] - realProf[i])));
+                    float rm = Mathf.Sqrt(Enumerable.Range(0, Mathf.Min(151, Mathf.Min(pr.Length, realProf.Length))).Average(i => (pr[i] - realProf[i]) * (pr[i] - realProf[i])));
                     float be = Enumerable.Range(0, BandCols.Length).Average(i => Mathf.Abs(bd[i].min - realBand[i].min) + Mathf.Abs(bd[i].width - realBand[i].width) / 60f);
                     if (rm + be < score) { score = rm + be; rmse = rm; bandErr = be; pic = pc; prof = pr; band = bd; wBest = wa; }
                 }
