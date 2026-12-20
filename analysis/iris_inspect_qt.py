@@ -361,7 +361,7 @@ def grad_edge_boundary(img,cx,cy,A,B,phi,glint_th=200,win=28,min_grad=1.5,nang=3
         pts.append((cx+rstar*np.cos(th),cy+rstar*np.sin(th))); gm.append(False)
     return np.array(pts,float), np.array(gm,bool)
 
-def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_pct=8, flatten=False, flat_strength=1.0, manual_up=None, flat_scope="global", conf_thr=35, depth_scale=200, boundary="gradient", track_manual=False, track_base=0.0, grad_win=28, grad_min=1.5, limbus=True, he_shape=None, he_ver="2008", center="detector", compare=False, spike_px=6.0, lid_band=6.0, min_conf=0.55, prev_el=None, limbus_cal=None, shape_corr=None):
+def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_pct=8, flatten=False, flat_strength=1.0, manual_up=None, flat_scope="global", conf_thr=35, depth_scale=200, boundary="gradient", track_manual=False, track_base=0.0, grad_win=28, grad_min=1.5, limbus=True, he_shape=None, he_ver="2008", center="detector", compare=False, spike_px=6.0, lid_band=6.0, min_conf=0.55, prev_el=None, limbus_cal=None, shape_corr=None, lower="auto", manual_lo=None):
     raw=gray                                       # keep the ORIGINAL (pre-flatten) for confidence scoring
     sm=cv2.resize(gray,None,fx=SCALE,fy=SCALE,interpolation=cv2.INTER_AREA)
     r=det.detect(sm); el=r.get('ellipse',{}); conf=r.get('confidence',0)
@@ -453,6 +453,10 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
             # hand-drawn lids where the lid crosses the pupil: mean 5.1 % of edge points (He 8.3 %, slit 21 %).
             cc,_n=_LM.pupil_cut(pts,cx,cy,Rr,min_deficit=6.0)
             up=_LM.combine(up,cc,cx)
+    # LOWER lid (2026-12-20): 'auto' = He's lower lid (only computed in the He/margin modes), 'off' = none,
+    # a hand-placed lower lid (manual_lo coefficients) overrides both
+    if manual_lo is not None: lo=np.asarray(manual_lo,float)
+    elif lower=="off": lo=None
     def _occluded(p_,g_):
         """MISSING mask for any boundary: glare, weak edge (gradient), and the eyelids above/below."""
         xi=np.clip(p_[:,0].astype(int),0,gray.shape[1]-1); yi=np.clip(p_[:,1].astype(int),0,gray.shape[0]-1)
@@ -759,6 +763,13 @@ class Main(W.QMainWindow):
         self._add(f4,None,self.cbUseManual)
         self.cbTrackLid=W.QCheckBox("   track manual lid with eyelid"); self.cbTrackLid.setChecked(True); self.cbTrackLid.stateChanged.connect(self.redraw)
         self._add(f4,None,self.cbTrackLid)
+        # LOWER lid (2026-12-20): auto (He) / off / manual (click points like the upper lid; right-click undoes)
+        self.cbLower=W.QComboBox(); self.cbLower.addItems(["auto [He]","off","manual"]); self.cbLower.currentIndexChanged.connect(self.redraw)
+        self._add(f4,"lower lid",self.cbLower)
+        self.manual_lo_pts=[]; self.manual_lo=None
+        bplo=W.QPushButton("✎ place LOWER lid"); bplo.setCheckable(True); bplo.toggled.connect(self._lowerToggle); self.bPlaceLo=bplo
+        bclo=W.QPushButton("clear"); bclo.clicked.connect(self._lowerClear)
+        self._add(f4,"manual lower",self._row2(bplo,bclo))
         self.lblLidNote=hint(f4)
         sv.addWidget(g4)
 
@@ -957,6 +968,8 @@ class Main(W.QMainWindow):
         self.spMin.setValue(pa.get("pupil_size_min",20)); self.spMax.setValue(pa.get("pupil_size_max",250))
         self._setMode(pa.get("eyelid_mode","margin")); self.cbScope.setCurrentText(pa.get("flatten_scope","global")); self.cbBound.setCurrentText(pa.get("boundary","gradient")); self.cbTrackLid.setChecked(pa.get("track_manual_lid",True)); self.cbUseManual.setChecked(pa.get("use_manual_lid",True))
         self.cbFlat.setChecked(pa.get("flatten",False)); self.cbConf.setChecked(pa.get("confidence_zones",False))
+        ll=pa.get("lower_lid",{}) or {}; self.manual_lo_pts=[tuple(pt) for pt in ll.get("points",[])]; self._fitLower()
+        self.cbLower.blockSignals(True); self.cbLower.setCurrentText(ll.get("mode","auto [He]")); self.cbLower.blockSignals(False)
         ml=pa.get("manual_lid",{}); self.manual_pts=[tuple(pt) for pt in ml.get("points",[])]; self._fitManual()
         if self.manual_up is not None and lidref(): self._need_base=False   # reuse the real click-frame patch
         elif self.manual_up is None: self.lid_ref=None; self._need_base=False
@@ -1195,11 +1208,30 @@ class Main(W.QMainWindow):
                     he_ver="2009" if self.cbHeVer.currentIndex()==1 else "2008",
                     center=self.cbCenter.currentText(),        # compare: only the live view (see redraw)
                     spike_px=float(self.slSpike.value()),lid_band=float(self.slLidBand.value()),
-                    min_conf=self.slMinConf.value()/100.0)
+                    min_conf=self.slMinConf.value()/100.0,
+                    lower={"off":"off"}.get(self.cbLower.currentText(),"auto"),
+                    manual_lo=self.manual_lo if self.cbLower.currentText()=="manual" else None)
     def _row2(self,a,b):
         w=W.QWidget(); h=W.QHBoxLayout(w); h.setContentsMargins(0,0,0,0); h.addWidget(a,2); h.addWidget(b,1); return w
     # ---- manual lid placement (human-in-the-loop) ----
+    def _lowerToggle(self,on):
+        self.bPlaceLo.setText("✎ placing LOWER… (click pts)" if on else "✎ place LOWER lid")
+        if on and self.bPlaceLid.isChecked(): self.bPlaceLid.setChecked(False)
+    def _fitLower(self):
+        if len(self.manual_lo_pts)>=3:
+            xs=np.array([q[0] for q in self.manual_lo_pts],float); ys=np.array([q[1] for q in self.manual_lo_pts],float)
+            try: self.manual_lo=np.polyfit(xs,ys,2)
+            except Exception: self.manual_lo=None
+        elif len(self.manual_lo_pts)==2:
+            xs=np.array([q[0] for q in self.manual_lo_pts],float); ys=np.array([q[1] for q in self.manual_lo_pts],float)
+            self.manual_lo=np.r_[0.0,np.polyfit(xs,ys,1)]
+        else: self.manual_lo=None
+    def _lowerClear(self,*_):
+        self.manual_lo_pts=[]; self.manual_lo=None
+        if self.cbLower.currentText()=="manual": self.cbLower.setCurrentIndex(0)
+        self.redraw()
     def _manualToggle(self,on):
+        if on and getattr(self,'bPlaceLo',None) is not None and self.bPlaceLo.isChecked(): self.bPlaceLo.setChecked(False)
         self.bPlaceLid.setText("✎ placing… (click pts)" if on else "✎ place lid (click pts)")
     def _manualClear(self,*_):
         self.manual_pts=[]; self.manual_up=None; self.manual_base=0.0; self._need_base=False; self.lid_ref=None; self.redraw()
@@ -1279,6 +1311,13 @@ class Main(W.QMainWindow):
             self._panstart=(e.pos().x(),e.pos().y(),cx,cy); return
         ix,iy=self._labelToImg(e.pos().x(),e.pos().y())
         if ix is None: return
+        if self.bPlaceLo.isChecked():                          # placing the LOWER lid
+            if e.button()==C.Qt.RightButton:
+                if self.manual_lo_pts: self.manual_lo_pts.pop()
+            else: self.manual_lo_pts.append((ix,iy))
+            self._fitLower()
+            if self.manual_lo is not None and self.cbLower.currentText()!="manual": self.cbLower.setCurrentText("manual")
+            self.redraw(); return
         if not self.bPlaceLid.isChecked() and e.button()==C.Qt.LeftButton and self._manualOn() and self.manual_pts:
             dx,dy=(self._lidShift[:2] if (self.cbTrackLid.isChecked() and self.lid_ref is not None) else (0.0,0.0))
             xs=[q[0] for q in self.manual_pts]
@@ -1785,6 +1824,11 @@ class Main(W.QMainWindow):
                 for x,y in zip(xr,np.polyval(drawcurve,xr).astype(int)):
                     if 0<=y<vis.shape[0]: cv2.circle(vis,(x,y),1,(255,0,255),-1)
             for (mx,my) in self.manual_pts: cv2.circle(vis,(int(mx),int(my)),3,(255,120,200),-1)  # original anchor pts
+            for (mx,my) in getattr(self,'manual_lo_pts',[]): cv2.circle(vis,(int(mx),int(my)),4,(255,120,200),-1)  # lower-lid clicks
+            if self.cbLower.currentText()=="manual" and self.manual_lo is not None:     # hand-placed lower lid: magenta
+                xr=np.arange(int(a['cx']-1.3*a['Rr']),int(a['cx']+1.3*a['Rr']))
+                for x,y in zip(xr,np.polyval(self.manual_lo,xr).astype(int)):
+                    if 0<=y<vis.shape[0]: cv2.circle(vis,(x,y),1,(255,0,255),-1)
             q="" if a.get('clean',True) else "   [low quality]"
             self.lblNC.setText("non-circularity: %s %%%s"%(("%.1f"%a['nc'] if np.isfinite(a['nc']) else "--"),q))
             self.lblDia.setText("diameter: %s px"%("%.0f"%a['dia'] if np.isfinite(a['dia']) else "--"))
@@ -1936,6 +1980,7 @@ class Main(W.QMainWindow):
                       "center_method":self.cbCenter.currentText(),"compare_boundary":self.cbCompare.isChecked(),"blink_margin":self.slBlinkPad.value(),"spike_tol_px":self.slSpike.value(),"lid_margin_px":self.slLidBand.value(),"detector_min_conf_pct":self.slMinConf.value(),"shape_correction":self.cbShapeCorr.isChecked(),
                       "show_other_boundary":self.cbShowAlt.isChecked(),"show_centers":self.cbShowCtrs.isChecked(),
                       "pupil_size_min":self.spMin.value(),"pupil_size_max":self.spMax.value(),
+                      "lower_lid":{"mode":self.cbLower.currentText(),"points":[[round(float(x),1),round(float(y),1)] for x,y in self.manual_lo_pts]},
                       "manual_lid":{"active":self.manual_up is not None,"n_points":len(self.manual_pts),"placing":self.bPlaceLid.isChecked(),
                                     "points":[[round(float(x),1),round(float(y),1)] for x,y in self.manual_pts],
                                     "up_coef":[float(c) for c in self.manual_up] if self.manual_up is not None else None,
