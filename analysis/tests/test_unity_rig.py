@@ -26,7 +26,12 @@ def test_shadow_mode_reported():
 
 # ---------------- Task 2: the official HDRP eye at anatomical scale ----------------
 
-EYE = {"width": 720, "height": 540, "camDist": 60.0, "camFovDeg": 30.0, "eyeR": 12.0, "pupilR": 2.5}
+# Eye-geometry tests light the eye with one LED in front of it, slightly below the axis, inside the eye cup.
+# (The plan's default rim LEDs, 18 mm from the eye centre at pupil height, lie behind the cornea apex plane and
+# light the front of the eye only at grazing angles: the iris is too dark to measure.)
+FRONT_LED = [{"name": "LED_front", "x": 0.0, "y": -7.0, "z": -19.5, "size": 1.0, "intensity": 120.0}]
+EYE = {"width": 720, "height": 540, "camDist": 60.0, "camFovDeg": 30.0, "eyeR": 12.0, "pupilR": 2.5,
+       "leds": FRONT_LED}
 
 
 def focal_px(p):
@@ -64,13 +69,22 @@ def find_pupil_iris(img):
     row = img[int(round(pc[0])) - 2: int(round(pc[0])) + 3].mean(axis=0)
     x0, x1 = xs.min(), xs.max()
     iris_level = np.median(np.r_[row[max(x0 - int(0.3 * pd), 0): x0 - 2], row[x1 + 3: x1 + int(0.3 * pd)]])
-    thr = 0.5 * (iris_level + sclera_level)
-    left = x0 - 1
-    while left > 0 and row[left] < thr:
-        left -= 1
-    right = x1 + 1
-    while right < w - 1 and row[right] < thr:
-        right += 1
+    win = int(0.3 * pd)
+
+    def edge(start, step):
+        """walk out from the pupil to the dark limbal ring, then to half-way up to the local sclera level."""
+        i = start
+        while 0 < i < w - 1 and row[i] >= 0.3 * iris_level:
+            i += step
+        ring = row[i]
+        j = np.clip(i + step * win, 0, w - 1)
+        seg = row[min(i, j): max(i, j) + 1]
+        sclera = seg.max()
+        while 0 < i < w - 1 and row[i] < ring + 0.5 * (sclera - ring):
+            i += step
+        return i
+
+    left, right = edge(x0 - 1, -1), edge(x1 + 1, +1)
     iw = right - left - 1                 # iris (+ pupil) width on the row through the pupil centre
     return pc, pd, iw, (left, right)
 
@@ -195,3 +209,46 @@ def test_extreme_gaze_no_artifacts():
         bad = eye & above_margin(p, info)
         assert bad.sum() == 0, f"gazeY {gy}: {bad.sum()} eye pixels above the margin curve"
         assert lid.sum() > 0
+
+
+# ---------------- Task 5: rim LEDs and the iris illumination map ----------------
+
+# The plan said "LEDs below the eye"; that cannot shadow the iris just below the margin: a ray from an iris point
+# below the margin to a light below it runs downward, away from the lid (checked: factor 1.000 everywhere). Light
+# from ABOVE-FRONT does: rays from points just below the margin graze up into the lip, while rays from the lower
+# iris pass in front of it. Two LEDs above the axis, in front of the cornea, inside the eye cup.
+LEDS_BAND = [{"name": "LED_high_a", "x": 5.0, "y": 6.0, "z": -22.5, "size": 1.0, "intensity": 300.0},
+             {"name": "LED_high_b", "x": 10.0, "y": 6.0, "z": -22.0, "size": 1.0, "intensity": 300.0}]
+
+
+def shadow_factor_local(out, name):
+    from unity_helpers import imread_exr
+    w = imread_exr(out / f"{name}_iris_withlid.exr")
+    n = imread_exr(out / f"{name}_iris_nolid.exr")
+    f = np.full(n.shape, np.nan, np.float32)
+    m = n > 0.2 * n.max()
+    f[m] = w[m] / n[m]
+    return f
+
+
+def test_shadow_band_below_lid():
+    p = {**EYE, **LID, "leds": LEDS_BAND}
+    out, info = render(p, "t5_band")
+    assert info["illumination"] == "t5_band_iris_withlid.exr / t5_band_iris_nolid.exr"
+    f = shadow_factor_local(out, "t5_band")
+    edge = lid_edge_rows(p, info)
+    c = p["width"] // 2
+    e = int(np.ceil(edge[c]))
+    band = f[e + 1: e + 16, c - 3: c + 4]                 # ~0.7 mm just below the margin, centre columns
+    assert np.nanmin(band) < 0.5, f"no shadow band below the lid (min factor {np.nanmin(band):.3f})"
+    lower = f[p["height"] // 2:, :]
+    lower = lower[np.isfinite(lower)]
+    assert lower.size > 1000
+    assert np.percentile(lower, 5) > 0.95, f"lower iris shadowed: 5th percentile {np.percentile(lower, 5):.3f}"
+
+
+def test_led_outside_cup_rejected():
+    bad = [{"name": "LED_behind", "x": 0.0, "y": 0.0, "z": 30.0, "size": 1.0, "intensity": 300.0}]
+    rc, log = render({**EYE, "leds": bad}, "t5_badled", expect_fail=True)
+    assert rc != 0
+    assert "LED_behind" in log and "outside the eye cup" in log

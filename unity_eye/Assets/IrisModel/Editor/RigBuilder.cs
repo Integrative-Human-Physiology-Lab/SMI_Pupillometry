@@ -44,9 +44,7 @@ public static class RigBuilder
         cam.transform.localRotation = Quaternion.identity;     // looks along +z at the eye; +x = image right
         GoggleBuilder.Build(p, root.transform, out _);
         LidBuilder.Build(p, root.transform, g.apexR, HdrpUtil.Lit(new Color(0.75f, 0.62f, 0.58f), 0.3f, 0f, true));
-        // provisional light (the goggle's LEDs come in Task 5): in front of the eye, slightly below the axis
-        // (behind the mirror plane, like IR room light through the visor; the plate casts no shadow)
-        HdrpUtil.PointLight("KeyLight", new Vector3(0, -6, -32), 400f, 1f, rayTraced, root.transform);
+        LedBuilder.Build(p, root.transform, rayTraced);
         Last = g;
         return root;
     }

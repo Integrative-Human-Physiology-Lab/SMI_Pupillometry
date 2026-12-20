@@ -21,6 +21,7 @@ public static class RenderHarness
         public float renderSeconds;
         // geometry of the built rig (mm, px)
         public float eyeScale, irisR, irisZ, corneaApexR, camFocalPx;
+        public string illumination;   // "<name>_iris_withlid.exr / <name>_iris_nolid.exr" = the lid shadow factor
     }
 
     public static void RenderFromJson()
@@ -82,6 +83,38 @@ public static class RenderHarness
         foreach (var s in saved) { s.r.sharedMaterial = s.m; s.r.enabled = s.on; }
     }
 
+    // the iris illumination map: the eye with a neutral uniform albedo (iris and pupil white, sclera black, flat
+    // normals, no limbal ring), direct specular off (no glints), everything else hidden from the camera but still
+    // casting shadows; rendered with the lid (withlid) and without it (nolid), linear HDR, from VirtualCam.
+    // withlid / nolid = the lid's shadow factor on the iris.
+    static void WriteIllumination(RigParams p, Transform root, RenderInfo info)
+    {
+        var cam = root.Find("VirtualCam").GetComponent<Camera>();
+        var eyeR = root.Find("Eye").GetComponentInChildren<MeshRenderer>();
+        var eyeMat = eyeR.sharedMaterial;
+        var illum = new Material(eyeMat);
+        RigBuilder.MakeIllumination(illum);
+        eyeR.sharedMaterial = illum;
+        var lid = root.Find("Lid").GetComponentsInChildren<MeshRenderer>();
+        var saved = new System.Collections.Generic.List<(Renderer r, bool on, UnityEngine.Rendering.ShadowCastingMode mode)>();
+        foreach (var r in root.GetComponentsInChildren<Renderer>(true))
+        {
+            saved.Add((r, r.enabled, r.shadowCastingMode));
+            if (r == eyeR) continue;
+            if (r.transform.IsChildOf(root.Find("Goggles/HotMirror"))) r.enabled = false;
+            else r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly;
+        }
+        HdrpUtil.SetCameraSpecular(cam, false);
+        string a = p.name + "_iris_withlid.exr", b = p.name + "_iris_nolid.exr";
+        HdrpUtil.SaveExr(HdrpUtil.RenderFloat(cam, p.width, p.height, p.accum), p.width, p.height, Path.Combine(p.outDir, a));
+        foreach (var r in lid) r.enabled = false;
+        HdrpUtil.SaveExr(HdrpUtil.RenderFloat(cam, p.width, p.height, p.accum), p.width, p.height, Path.Combine(p.outDir, b));
+        HdrpUtil.SetCameraSpecular(cam, true);
+        foreach (var s in saved) { s.r.enabled = s.on; s.r.shadowCastingMode = s.mode; }
+        eyeR.sharedMaterial = eyeMat;
+        info.illumination = a + " / " + b;
+    }
+
     public static RenderInfo Render(RigParams p)
     {
         var t0 = DateTime.Now;
@@ -111,6 +144,7 @@ public static class RenderHarness
         HdrpUtil.SavePng(px, p.width, p.height, Path.Combine(p.outDir, p.name + "_lit.png"));
 
         if (p.writeSeg) WriteSeg(p, root.transform, cam);
+        if (p.writeIllumination) WriteIllumination(p, root.transform, info);
 
         info.renderSeconds = (float)(DateTime.Now - t0).TotalSeconds;
         File.WriteAllText(Path.Combine(p.outDir, p.name + "_info.json"), JsonUtility.ToJson(info, true));

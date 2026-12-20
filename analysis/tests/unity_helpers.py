@@ -83,8 +83,13 @@ def imread_gray(path: Path) -> np.ndarray:
 
 
 def imread_exr(path: Path) -> np.ndarray:
-    img = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
-    assert img is not None, f"cannot read {path}"
-    if img.ndim == 3:
-        img = img[..., :3].mean(axis=2)
-    return img.astype(np.float32)
+    """linear float image (mean of RGB) from an EXR (OpenEXR bindings: this OpenCV build has no EXR codec)."""
+    import OpenEXR
+    with OpenEXR.File(str(path)) as f:
+        ch = f.channels()
+        if "RGBA" in ch or "RGB" in ch:
+            px = (ch.get("RGBA") or ch.get("RGB")).pixels
+            img = px[..., :3].mean(axis=2)
+        else:
+            img = np.mean([ch[k].pixels for k in ("R", "G", "B") if k in ch], axis=0)
+    return np.asarray(img, dtype=np.float32)

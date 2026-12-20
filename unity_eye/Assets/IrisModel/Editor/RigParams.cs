@@ -40,6 +40,10 @@ public class RigParams
     public float lidGap = 0.3f;               // shell starts lidGap above the cornea apex sphere
     public float lidThick = 1.5f;             // shell (and lip) thickness
 
+    // ---- infrared LEDs (Task 5): small spherical lights, mm; empty = the two defaults (LedBuilder.Defaults) ----
+    public Led[] leds = new Led[0];
+
     // ---- outputs ----
     public bool writeSeg = true;              // <name>_seg.png: lid red, eye green, unlit (geometry checks)
+    public bool writeIllumination = true;     // <name>_iris_withlid.exr / _iris_nolid.exr (linear HDR, VirtualCam)
 }
