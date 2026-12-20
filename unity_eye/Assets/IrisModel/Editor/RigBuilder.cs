@@ -40,8 +40,8 @@ public static class RigBuilder
         var root = new GameObject("Rig");
         var eye = BuildEye(p, root.transform, out var g);
         var cam = HdrpUtil.MakeCamera("VirtualCam", p.camFovDeg, root.transform);
-        cam.transform.localPosition = new Vector3(0, 0, -p.camDist);
-        cam.transform.localRotation = Quaternion.identity;     // looks along +z at the eye; +x = image right
+        cam.transform.localPosition = new Vector3(0, p.camHeight, -p.camDist);
+        cam.transform.localRotation = Quaternion.Euler(-p.camPitchDeg, 0, 0);   // looks along +z at the eye; +x = image right
         GoggleBuilder.Build(p, root.transform, out _);
         LidBuilder.Build(p, root.transform, eye.GetComponentInChildren<MeshRenderer>(), HdrpUtil.Lit(new Color(0.75f, 0.62f, 0.58f), 0.3f, 0f, true));
         LedBuilder.Build(p, root.transform, rayTraced);

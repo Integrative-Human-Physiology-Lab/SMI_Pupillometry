@@ -5678,7 +5678,7 @@
     "m_Type": "UnityEditor.Rendering.HighDefinition.ShaderGraph.EyeData",
     "m_ObjectId": "60e13120709e4329af3515b50896a9c1",
     "m_MaterialType": 2,
-    "m_SubsurfaceScattering": true,
+    "m_SubsurfaceScattering": false,
     "m_IrisNormal": true
 }
 

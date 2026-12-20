@@ -24,13 +24,25 @@ public class RigParams
     public string irisLook = "ir";            // "ir": grey iris, black pupil, light sclera (like our IR frames); "sample": HDRP textures
 
     // ---- virtual camera (Task 2): straight in front of the eye, looking along +z ----
-    public float camDist = 60f;               // virtual camera to eye centre
-    public float camFovDeg = 30f;             // vertical field of view
+    public float camDist = 73f;               // virtual camera to eye centre (= plate-to-eye 38 + lens-to-plate 35)
+    public float camFovDeg = 13.5f;           // vertical field of view (BN frames: the iris spans ~half the 4:3 width)
+    public float camHeight = 0f;              // lens height above eye level (mm); SMI photos: at eye height
+    public float camPitchDeg = 0f;            // + looks up at the mirror/eye; SMI photos: no vertical tilt
 
     // ---- SMI goggles (Task 3) ----
-    public float mirrorDist = 20f;            // hot-mirror centre, in front of the eye along -z
+    public float mirrorDist = 38f;            // hot-mirror centre, in front of the eye along -z (in front of the eye cup)
     public float mirrorYawDeg = 45f;          // vertical plate turned about y; eye-side normal (sin, 0, cos)
     public float mirrorThick = 1f;            // plate thickness (back surface = plain glass, ~4 %)
+    public float mirrorW = 40f, mirrorH = 48f;  // clear plate, tall rectangle ...
+    public float mirrorCutCorner = 12f;       // ... with its nasal-bottom corner cut (mm along each edge)
+    public float mirrorReflectivity = 1f;     // IR reflectance of the front surface (0: no mirror image)
+
+    // ---- foam eye cup (the baffle: SideCam sees the eye only via the mirror) ----
+    public float cupFaceZ = -4f;              // where the cup meets the face
+    public float cupFrontZ = -21.9f;          // front wall of the cup (2 mm behind the plate's nasal edge)
+    public float cupAperture = 9.3f;          // radius of the opening in the front wall (the eye's mirror image passes)
+    public float cupRadius = 20f;             // inner radius of the cup's tube
+    public float cupWall = 8f;                // foam thickness
     public string camMode = "virtual";        // "virtual": camera straight in front (unflipped); "side": SideCam via the mirror
 
     // ---- upper lid (Task 4), head-fixed. Margin curve y = lidY0 - lidCurv*x^2 - lidTilt*x (virtual-camera frame) ----
@@ -42,6 +54,8 @@ public class RigParams
 
     // ---- infrared LEDs (Task 5): small spherical lights, mm; empty = the two defaults (LedBuilder.Defaults) ----
     public Led[] leds = new Led[0];
+    public bool ledAtLens = false;            // optional LED on a post beside the camera lens (rendered at its mirror image)
+    public float lensLedOffset = 6f;          // mm beside the lens, toward the face
 
     // ---- refraction spike (Task 6) ----
     public string eyeModel = "shader";        // "shader": HDRP eye shader; "geometric": sclera + refracting cornea mesh + iris disc

@@ -11,6 +11,7 @@ using System;
 using System.IO;
 using System.Linq;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 
 public static class RenderServer
@@ -52,15 +53,26 @@ public static class RenderServer
         if (!force && t - lastBeat < 1.0) return;
         lastBeat = t;
         hb.time = t;
-        WriteAtomic(Path.Combine(dir, "heartbeat.json"), JsonUtility.ToJson(hb));
+        try { WriteAtomic(Path.Combine(dir, "heartbeat.json"), JsonUtility.ToJson(hb)); }
+        catch (Exception) { }          // a client may be reading it right now: the next beat will do
     }
 
+    // write to <path>.tmp, then replace <path> (retried: on Windows a reader holding the file blocks the replace)
     static void WriteAtomic(string path, string text)
     {
         string tmp = path + ".tmp";
         File.WriteAllText(tmp, text);
-        if (File.Exists(path)) File.Delete(path);
-        File.Move(tmp, path);
+        for (int i = 0; ; i++)
+        {
+            try
+            {
+                if (File.Exists(path)) File.Replace(tmp, path, null);
+                else File.Move(tmp, path);
+                return;
+            }
+            catch (IOException) when (i < 50) { System.Threading.Thread.Sleep(10); }
+            catch (UnauthorizedAccessException) when (i < 50) { System.Threading.Thread.Sleep(10); }
+        }
     }
 
     static void Tick()
@@ -106,7 +118,15 @@ public static class RenderServer
         }
         finally
         {
-            if (!stopping) { hb.busy = ""; Beat(true); }
+            if (!stopping)
+            {
+                // free what the job created (meshes, textures, materials, render textures, probe captures): without
+                // this GPU memory grows job after job until the device hangs
+                try { EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single); } catch (Exception) { }
+                EditorUtility.UnloadUnusedAssetsImmediate(true);
+                GC.Collect();
+                hb.busy = ""; Beat(true);
+            }
             working = false;
         }
     }

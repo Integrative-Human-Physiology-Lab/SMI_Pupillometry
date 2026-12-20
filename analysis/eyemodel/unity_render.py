@@ -37,9 +37,19 @@ def project_locked(project: Path = PROJECT) -> bool:
         return True
 
 
+RIG_SOURCES = ("*.cs", "*.shadergraph", "*.asset")      # what a render depends on, under Assets/IrisModel
+
+
+def _rig_files(project: Path = PROJECT):
+    root = project / "Assets" / "IrisModel"
+    return sorted(f for pat in RIG_SOURCES for f in root.rglob(pat) if "SceneAssets" not in f.parts)
+
+
 def code_fingerprint(project: Path = PROJECT) -> str:
+    """hash of the rig's sources (C#, the eye shader graph, the HDRP settings asset): cached renders are invalidated
+    when any of them changes."""
     h = hashlib.sha1()
-    for f in sorted((project / "Assets" / "IrisModel").rglob("*.cs")):
+    for f in _rig_files(project):
         h.update(f.name.encode())
         h.update(f.read_bytes())
     return h.hexdigest()[:10]
@@ -140,9 +150,14 @@ def _pid_alive(pid: int) -> bool:
 
 def server_status() -> dict | None:
     """the server's heartbeat if it is alive (fresh within 5 s, or busy with a job and its process alive)."""
-    try:
-        hb = json.loads(HEARTBEAT.read_text())
-    except (OSError, ValueError):
+    hb = None
+    for _ in range(5):                       # the server may be replacing the file right now
+        try:
+            hb = json.loads(HEARTBEAT.read_text())
+            break
+        except (OSError, ValueError):
+            time.sleep(0.05)
+    if hb is None:
         return None
     if hb.get("state") == "stopped":
         return None
@@ -157,7 +172,7 @@ def server_status() -> dict | None:
 
 
 def _code_newer_than(t: float, project: Path) -> bool:
-    return any(f.stat().st_mtime > t for f in (project / "Assets" / "IrisModel").rglob("*.cs"))
+    return any(f.stat().st_mtime > t for f in _rig_files(project))
 
 
 def start_server(project: Path = PROJECT, timeout_s: int = STARTUP_TIMEOUT_S) -> dict:
@@ -271,9 +286,17 @@ def render(params: dict, name: str, timeout_s: int = 600, out_root: Path = RENDE
         elif project_locked(project):
             raise ProjectLocked(f"{project} is open in the Unity Editor; close it to render")
         return _render_one_shot(p, res, info_path, name, timeout_s, project)
-    start_server(project)
     (res["dir"] / f"{name}_params.json").write_text(json.dumps(p, indent=1))
-    wait_job(_submit(p, name), timeout_s, project)
+    for attempt in (1, 2):
+        start_server(project)
+        try:
+            wait_job(_submit(p, name), timeout_s, project)
+            break
+        except RuntimeError as e:
+            # the server can die with the GPU (device hung/removed when several Unity instances share it):
+            # restart it and retry the job once; a job's own error (.error) is not retried
+            if attempt == 2 or "render server died" not in str(e):
+                raise
     if not info_path.exists():
         raise RuntimeError(f"render job '{name}' reported done but wrote no {info_path.name}")
     res["info"] = json.loads(info_path.read_text())

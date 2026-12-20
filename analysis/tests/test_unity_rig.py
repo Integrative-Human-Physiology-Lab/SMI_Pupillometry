@@ -125,7 +125,7 @@ def eye_region(p):
 
 
 def test_side_cam_equals_flipped_virtual():
-    p = {**EYE, "gazeX": 10.0, "gazeY": 5.0}
+    p = {**EYE, "camDist": 73.0, "gazeX": 10.0, "gazeY": 5.0}      # default goggle geometry: lens-to-plate 35 mm
     out_v, info_v = render({**p, "camMode": "virtual"}, "t3_virtual")
     out_s, info_s = render({**p, "camMode": "side"}, "t3_side")
     assert info_v["camMode"] == "virtual" and info_s["camMode"] == "side"
@@ -134,6 +134,31 @@ def test_side_cam_equals_flipped_virtual():
     m = eye_region(p)
     c = ncc(s[m], np.fliplr(v)[m])
     assert c >= 0.95, f"side vs flipped virtual NCC {c:.3f} < 0.95"
+
+
+def test_side_cam_sees_eye_only_via_mirror():
+    """the foam eye cup blocks every direct line from SideCam to the eye: with the mirror's reflectivity at 0 (and
+    in the unlit segmentation, which hides the mirror) no eye pixel is visible from SideCam."""
+    p = {"width": 720, "height": 540, "camMode": "side", "mirrorReflectivity": 0.0, "leds": FRONT_LED}
+    out, info = render(p, "t3_side_nomirror")
+    lid, eye = seg_masks(out, "t3_side_nomirror")
+    assert eye.sum() == 0, f"{eye.sum()} eye pixels seen directly by SideCam"
+    lit = imread_gray(out / "t3_side_nomirror_lit.png")
+    assert lit.mean() < 2.0, f"something lit is visible without the mirror (mean {lit.mean():.2f})"
+
+
+def test_eye_cup_blocks_direct_view_wide_angle():
+    """with a wide SideCam field of view (70 deg) the eye would be in its direct view; the foam eye cup must block
+    every direct line: no eye pixels in the side segmentation (the mirror is hidden there)."""
+    p = {"width": 720, "height": 540, "camMode": "side", "camFovDeg": 70.0, "mirrorReflectivity": 0.0,
+         "leds": FRONT_LED, "writeIllumination": False}
+    out, info = render(p, "t3_side_wide")
+    lid, eye = seg_masks(out, "t3_side_wide")
+    assert eye.sum() == 0, f"{eye.sum()} eye pixels seen directly by SideCam (fov 70)"
+    p0 = {**p, "cupAperture": 30.0, "cupRadius": 30.0}       # control: without the cup wall the eye is visible
+    out0, _ = render(p0, "t3_side_wide_nocup")
+    _, eye0 = seg_masks(out0, "t3_side_wide_nocup")
+    assert eye0.sum() > 1000, "control failed: the eye is not in SideCam's wide view even without the cup"
 
 
 # ---------------- Task 4: the parameterized upper lid ----------------
@@ -235,8 +260,8 @@ def test_lid_rests_on_eye():
 # below the margin to a light below it runs downward, away from the lid (checked: factor 1.000 everywhere). Light
 # from ABOVE-FRONT does: rays from points just below the margin graze up into the lip, while rays from the lower
 # iris pass in front of it. Two LEDs above the axis, in front of the cornea, inside the eye cup.
-LEDS_BAND = [{"name": "LED_high_a", "x": 5.0, "y": 6.0, "z": -22.5, "size": 1.0, "intensity": 300.0},
-             {"name": "LED_high_b", "x": 10.0, "y": 6.0, "z": -22.0, "size": 1.0, "intensity": 300.0}]
+LEDS_BAND = [{"name": "LED_high_a", "x": 5.0, "y": 6.0, "z": -21.5, "size": 1.0, "intensity": 300.0},
+             {"name": "LED_high_b", "x": 10.0, "y": 6.0, "z": -21.0, "size": 1.0, "intensity": 300.0}]
 
 
 def shadow_factor_local(out, name):
@@ -263,6 +288,54 @@ def test_shadow_band_below_lid():
     lower = lower[np.isfinite(lower)]
     assert lower.size > 1000
     assert np.percentile(lower, 5) > 0.95, f"lower iris shadowed: 5th percentile {np.percentile(lower, 5):.3f}"
+
+
+def glints(lit_exr, pc, pr):
+    """centres of glints within 3 pupil radii of the pupil centre: peaks of the linear HDR image well above their
+    neighbourhood (a glint on bright sclera saturates an 8-bit image but stands out in HDR)."""
+    import scipy.ndimage as ndi
+    from unity_helpers import imread_exr
+    L = imread_exr(lit_exr)
+    med = ndi.median_filter(L, size=21)
+    pk = (L == ndi.maximum_filter(L, size=9)) & (L > 3 * np.maximum(med, 1e-4)) & (L > 0.5)
+    lab, n = ndi.label(ndi.binary_dilation(pk, iterations=2))
+    out = []
+    for c in ndi.center_of_mass(pk, lab, range(1, n + 1)):
+        if np.hypot(c[0] - pc[0], c[1] - pc[1]) < 3 * pr:
+            out.append(c)
+    return out
+
+
+def test_default_leds_glints_at_pupil_height():
+    """default rim LEDs (nasal and temporal, eye level): the iris is lit and there are two glints near pupil height,
+    one on each side of the pupil centre (as in BN frame 531)."""
+    p = {"width": 720, "height": 540, "lidY0": 6.0}       # lid well above the pupil: glints are not hidden
+    out, info = render(p, "t5_default_leds")
+    img = imread_gray(out / "t5_default_leds_lit.png")
+    pc, pd, iw, _ = find_pupil_iris(img)
+    pr = pd / 2
+    g = glints(out / "t5_default_leds_lit.exr", pc, pr)
+    left = [q for q in g if q[1] < pc[1] and abs(q[0] - pc[0]) < 0.4 * pr]
+    right = [q for q in g if q[1] > pc[1] and abs(q[0] - pc[0]) < 0.4 * pr]
+    assert left and right, f"glints {g} around pupil centre {pc} (r {pr:.1f} px)"
+    row = img[int(pc[0]) - 2: int(pc[0]) + 3].mean(axis=0)
+    iris = np.r_[row[int(pc[1] - 1.6 * pr): int(pc[1] - 1.2 * pr)], row[int(pc[1] + 1.2 * pr): int(pc[1] + 1.6 * pr)]]
+    assert np.median(iris) > 20, f"iris is dark (median {np.median(iris):.1f})"
+
+
+def test_lens_led_option():
+    """optional LED beside the camera lens (off by default; Valentin: the post is most likely the aim/focus linkage).
+    Rendered at its mirror image (the hot mirror reflects IR): it adds an on-axis corneal highlight, so the pupil
+    centre gets clearly brighter than without it. (Its highlight is broad and dim: the image is ~60 mm away.)"""
+    from unity_helpers import imread_exr
+    base = {"width": 720, "height": 540, "lidY0": 6.0}
+    out0, _ = render(base, "t5_default_leds")
+    pc, pd, iw, _ = find_pupil_iris(imread_gray(out0 / "t5_default_leds_lit.png"))
+    out, info = render({**base, "ledAtLens": True}, "t5_lens_led")
+    r, c, w = int(pc[0]), int(pc[1]), max(3, int(0.15 * pd))
+    a = imread_exr(out0 / "t5_default_leds_lit.exr")[r - w: r + w, c - w: c + w].mean()
+    b = imread_exr(out / "t5_lens_led_lit.exr")[r - w: r + w, c - w: c + w].mean()
+    assert b > a + 0.005 and b > 3 * a, f"pupil centre {a:.4f} -> {b:.4f} with the lens LED"
 
 
 def test_led_outside_cup_rejected():

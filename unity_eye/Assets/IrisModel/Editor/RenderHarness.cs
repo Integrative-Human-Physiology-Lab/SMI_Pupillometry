@@ -66,22 +66,25 @@ public static class RenderHarness
         }
         if (p.camMode != "virtual") throw new ArgumentException("camMode must be 'virtual' or 'side', got " + p.camMode);
         foreach (var r in goggles.Find("Housing").GetComponentsInChildren<MeshRenderer>())
-            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly;
+            r.enabled = false;                       // the housing casts no shadows; hidden from the virtual camera
         foreach (var r in mirror.GetComponentsInChildren<MeshRenderer>()) r.enabled = false;
         info.camMode = "virtual";
         return root.Find("VirtualCam").GetComponent<Camera>();
     }
 
-    // segmentation: lid red, eye green, both unlit; everything else hidden. Materials are restored afterwards.
+    // segmentation: lid red, eye green, both unlit; the eye cup black (it occludes); everything else hidden. Materials are restored afterwards.
     static void WriteSeg(RigParams p, Transform root, Camera cam)
     {
         var saved = new System.Collections.Generic.List<(Renderer r, Material m, bool on)>();
-        var red = HdrpUtil.Unlit(Color.red); var green = HdrpUtil.Unlit(Color.green);
+        var red = HdrpUtil.Unlit(Color.red); var green = HdrpUtil.Unlit(Color.green); var black = HdrpUtil.Unlit(Color.black);
         foreach (var r in root.GetComponentsInChildren<Renderer>(true))
         {
             saved.Add((r, r.sharedMaterial, r.enabled));
             bool lid = r.transform.IsChildOf(root.Find("Lid")), eye = r.transform.IsChildOf(root.Find("Eye"));
-            if (lid) r.sharedMaterial = red; else if (eye) r.sharedMaterial = green; else r.enabled = false;
+            var cup = root.Find("Goggles/EyeCup");
+            if (lid) r.sharedMaterial = red; else if (eye) r.sharedMaterial = green;
+            else if (cup != null && r.transform.IsChildOf(cup)) r.sharedMaterial = black;   // the cup still occludes
+            else r.enabled = false;
         }
         var px = HdrpUtil.RenderFloat(cam, p.width, p.height, 1);
         HdrpUtil.SavePng(px, p.width, p.height, Path.Combine(p.outDir, p.name + "_seg.png"));
