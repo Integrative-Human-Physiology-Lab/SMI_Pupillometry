@@ -827,6 +827,11 @@ class Main(W.QMainWindow):
         gov.addWidget(self._row(bt,be))
         # REVIEW: verdict / note on the shown frame; everything (settings per frame, views, notes) is recorded
         self.edNote=W.QLineEdit(); self.edNote.setPlaceholderText("note on this frame (Enter = note)"); gov.addWidget(self.edNote)
+        # timeline: make the settings shown at this frame run to the end of the clip (2026-12-20)
+        bFwd=W.QPushButton("▶ apply these settings to the END of the clip"); bFwd.clicked.connect(self._applyForward)
+        bFwd.setToolTip("Removes the settings keyframes AFTER this frame, so the settings in effect here apply from here\n"
+                        "to the end of the clip. The removed keyframes stay in history.jsonl (nothing is lost).")
+        gov.addWidget(bFwd)
         bOK=W.QPushButton("OK"); bOK.clicked.connect(lambda:self._review("OK"))
         bPr=W.QPushButton("problem"); bPr.clicked.connect(lambda:self._review("problem"))
         bNo=W.QPushButton("note"); bNo.clicked.connect(lambda:self._review("note")); self.edNote.returnPressed.connect(lambda:self._review("note"))
@@ -2183,6 +2188,19 @@ class Main(W.QMainWindow):
                 if new: fh.write(",".join(self.CSV_COLS)+"\n")
                 fh.write(",".join("" if x is None else str(x) for x in v)+"\n")
         except Exception: pass
+    def _applyForward(self):
+        """drop every settings keyframe after the current frame (logged), so the current settings run to the end."""
+        if not self.path or not getattr(self,'_tl',None): return
+        self._writeLive()                                  # make sure this frame's settings are a keyframe first
+        fr=int(self.fi); later=sorted(k for k in self._tl if k>fr)
+        if not later: self.lblStat.setText("no later keyframes: these settings already run to the end"); return
+        d=self._recDir(); now=C.QDateTime.currentDateTime().toString(C.Qt.ISODate)
+        with open(os.path.join(d,"history.jsonl"),"a") as f:
+            for k in later: f.write(json.dumps(dict(time=now,frame=k,removed_keyframe=k,reason="apply forward from frame %d"%fr,settings=self._tl[k]))+"\n")
+        for k in later: self._tl.pop(k)
+        tmp=os.path.join(d,"settings_timeline.json.tmp"); json.dump({str(a):b for a,b in sorted(self._tl.items())},open(tmp,"w"),indent=1)
+        os.replace(tmp,os.path.join(d,"settings_timeline.json"))
+        self._recInfo(); self.lblStat.setText("settings of frame %d now apply to the end (removed keyframes %s; kept in history)"%(fr,later))
     def _review(self,verdict):
         """the user's verdict / note on the shown frame, with the settings in effect (also -> REVIEW_LOG.csv)."""
         if not self.path: return
