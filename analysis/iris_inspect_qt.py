@@ -1782,15 +1782,20 @@ class Main(W.QMainWindow):
                 self.det.detect(cv2.resize(gj,None,fx=SCALE,fy=SCALE,interpolation=cv2.INTER_AREA))
     def goto(self,i):
         if self.cap is None: return
+        if self.playing and i>self.n-1:                # playing past the last frame: stop (2026-12-20)
+            self.togglePlay(); self.lblStat.setText("end of video (last frame %d)"%(self.n-1)); return
         i=int(max(0,min(self.n-1,i)));
         if i!=getattr(self,'_lastgoto',-99)+1: self._warm(i)   # jump -> warm the stateful detector first
-        self._lastgoto=i; self.fi=i
+        prev=self.fi; self._lastgoto=i; self.fi=i
         g=self.frame(i)
-        if g is None: return
+        if g is None:                                  # e.g. the container's last frame does not decode
+            self.fi=prev
+            if self.playing: self.togglePlay()
+            self.lblStat.setText("frame %d cannot be decoded: staying on frame %d (end of the readable video)"%(i,prev)); return
         self._followTimeline(i)                        # the settings in effect at this frame
         self.cur=g; self.redraw()
         self.slFrame.blockSignals(True); self.slFrame.setValue(i); self.slFrame.blockSignals(False)
-        self.lblFrame.setText("%d/%d"%(i,self.n)); self._drawTimeline()
+        self.lblFrame.setText("frame %d / last %d"%(i,self.n-1)); self._drawTimeline()   # both 0-based
     def onSlide(self,v):
         if v!=self.fi: self.goto(v)
     def togglePlay(self):
