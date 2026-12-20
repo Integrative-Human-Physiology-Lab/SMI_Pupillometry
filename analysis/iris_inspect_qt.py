@@ -780,13 +780,13 @@ class Main(W.QMainWindow):
         sv.addWidget(g4)
 
         # 5 · EDGE CONFIDENCE: how real is each edge point (radial contrast on the RAW frame)
-        g5=section("5 · EDGE CONFIDENCE  (amber = low)"); f5=W.QFormLayout(g5)
-        self.cbConf=W.QCheckBox("mark low-confidence points (amber)"); self.cbConf.stateChanged.connect(self.redraw)
+        g5=section("5 · EDGE CONFIDENCE  (white ring = low)"); f5=W.QFormLayout(g5)
+        self.cbConf=W.QCheckBox("mark low-confidence points (white rings)"); self.cbConf.stateChanged.connect(self.redraw)
         self._add(f5,None,self.cbConf)
         self.slConf,self.lblConfT=self._srow(f5,"   min edge contrast",5,90,35)
         hint(f5).setText("Edge contrast = iris just outside minus pupil just inside, measured on the RAW frame. "
-                         "Below the minimum = amber (edge reconstructed or uncertain). The threshold always feeds "
-                         "the high-confidence % readout, even when the amber marking is hidden.")
+                         "Below the minimum = white ring (edge reconstructed or uncertain). The threshold always feeds "
+                         "the high-confidence % readout, even when the marking is hidden.")
         sv.addWidget(g5)
 
         # DISPLAY: overlays only, never change the numbers
@@ -1795,7 +1795,7 @@ class Main(W.QMainWindow):
                     elif miss[j]:
                         if self.cbMiss.isChecked(): cv2.circle(vis,(int(px),int(py)),2,(0,0,255),-1)
                     elif showc and cpt is not None and cpt[j]==1:
-                        cv2.circle(vis,(int(px),int(py)),2,(0,170,255),-1)   # amber = low confidence (reconstructed)
+                        cv2.circle(vis,(int(px),int(py)),5,(255,255,255),1)  # WHITE RING = low confidence (2026-12-20: amber clashed with the orange 2nd method)
                     else: cv2.circle(vis,(int(px),int(py)),2,(0,255,0),-1)
             L=a.get('limbus')
             if L is not None and self.cbShowLimb.isChecked() and not delta_mode:
@@ -1843,7 +1843,7 @@ class Main(W.QMainWindow):
             self.lblNC.setText("non-circularity: %s %%%s"%(("%.1f"%a['nc'] if np.isfinite(a['nc']) else "--"),q))
             self.lblDia.setText("diameter: %s px"%("%.0f"%a['dia'] if np.isfinite(a['dia']) else "--"))
             self.lblCov.setText("coverage: %.0f %%  (red=missing)"%a['cov'])
-            self.lblHi.setText("high-confidence: %.0f %%  (amber=low)"%a.get('hiconf',0))
+            self.lblHi.setText("high-confidence: %.0f %%  (white ring = low)"%a.get('hiconf',0))
             L=a.get('limbus')
             self.lblLimb.setText("limbus: R %.0f px  (iris/pupil %.2f)  %s"%(L['R'],L['R']/a['Rr'],"CALIBRATED (pooled + eye track)" if L.get('calibrated') else "per-frame fit (no calibration here)") if L is not None else
                                  ("limbus: not calibrated at this frame (tracking gap); scale uses the recording R %.0f px"%a['limbus_R_rec'] if a.get('limbus_R_rec') else
