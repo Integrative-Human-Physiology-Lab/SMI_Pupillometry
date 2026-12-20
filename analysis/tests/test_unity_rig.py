@@ -120,3 +120,78 @@ def test_side_cam_equals_flipped_virtual():
     m = eye_region(p)
     c = ncc(s[m], np.fliplr(v)[m])
     assert c >= 0.95, f"side vs flipped virtual NCC {c:.3f} < 0.95"
+
+
+# ---------------- Task 4: the parameterized upper lid ----------------
+
+LID = {"lidY0": 2.0, "lidCurv": 0.015, "lidTilt": 0.0, "lidGap": 0.3, "lidThick": 1.5}
+
+
+def seg_masks(out, name):
+    """<name>_seg.png: lid red, eye green (unlit), everything else black."""
+    import cv2
+    seg = cv2.imread(str(out / f"{name}_seg.png"), cv2.IMREAD_COLOR).astype(int)
+    b, g, r = seg[..., 0], seg[..., 1], seg[..., 2]
+    return (r > 64) & (r > 2 * g) & (r > 2 * b), (g > 64) & (g > 2 * r) & (g > 2 * b)
+
+
+def lid_edge_rows(p, info):
+    """image row (continuous, row 0 = top) of the lid's lower edge for every image column: the lower of the
+    projected inner (r0) and outer (r1) margin edges. NaN where the lid has no margin."""
+    f, D, W, H = focal_px(p), p["camDist"], p["width"], p["height"]
+    r0 = info["corneaApexR"] + p["lidGap"]
+    r1 = r0 + p["lidThick"]
+    xs = np.linspace(-r1, r1, 4001)
+    ym = p["lidY0"] - p["lidCurv"] * xs ** 2 - p["lidTilt"] * xs
+    best = np.full(W, np.nan)
+    for r in (r0, r1):
+        z2 = r ** 2 - xs ** 2 - ym ** 2
+        ok = z2 > 0
+        z = -np.sqrt(z2[ok])
+        col = W / 2 + f * xs[ok] / (z + D)
+        row = H / 2 - f * ym[ok] / (z + D)
+        c = np.arange(W) + 0.5
+        o = np.argsort(col)
+        rr = np.interp(c, col[o], row[o], left=np.nan, right=np.nan)
+        best = np.fmax(best, rr)
+    return best
+
+
+def above_margin(p, info, margin_px=2.0):
+    rows = lid_edge_rows(p, info)
+    yy = np.arange(p["height"])[:, None] + 0.5
+    return yy < (rows[None, :] - margin_px)
+
+
+def test_lid_margin_position():
+    p = {**EYE, **LID}
+    out, info = render(p, "t4_lid")
+    lid, eye = seg_masks(out, "t4_lid")
+    c = p["width"] // 2
+    col = lid[:, c - 1: c + 1].any(axis=1)
+    run = np.nonzero(~col)[0]
+    edge = run[0]                       # first non-lid row from the top = the lid's lower edge (continuous)
+    expected = lid_edge_rows(p, info)[c]
+    assert lid[0, c], "lid does not reach the top of the image at the centre column"
+    assert abs(edge - expected) <= 2.0, f"lid edge at row {edge}, expected {expected:.1f} (+-2 px)"
+
+
+def test_lid_over_pupil_renders():
+    p = {**EYE, **LID, "lidY0": 0.5}        # below the pupil top (pupil radius 2.5 mm)
+    out, info = render(p, "t4_lid_low")
+    lid, eye = seg_masks(out, "t4_lid_low")
+    region = above_margin(p, info) & eye_region({**p, "eyeR": 13.0})
+    cover = lid[region].mean()
+    assert cover >= 0.99, f"lid covers {100 * cover:.2f} % of its region (need >= 99 %)"
+    assert eye[region].sum() == 0, f"{eye[region].sum()} eye pixels show through the lid"
+
+
+def test_extreme_gaze_no_artifacts():
+    for gy in (30.0, -30.0):
+        p = {**EYE, **LID, "gazeY": gy}
+        name = f"t4_gaze{int(gy):+d}".replace("+", "p").replace("-", "m")
+        out, info = render(p, name)
+        lid, eye = seg_masks(out, name)
+        bad = eye & above_margin(p, info)
+        assert bad.sum() == 0, f"gazeY {gy}: {bad.sum()} eye pixels above the margin curve"
+        assert lid.sum() > 0

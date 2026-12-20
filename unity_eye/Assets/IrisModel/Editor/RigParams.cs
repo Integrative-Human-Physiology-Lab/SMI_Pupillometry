@@ -32,4 +32,14 @@ public class RigParams
     public float mirrorYawDeg = 45f;          // vertical plate turned about y; eye-side normal (sin, 0, cos)
     public float mirrorThick = 1f;            // plate thickness (back surface = plain glass, ~4 %)
     public string camMode = "virtual";        // "virtual": camera straight in front (unflipped); "side": SideCam via the mirror
+
+    // ---- upper lid (Task 4), head-fixed. Margin curve y = lidY0 - lidCurv*x^2 - lidTilt*x (virtual-camera frame) ----
+    public float lidY0 = 2.0f;
+    public float lidCurv = 0.015f;            // 1/mm
+    public float lidTilt = 0f;                // mm/mm
+    public float lidGap = 0.3f;               // shell starts lidGap above the cornea apex sphere
+    public float lidThick = 1.5f;             // shell (and lip) thickness
+
+    // ---- outputs ----
+    public bool writeSeg = true;              // <name>_seg.png: lid red, eye green, unlit (geometry checks)
 }

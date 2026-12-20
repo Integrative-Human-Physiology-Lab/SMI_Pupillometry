@@ -18,12 +18,13 @@ public static class HdrpUtil
         return true;
     }
 
-    public static Material Lit(Color c, float smoothness = 0f, float metallic = 0f)
+    public static Material Lit(Color c, float smoothness = 0f, float metallic = 0f, bool doubleSided = false)
     {
         var m = new Material(Shader.Find("HDRP/Lit"));
         m.SetColor("_BaseColor", c);
         m.SetFloat("_Smoothness", smoothness);
         m.SetFloat("_Metallic", metallic);
+        if (doubleSided) m.SetFloat("_DoubleSidedEnable", 1f);
         HDMaterial.ValidateMaterial(m);
         return m;
     }
@@ -133,6 +134,14 @@ public static class HdrpUtil
         rt.Release();
         Object.DestroyImmediate(tex);
         return sum;
+    }
+
+    public static Material Unlit(Color c)
+    {
+        var m = new Material(Shader.Find("HDRP/Unlit"));
+        m.SetColor("_UnlitColor", c);
+        HDMaterial.ValidateMaterial(m);
+        return m;
     }
 
     public static Color[] FlipX(Color[] px, int w, int h)

@@ -66,6 +66,22 @@ public static class RenderHarness
         return root.Find("VirtualCam").GetComponent<Camera>();
     }
 
+    // segmentation: lid red, eye green, both unlit; everything else hidden. Materials are restored afterwards.
+    static void WriteSeg(RigParams p, Transform root, Camera cam)
+    {
+        var saved = new System.Collections.Generic.List<(Renderer r, Material m, bool on)>();
+        var red = HdrpUtil.Unlit(Color.red); var green = HdrpUtil.Unlit(Color.green);
+        foreach (var r in root.GetComponentsInChildren<Renderer>(true))
+        {
+            saved.Add((r, r.sharedMaterial, r.enabled));
+            bool lid = r.transform.IsChildOf(root.Find("Lid")), eye = r.transform.IsChildOf(root.Find("Eye"));
+            if (lid) r.sharedMaterial = red; else if (eye) r.sharedMaterial = green; else r.enabled = false;
+        }
+        var px = HdrpUtil.RenderFloat(cam, p.width, p.height, 1);
+        HdrpUtil.SavePng(px, p.width, p.height, Path.Combine(p.outDir, p.name + "_seg.png"));
+        foreach (var s in saved) { s.r.sharedMaterial = s.m; s.r.enabled = s.on; }
+    }
+
     public static RenderInfo Render(RigParams p)
     {
         var t0 = DateTime.Now;
@@ -93,6 +109,8 @@ public static class RenderHarness
 
         var px = HdrpUtil.RenderFloat(cam, p.width, p.height, p.accum);
         HdrpUtil.SavePng(px, p.width, p.height, Path.Combine(p.outDir, p.name + "_lit.png"));
+
+        if (p.writeSeg) WriteSeg(p, root.transform, cam);
 
         info.renderSeconds = (float)(DateTime.Now - t0).TotalSeconds;
         File.WriteAllText(Path.Combine(p.outDir, p.name + "_info.json"), JsonUtility.ToJson(info, true));
