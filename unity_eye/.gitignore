@@ -5,3 +5,7 @@ UserSettings/
 obj/
 *.csproj
 *.sln
+
+# HDRP Material Samples: copied from the HDRP package by ProjectSetup.Run (regenerable, 15 MB)
+Assets/Samples/
+Assets/Samples.meta
