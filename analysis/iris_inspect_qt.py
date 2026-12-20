@@ -421,6 +421,7 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
     if defects is not None and len(defects):
         dm=np.zeros_like(gl); dd=np.asarray(defects,int); ok_=(dd[:,0]>=0)&(dd[:,0]<gl.shape[0])&(dd[:,1]>=0)&(dd[:,1]<gl.shape[1])
         dm[dd[ok_,0],dd[ok_,1]]=255; dm=cv2.dilate(dm,np.ones((2*int(defect_pad)+1,2*int(defect_pad)+1),np.uint8)); gl=cv2.bitwise_or(gl,dm)
+    o['glmask']=gl                                       # shown in the right pane (what is ruled out)
     # ---- limbus (on the RAW frame): the eye's fixed scale; sets He's model scale ----
     if limbus and limbus_cal is not None and np.isfinite(limbus_cal[0]):   # calibrated (calib_pass): pooled + eye shift
         L=dict(lx=float(limbus_cal[0]),ly=float(limbus_cal[1]),R=float(limbus_cal[2]),pts=np.zeros((0,2)),inl=np.zeros(0,bool),calibrated=True)
@@ -467,6 +468,14 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
         """MISSING mask for any boundary: glare, weak edge (gradient), and the eyelids above/below."""
         xi=np.clip(p_[:,0].astype(int),0,gray.shape[1]-1); yi=np.clip(p_[:,1].astype(int),0,gray.shape[0]-1)
         m_=(gl[yi,xi]>0)|g_
+        # (2026-12-20) the RAY, not only the point: a glint inside the pupil near the edge makes the search stop at
+        # its halo, just outside the mask (BN 07-06 L Scratch f530, nasal 10-25 deg: points ran along the mask
+        # outline). A point is missing if its ray crosses the glare mask between 0.6 r and r + 6 px.
+        if len(p_):
+            vx=p_[:,0]-cx; vy=p_[:,1]-cy; rr_=np.hypot(vx,vy)+1e-9; ux=vx/rr_; uy=vy/rr_
+            fr=np.linspace(0.6,1.0,17)[None,:]*rr_[:,None]; fr=np.concatenate([fr,rr_[:,None]+np.arange(1,7)[None,:]],1)
+            sx=np.clip((cx+ux[:,None]*fr).astype(int),0,gray.shape[1]-1); sy=np.clip((cy+uy[:,None]*fr).astype(int),0,gray.shape[0]-1)
+            m_|=(gl[sy,sx]>0).any(1)
         if mu is None and lid_mode=="shadow":
             ddx=p_[:,0]-cx; ddy=p_[:,1]-cy; a2=max(ax[0]/2.0,1); b2=max(ax[1]/2.0,1); th_=np.radians(ang)
             s_=np.sqrt(((ddx*np.cos(th_)+ddy*np.sin(th_))/a2)**2+((-ddx*np.sin(th_)+ddy*np.cos(th_))/b2)**2)
@@ -801,8 +810,9 @@ class Main(W.QMainWindow):
         self.cbStuck=W.QCheckBox("repaired stuck pixels (cyan)"); self.cbStuck.setChecked(True)
         self.cbShow3d=W.QCheckBox("3D eye model pane (right): eyeball, 3D pupil circle, gaze"); self.cbShow3d.setChecked(True)
         self.cbShowSam=W.QCheckBox("SAM outlines in the right pane (visible eye = lids, pupil)"); self.cbShowSam.setChecked(True); self.cbShowSam.stateChanged.connect(self.redraw)
+        self.cbShowGlare=W.QCheckBox("glare / stuck-pixel mask in the right pane (magenta = ruled out)"); self.cbShowGlare.setChecked(True); self.cbShowGlare.stateChanged.connect(self.redraw)
         self.cbDelta=W.QCheckBox("flatten Δ heatmap"); self.cbDelta.setToolTip("red = brightened, blue = darkened by flatten")
-        for c in (self.cbMiss,self.cbLid,self.cbCen,self.cbShowCtrs,self.cbShowAlt,self.cbShowLimb,self.cbStuck,self.cbShow3d,self.cbShowSam,self.cbDelta):
+        for c in (self.cbMiss,self.cbLid,self.cbCen,self.cbShowCtrs,self.cbShowAlt,self.cbShowLimb,self.cbStuck,self.cbShow3d,self.cbShowSam,self.cbShowGlare,self.cbDelta):
             c.stateChanged.connect(self.redraw); self._add(f6,None,c)
         sv.addWidget(g6); sv.addStretch(1)
 
@@ -1919,9 +1929,13 @@ class Main(W.QMainWindow):
         self._calStrip(self.fi); self._taskLine(self.fi)
         self.showImg(self._crop(vis))
         showSam=self.cbShowSam.isChecked() and bool(getattr(self,'_sam',None))
-        self.view3d.setVisible(self.cbShow3d.isChecked() or showSam)
-        if self.cbShow3d.isChecked() or showSam:        # right pane: 3D model and/or SAM, same frame, same zoom/pan
+        showGl=self.cbShowGlare.isChecked() and a.get('glmask') is not None
+        self.view3d.setVisible(self.cbShow3d.isChecked() or showSam or showGl)
+        if self.cbShow3d.isChecked() or showSam or showGl:   # right pane: 3D model / SAM / glare mask, same frame, same zoom/pan
             v3=cv2.cvtColor(self.cur,cv2.COLOR_GRAY2BGR)
+            if showGl:                                  # ruled-out pixels: magenta tint + outline
+                gm_=a['glmask']>0; v3[gm_]=(0.45*v3[gm_]+0.55*np.array((255,0,255))).astype(np.uint8)
+                cs_,_=cv2.findContours(gm_.astype(np.uint8),cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_NONE); cv2.drawContours(v3,cs_,-1,(255,0,255),1)
             if self.cbShow3d.isChecked(): self._draw3d(v3,self.fi)
             if showSam: self._drawSam(v3,self.fi)
             self.showImg(self._crop(v3),self.view3d)
