@@ -296,8 +296,9 @@ def glints(lit_exr, pc, pr):
     import scipy.ndimage as ndi
     from unity_helpers import imread_exr
     L = imread_exr(lit_exr)
-    med = ndi.median_filter(L, size=21)
-    pk = (L == ndi.maximum_filter(L, size=9)) & (L > 3 * np.maximum(med, 1e-4)) & (L > 0.5)
+    win = max(21, int(0.8 * pr) | 1)                       # neighbourhood scaled with the image's pupil size
+    med = ndi.median_filter(L, size=win)
+    pk = (L == ndi.maximum_filter(L, size=max(9, int(0.25 * pr) | 1))) & (L > 3 * np.maximum(med, 1e-4)) & (L > 0.5)
     lab, n = ndi.label(ndi.binary_dilation(pk, iterations=2))
     out = []
     for c in ndi.center_of_mass(pk, lab, range(1, n + 1)):

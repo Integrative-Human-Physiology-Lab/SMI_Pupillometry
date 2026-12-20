@@ -151,7 +151,7 @@ public static class GoggleBuilder
         s.proxySettings.mirrorPositionProxySpace = Vector3.zero;
         s.proxySettings.mirrorRotationProxySpace = Quaternion.identity;    // mirror normal = probe forward = n
         s.resolutionScalable.useOverride = true;
-        s.resolutionScalable.@override = PlanarReflectionAtlasResolution.Resolution4096;
+        s.resolutionScalable.@override = PlanarReflectionAtlasResolution.Resolution2048;   // 4096 was heavy on an 8 GB GPU shared by several Unity instances
         s.lighting.lightLayer = UnityEngine.Rendering.HighDefinition.RenderingLayerMask.RenderingLayer2;              // applies to the plate (rendering layer 1)
         // capture like the main cameras: black background, no SSS (mm scene), same shadows
         s.cameraSettings.bufferClearing.clearColorMode = HDAdditionalCameraData.ClearColorMode.Color;
