@@ -1049,7 +1049,7 @@ class Main(W.QMainWindow):
         """r(theta) for the shown method (green) and the other (orange) about the SAME chosen centre."""
         st=dict(ok=bool(a.get('ok')),P=None,A=None,title="",tcol=(0,0,0),faded=False,sel=self.selAng,xl="")
         if a.get('ok'):
-            st['P']=np.asarray(a['prof'],float); alt=a.get('alt')
+            st['P']=np.asarray(a['prof'],float); alt=a.get('alt'); st['pm']=a.get('method'); st['am']=(alt or {}).get('method')
             if alt is not None and 'prof' in alt: st['A']=np.asarray(alt['prof'],float)
             full=self._blinkAt(self.fi)==2; st['faded']=full
             t="%s  non-circ %.2f%%  cov %.0f%%"%(a['method'],a['nc'],a['cov'])
@@ -1180,7 +1180,12 @@ class Main(W.QMainWindow):
             for prof in (st['P'],st['A']):
                 if prof is not None and np.isfinite(prof[k]): cv2.circle(img,(x,int(round(Y(prof[k])))),5,(31,111,209),2,cv2.LINE_AA)
         cv2.rectangle(img,(L,T),(L+pw,T+ph),(120,120,120),1)
-        cv2.putText(img,st['title'][:int(w/6.2)],(L,T-6),F,0.4,st['tcol'],1,cv2.LINE_AA)
+        # legend (2026-12-20): which colour is which boundary method, in the strip ABOVE the plot (never over data)
+        lx=L+pw-400; yy=T-10
+        for k_,(nm,c_) in enumerate(((st.get('pm') or "gradient",(26,158,26)),(st.get('am') or "intensity",(224,123,20)))):
+            x_=lx+k_*200; cv2.line(img,(x_,yy),(x_+26,yy),c_,3,cv2.LINE_AA)
+            cv2.putText(img,{"gradient":"gradient (edge)","intensity":"intensity (dark outline)"}.get(nm,nm),(x_+32,yy+4),F,0.4,(30,30,30),1,cv2.LINE_AA)
+        cv2.putText(img,st['title'][:max(10,int((w-460)/6.2))],(L,T-6),F,0.4,st['tcol'],1,cv2.LINE_AA)
         cv2.putText(img,st['xl'][:int(w/6.0)],(L,h-5),F,0.36,(40,40,40),1,cv2.LINE_AA)
         self._rgeom=(L,pw); qi=G.QImage(img.data,w,h,3*w,G.QImage.Format_RGB888); self.rplot.setPixmap(G.QPixmap.fromImage(qi.copy()))
     def _plotClick(self,ev):
