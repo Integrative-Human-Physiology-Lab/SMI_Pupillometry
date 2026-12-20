@@ -24,8 +24,9 @@ public class RigParams
     public string irisLook = "ir";            // "ir": grey iris, black pupil, light sclera (like our IR frames); "sample": HDRP textures
 
     // ---- virtual camera (Task 2): straight in front of the eye, looking along +z ----
-    public float camDist = 73f;               // virtual camera to eye centre (= plate-to-eye 38 + lens-to-plate 35)
-    public float camFovDeg = 13.5f;           // vertical field of view (BN frames: the iris spans ~half the 4:3 width)
+    public float camDist = 86f;               // virtual camera to eye centre = plate-to-eye 38 + lens-to-plate 48 (the lens sits
+                                              // ~48 mm lateral of the eye: VisualEyes/2D-VOG front photo, GOGGLE_REFERENCE)
+    public float camFovDeg = 11.5f;           // vertical field of view: BN framing (iris ~half the 4:3 width) at 86 mm
     public float camHeight = 0f;              // lens height above eye level (mm); SMI photos: at eye height
     public float camPitchDeg = 0f;            // + looks up at the mirror/eye; SMI photos: no vertical tilt
 
@@ -33,8 +34,8 @@ public class RigParams
     public float mirrorDist = 38f;            // hot-mirror centre, in front of the eye along -z (in front of the eye cup)
     public float mirrorYawDeg = 45f;          // vertical plate turned about y; eye-side normal (sin, 0, cos)
     public float mirrorThick = 1f;            // plate thickness (back surface = plain glass, ~4 %)
-    public float mirrorW = 40f, mirrorH = 48f;  // clear plate, tall rectangle ...
-    public float mirrorCutCorner = 12f;       // ... with its nasal-bottom corner cut (mm along each edge)
+    public float mirrorW = 42f, mirrorH = 48f;  // the IR plate (five-sided, upper outer corner cut; evidENT 62000011) ...
+    public float mirrorCutCorner = 12f;       // (unused: the plate is the 2D-VOG spare part's pentagon, see GoggleBuilder.Plate)
     public float mirrorReflectivity = 1f;     // IR reflectance of the front surface (0: no mirror image)
 
     // ---- goggle SHELL (photo_02, Valentin 2026-12-20): the black moulded plastic shell along the goggle outline,
@@ -43,7 +44,7 @@ public class RigParams
     //      direct view of the eye is blocked by the temple box. ----
     public float cupFaceZ = -8f;              // shell back, on the face (SMI_Head_Rig: follows Gawain's skin)
     public float cupFrontZ = -18f;            // front edge of the shell = the goggle frame band
-    public float frameW = 180f, frameH = 60f; // goggle frame on the face, outer size (both eyes)
+    public float frameW = 184f, frameH = 70f; // goggle frame/visor opening, outer size (both eyes; front photo ~184 x 75 mm)
     public float frameCentreX = -31.5f;       // the frame's centre = the nose (half the interpupillary distance nasally)
     public float cupWall = 15f;               // shell band width
     public float noseNotchW = 34f;            // nose cut-out: width at the bottom edge ...
@@ -52,8 +53,8 @@ public class RigParams
     public float cupNasalHalfW = 15f, cupTemporalHalfW = 20f, cupHalfH = 16f;   // (compat, unused)
     public float cupRadius = 20f;             // (compat, unused)
     public float cupAperture = 0f;            // (unused since 2026-12-20: there is no front wall)
-    public float lensBarrelLength = 8f;       // M12 lens barrel in the temple box's inner wall: limits SideCam's view
-    public float lensBarrelRadius = 6f;       //   cone to +-37 deg (blocks the direct line to the eye, ~47 deg off axis)
+    public float lensBarrelLength = 14f;      // M12 lens + holder in the temple box's inner wall: limits SideCam's view cone
+    public float lensBarrelRadius = 5f;       //   to +-20 deg (the eye is >= 23 deg off the camera axis)
     public string camMode = "virtual";        // "virtual": camera straight in front (unflipped); "side": SideCam via the mirror
 
     // ---- upper lid (Task 4), head-fixed. Margin curve y = lidY0 - lidCurv*x^2 - lidTilt*x (virtual-camera frame) ----

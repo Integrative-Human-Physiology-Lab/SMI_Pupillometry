@@ -172,7 +172,7 @@ def test_eye_cup_is_open():
     seg = cv2.imread(str(out / "t3_cup_open_seg.png"), cv2.IMREAD_COLOR).astype(int)
     blue = (seg[..., 0] > 64) & (seg[..., 0] > 2 * seg[..., 1]) & (seg[..., 0] > 2 * seg[..., 2])
     assert blue.sum() > 1000, "the goggle shell is not in the segmentation"
-    f, D, W, H = focal_px({**p, "camDist": 73.0}), 73.0, p["width"], p["height"]
+    f, D, W, H = focal_px({**p, "camDist": 86.0}), 86.0, p["width"], p["height"]   # default camDist
     a = np.linspace(0, 2 * np.pi, 400)
     x, y, z = 14.0 * np.cos(a), 10.0 * np.sin(a), -20.0
     poly = np.c_[W / 2 + f * x / (z + D), H / 2 - f * y / (z + D)].astype(np.int32)
