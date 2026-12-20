@@ -828,9 +828,10 @@ class Main(W.QMainWindow):
         # REVIEW: verdict / note on the shown frame; everything (settings per frame, views, notes) is recorded
         self.edNote=W.QLineEdit(); self.edNote.setPlaceholderText("note on this frame (Enter = note)"); gov.addWidget(self.edNote)
         # timeline: make the settings shown at this frame run to the end of the clip (2026-12-20)
-        bFwd=W.QPushButton("▶ apply these settings to the END of the clip"); bFwd.clicked.connect(self._applyForward)
-        bFwd.setToolTip("Removes the settings keyframes AFTER this frame, so the settings in effect here apply from here\n"
-                        "to the end of the clip. The removed keyframes stay in history.jsonl (nothing is lost).")
+        bFwd=W.QPushButton("✔ use this from here (until the next ✔)"); bFwd.clicked.connect(self._useThis)
+        bFwd.setToolTip("Pins the settings shown at this frame: they are used from here until the next ✔ pin (or the end).\n"
+                        "Older, unpinned keyframes in between are replaced (kept in history.jsonl; nothing is lost).\n"
+                        "Pins are the green ticks on the timeline.")
         gov.addWidget(bFwd)
         bOK=W.QPushButton("OK"); bOK.clicked.connect(lambda:self._review("OK"))
         bPr=W.QPushButton("problem"); bPr.clicked.connect(lambda:self._review("problem"))
@@ -1648,6 +1649,8 @@ class Main(W.QMainWindow):
             on,off=j.get('stim_on_clip_s'),j.get('stim_off_clip_s')
             if on is not None:                         # stimulus (LabChart Start..Stop Stimulus): gold band, top half
                 img[:h//2,X(on*self.fps):max(X(on*self.fps)+2,X((off if off is not None else self.n/self.fps)*self.fps))]=(0,200,255)
+            for f_ in getattr(self,'_pins',set()):       # "use this" pins: green ticks, bottom half
+                img[h//2:,max(0,X(f_)-1):X(f_)+2]=(40,170,40)
             for f_,t_,x_ in getattr(self,'_cms',[]):    # every LabChart comment in the clip: black tick
                 img[:,max(0,X(f_)-1):X(f_)+1]=(0,0,0)
         if self.n>1:
@@ -2093,7 +2096,7 @@ class Main(W.QMainWindow):
         if os.path.exists(f):
             try: self._tl={int(k):v for k,v in json.load(open(f)).items()}
             except Exception as e: self.lblStat.setText("timeline unreadable: %s"%e)
-        self._mbLoad(); self._wfLoad(); self._recInfo()
+        self._mbLoad(); self._wfLoad(); self._pinsLoad(); self._recInfo()
     def _mbLoad(self):
         self._mb={}; self._mbAnchor=None
         f=os.path.join(self._recDir() or "","manual_blinks.json")
@@ -2188,19 +2191,31 @@ class Main(W.QMainWindow):
                 if new: fh.write(",".join(self.CSV_COLS)+"\n")
                 fh.write(",".join("" if x is None else str(x) for x in v)+"\n")
         except Exception: pass
-    def _applyForward(self):
-        """drop every settings keyframe after the current frame (logged), so the current settings run to the end."""
-        if not self.path or not getattr(self,'_tl',None): return
-        self._writeLive()                                  # make sure this frame's settings are a keyframe first
-        fr=int(self.fi); later=sorted(k for k in self._tl if k>fr)
-        if not later: self.lblStat.setText("no later keyframes: these settings already run to the end"); return
-        d=self._recDir(); now=C.QDateTime.currentDateTime().toString(C.Qt.ISODate)
+    def _pinsFile(self): return os.path.join(self._recDir() or "","pins.json")
+    def _pinsLoad(self):
+        self._pins=set()
+        try:
+            f=self._pinsFile()
+            if os.path.exists(f): self._pins=set(int(x) for x in json.load(open(f))['pins'])
+        except Exception as e: self.lblStat.setText("pins unreadable: %s"%e)
+    def _useThis(self):
+        """'use this from here': pin the current settings at this frame; they apply until the next pin (or the end).
+        Unpinned keyframes between here and the next pin are removed (logged in history.jsonl)."""
+        if not self.path: return
+        self._writeLive(); fr=int(self.fi); pa=self._paramsDict()
+        nxt=min([k for k in self._pins if k>fr] or [10**9])
+        d=self._recDir(); os.makedirs(d,exist_ok=True); now=C.QDateTime.currentDateTime().toString(C.Qt.ISODate)
+        drop=sorted(k for k in self._tl if fr<k<nxt and k not in self._pins)
         with open(os.path.join(d,"history.jsonl"),"a") as f:
-            for k in later: f.write(json.dumps(dict(time=now,frame=k,removed_keyframe=k,reason="apply forward from frame %d"%fr,settings=self._tl[k]))+"\n")
-        for k in later: self._tl.pop(k)
+            for k in drop: f.write(json.dumps(dict(time=now,frame=k,removed_keyframe=k,reason="✔ use this at frame %d"%fr,settings=self._tl[k]))+"\n")
+            f.write(json.dumps(dict(time=now,frame=fr,pinned=True,settings=pa))+"\n")
+        for k in drop: self._tl.pop(k)
+        self._tl[fr]=json.loads(json.dumps(pa)); self._pins.add(fr)
         tmp=os.path.join(d,"settings_timeline.json.tmp"); json.dump({str(a):b for a,b in sorted(self._tl.items())},open(tmp,"w"),indent=1)
         os.replace(tmp,os.path.join(d,"settings_timeline.json"))
-        self._recInfo(); self.lblStat.setText("settings of frame %d now apply to the end (removed keyframes %s; kept in history)"%(fr,later))
+        tmp=self._pinsFile()+".tmp"; json.dump({"pins":sorted(self._pins)},open(tmp,"w")); os.replace(tmp,self._pinsFile())
+        self._recInfo(); self._drawTimeline()
+        self.lblStat.setText("✔ settings of frame %d used until %s (replaced keyframes %s)"%(fr,"the next ✔ at %d"%nxt if nxt<10**9 else "the end",drop))
     def _review(self,verdict):
         """the user's verdict / note on the shown frame, with the settings in effect (also -> REVIEW_LOG.csv)."""
         if not self.path: return
