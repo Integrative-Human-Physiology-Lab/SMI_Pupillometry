@@ -102,13 +102,13 @@ public static class ForwardIris
 
     // photon map on the iris (uv grid N x N): returns E (with occluders as requested) and E0 (none)
     public static IEnumerable<int> Trace(Eye e, Vector3[] ledsEye, float[] ledPower, float ledR, float beamHalfDeg, int photonsPerLed, int N,
-                                         bool lashes, bool lid, float[] E, float[] E0, System.Random rng)
+                                         bool lashes, bool lid, float[] E, float[] E0, System.Random rng, float aimUp = 0f)
     {
         float nExp = Mathf.Log(0.5f) / Mathf.Log(Mathf.Cos(beamHalfDeg * Mathf.Deg2Rad));
-        var apexP = new Vector3(0, 0, -e.apex);
+        var apexP = new Vector3(0, aimUp, -e.apex);
         for (int li = 0; li < ledsEye.Length; li++)
         {
-            var L = ledsEye[li]; var axis = (apexP - L).normalized;
+            var L = ledsEye[li]; var axis = (apexP - L).normalized; apexP.y = aimUp;
             var u1 = Vector3.Cross(axis, Vector3.up).normalized; var u2 = Vector3.Cross(axis, u1);
             for (int k = 0; k < photonsPerLed; k++)
             {
