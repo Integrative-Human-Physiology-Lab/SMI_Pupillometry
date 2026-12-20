@@ -21,7 +21,8 @@ public static class RenderHarness
         public float renderSeconds;
         // geometry of the built rig (mm, px)
         public float eyeScale, irisR, irisZ, corneaApexR, camFocalPx;
-        public string illumination;   // "<name>_iris_withlid.exr / <name>_iris_nolid.exr" = the lid shadow factor
+        public string illumination;
+        public string eyeModel, renderer;   // "<name>_iris_withlid.exr / <name>_iris_nolid.exr" = the lid shadow factor
     }
 
     public static void RenderFromJson()
@@ -132,16 +133,30 @@ public static class RenderHarness
         if (p.shadowMode == "raytraced" && !rt) Debug.LogWarning("RenderHarness: ray tracing unavailable (" + info.shadowModeReason + "): falling back to shadow maps");
 
         var root = RigBuilder.Build(p, rt);
-        HdrpUtil.MakeVolume(p, root.transform);
+        var vol = HdrpUtil.MakeVolume(p, root.transform);
+        var eyeR = root.transform.Find("Eye").GetComponentInChildren<MeshRenderer>();
+        info.eyeModel = p.eyeModel; info.renderer = p.pathTracing ? "pathtracer" : "raster";
+        if (p.eyeModel == "geometric") SpikeBuilder.GeometricEye(p, eyeR, p.illumLook);
+        else if (p.illumLook) { var m = new Material(eyeR.sharedMaterial); RigBuilder.MakeIllumination(m); eyeR.sharedMaterial = m; }
+        if (!p.lidVisible) foreach (var r in root.transform.Find("Lid").GetComponentsInChildren<Renderer>()) r.enabled = false;
+        if (p.pathTracing)
+        {
+            if (!rt) throw new Exception("path tracing needs DXR: " + info.shadowModeReason);
+            SpikeBuilder.EmissiveLeds(p, root.transform.Find("LEDs"));
+            SpikeBuilder.EnablePathTracing(vol, p.ptSamples);
+        }
         var cam = SetupCamMode(p, root.transform, info, rt);
         HdrpUtil.SetCameraRayTracing(cam, rt);
+        if (p.illumLook) HdrpUtil.SetCameraSpecular(cam, false);
 
         var g = RigBuilder.Last;
         info.eyeScale = g.scale; info.irisR = g.irisR; info.irisZ = g.irisZ; info.corneaApexR = g.apexR;
         info.camFocalPx = (p.height / 2f) / Mathf.Tan(p.camFovDeg * Mathf.Deg2Rad / 2f);
 
-        var px = HdrpUtil.RenderFloat(cam, p.width, p.height, p.accum);
+        var px = p.pathTracing ? HdrpUtil.RenderPathTraced(cam, p.width, p.height, p.ptSamples)
+                               : HdrpUtil.RenderFloat(cam, p.width, p.height, p.accum);
         HdrpUtil.SavePng(px, p.width, p.height, Path.Combine(p.outDir, p.name + "_lit.png"));
+        HdrpUtil.SaveExr(px, p.width, p.height, Path.Combine(p.outDir, p.name + "_lit.exr"));
 
         if (p.writeSeg) WriteSeg(p, root.transform, cam);
         if (p.writeIllumination) WriteIllumination(p, root.transform, info);

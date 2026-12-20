@@ -144,6 +144,25 @@ public static class HdrpUtil
         return m;
     }
 
+    // path tracing: HDRP accumulates one sample per render while nothing moves; read after `samples` renders
+    public static Color[] RenderPathTraced(Camera cam, int w, int h, int samples)
+    {
+        var rt = new RenderTexture(w, h, 24, GraphicsFormat.R32G32B32A32_SFloat);
+        rt.Create();
+        cam.targetTexture = rt;
+        for (int k = 0; k < samples + 2; k++) cam.Render();
+        var tex = new Texture2D(w, h, TextureFormat.RGBAFloat, false, true);
+        RenderTexture.active = rt;
+        tex.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+        tex.Apply();
+        var px = tex.GetPixels();
+        RenderTexture.active = null;
+        cam.targetTexture = null;
+        rt.Release();
+        Object.DestroyImmediate(tex);
+        return px;
+    }
+
     public static Color[] FlipX(Color[] px, int w, int h)
     {
         var o = new Color[px.Length];

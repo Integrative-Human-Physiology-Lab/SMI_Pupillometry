@@ -43,6 +43,14 @@ public class RigParams
     // ---- infrared LEDs (Task 5): small spherical lights, mm; empty = the two defaults (LedBuilder.Defaults) ----
     public Led[] leds = new Led[0];
 
+    // ---- refraction spike (Task 6) ----
+    public string eyeModel = "shader";        // "shader": HDRP eye shader; "geometric": sclera + refracting cornea mesh + iris disc
+    public bool pathTracing = false;          // HDRP path tracer (LEDs become emissive spheres)
+    public int ptSamples = 1024;              // path-traced samples per pixel
+    public float emitterRadiance = 100f;      // emissive LED sphere radiance (path tracing)
+    public bool lidVisible = true;            // false: the lid is removed (for withlid/nolid pairs of path-traced renders)
+    public bool illumLook = false;            // lit render with the illumination look (white iris, black sclera, no specular)
+
     // ---- outputs ----
     public bool writeSeg = true;              // <name>_seg.png: lid red, eye green, unlit (geometry checks)
     public bool writeIllumination = true;     // <name>_iris_withlid.exr / _iris_nolid.exr (linear HDR, VirtualCam)

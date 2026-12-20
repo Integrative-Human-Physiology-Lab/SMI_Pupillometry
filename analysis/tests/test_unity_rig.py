@@ -252,3 +252,4 @@ def test_led_outside_cup_rejected():
     rc, log = render({**EYE, "leds": bad}, "t5_badled", expect_fail=True)
     assert rc != 0
     assert "LED_behind" in log and "outside the eye cup" in log
+
