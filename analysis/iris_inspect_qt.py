@@ -1088,7 +1088,8 @@ class Main(W.QMainWindow):
             if self.selAng is not None:
                 xs=x0+int(self.selAng/360*pw); img[head:head+hh,max(xs-1,0):xs+1]=(31,111,209)
             for a_ in (90,180,270): img[head:head+hh,x0+int(a_/360*pw)]=(img[head:head+hh,x0+int(a_/360*pw)]*0.6).astype(np.uint8)
-            cv2.putText(img,"%s   (top = frame %d, %d frames down)"%(name,top,N),(x0+2,12),cv2.FONT_HERSHEY_SIMPLEX,0.38,(230,230,230),1,cv2.LINE_AA)
+            al=self._anatLabels(); tag=("   left edge %s, right edge %s"%(al[0],al[180]) if al else "")
+            cv2.putText(img,"%s   (top = frame %d)%s"%(name,top,("   0 deg = "+al[0]+", 180 = "+al[180]) if al else ""),(x0+2,12),cv2.FONT_HERSHEY_SIMPLEX,0.38,(230,230,230),1,cv2.LINE_AA)
         cv2.putText(img,"+-%.0fpx"%L,(w-60,12),cv2.FONT_HERSHEY_SIMPLEX,0.38,(230,230,230),1,cv2.LINE_AA)
         self._wfGeom=(head,hh,gap+strip+gap,pw,gap,N,top)
         qi=G.QImage(img.data,w,h,3*w,G.QImage.Format_RGB888); self.wf.setPixmap(G.QPixmap.fromImage(qi.copy()))
@@ -1109,6 +1110,14 @@ class Main(W.QMainWindow):
         if a.get('alt') is not None and 'prof' in a['alt']:
             r2=a['alt']['prof'][k]; t+=", %s r=%s"%(a['alt']['method'],"%.1f"%r2 if np.isfinite(r2) else "missing")
         return t
+    def _anatLabels(self):
+        """{angle: label} for the shown eye. Image left/right = the subject's anatomical left/right (Valentin 2026-12-20,
+        inner canthus): left eye nasal = image RIGHT (0 deg), right eye nasal = image LEFT (180 deg). 90 = inferior, 270 = superior."""
+        eye=((getattr(self,'_meta',None) or {}).get('eye') or "").upper()
+        if not eye: b=os.path.basename(self.path or "").upper(); eye="LEFT" if "LEFT" in b else ("RIGHT" if "RIGHT" in b else "")
+        if eye=="LEFT": return {0:"nasal",90:"inferior",180:"temporal",270:"superior",360:"nasal"}
+        if eye=="RIGHT": return {0:"temporal",90:"inferior",180:"nasal",270:"superior",360:"temporal"}
+        return {}
     def _drawRPlot(self):
         st=self._rstate
         if st is None or not hasattr(self,'rplot'): return
@@ -1123,7 +1132,8 @@ class Main(W.QMainWindow):
         F=cv2.FONT_HERSHEY_SIMPLEX
         for g in range(0,361,45):
             x=int(round(X(g))); cv2.line(img,(x,T),(x,T+ph),(225,225,225),1)
-            cv2.putText(img,str(g),(x-8,T+ph+13),F,0.36,(60,60,60),1,cv2.LINE_AA)
+            lab=self._anatLabels().get(g)
+            cv2.putText(img,str(g)+(" "+lab if lab else ""),(x-8,T+ph+13),F,0.36,(150,40,120) if lab else (60,60,60),1,cv2.LINE_AA)
         if vals.size:
             step=[1,2,5,10,20,50,100][int(np.searchsorted([1,2,5,10,20,50,100],(y1-y0)/5.0))] if (y1-y0)/5.0<=100 else 200
             for v in np.arange(np.ceil(y0/step)*step,y1,step):
