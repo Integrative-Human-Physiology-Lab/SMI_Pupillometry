@@ -885,7 +885,10 @@ class Main(W.QMainWindow):
         bFwd.setToolTip("Pins the settings shown at this frame: they are used from here until the next ✔ pin (or the end).\n"
                         "Older, unpinned keyframes in between are replaced (kept in history.jsonl; nothing is lost).\n"
                         "Pins are the green ticks on the timeline.")
-        gov.addWidget(bFwd)
+        bClr=W.QPushButton("✖ clear ✔"); bClr.clicked.connect(self._clearPin)
+        bClr.setToolTip("Removes the ✔ pin that governs this frame (the one here, or the last one before it).\n"
+                        "Its settings are dropped (kept in history.jsonl); the settings in effect before it apply again.")
+        gov.addWidget(self._row2(bFwd,bClr))
         bOK=W.QPushButton("OK"); bOK.clicked.connect(lambda:self._review("OK"))
         bPr=W.QPushButton("problem"); bPr.clicked.connect(lambda:self._review("problem"))
         bNo=W.QPushButton("note"); bNo.clicked.connect(lambda:self._review("note")); self.edNote.returnPressed.connect(lambda:self._review("note"))
@@ -2364,6 +2367,21 @@ class Main(W.QMainWindow):
         tmp=self._pinsFile()+".tmp"; json.dump({"pins":sorted(self._pins)},open(tmp,"w")); os.replace(tmp,self._pinsFile())
         self._recInfo(); self._drawTimeline()
         self.lblStat.setText("✔ settings of frame %d used until %s (replaced keyframes %s)"%(fr,"the next ✔ at %d"%nxt if nxt<10**9 else "the end",drop))
+    def _clearPin(self):
+        """remove the ✔ pin governing this frame (at it, or the last one before it) and its keyframe (logged)."""
+        if not self.path: return
+        fr=int(self.fi); prev=[k for k in self._pins if k<=fr]
+        if not prev: self.lblStat.setText("no ✔ pin at or before frame %d"%fr); return
+        k=max(prev); d=self._recDir(); now=C.QDateTime.currentDateTime().toString(C.Qt.ISODate)
+        with open(os.path.join(d,"history.jsonl"),"a") as f:
+            f.write(json.dumps(dict(time=now,frame=k,unpinned=True,removed_keyframe=k if k!=0 else None,settings=self._tl.get(k)))+"\n")
+        self._pins.discard(k)
+        if k!=0: self._tl.pop(k,None)
+        tmp=os.path.join(d,"settings_timeline.json.tmp"); json.dump({str(a):b for a,b in sorted(self._tl.items())},open(tmp,"w"),indent=1)
+        os.replace(tmp,os.path.join(d,"settings_timeline.json"))
+        tmp=self._pinsFile()+".tmp"; json.dump({"pins":sorted(self._pins)},open(tmp,"w")); os.replace(tmp,self._pinsFile())
+        self._followTimeline(fr); self.redraw(); self._recInfo(); self._drawTimeline()
+        self.lblStat.setText("✖ removed the ✔ pin at frame %d (kept in history.jsonl)"%k)
     def _review(self,verdict):
         """the user's verdict / note on the shown frame, with the settings in effect (also -> REVIEW_LOG.csv)."""
         if not self.path: return
