@@ -120,6 +120,7 @@ public static class EyeShadow {
 // Menu + headless entry: build the prototype scene (built-in pipeline spike, 2026-12-20) and SAVE it so it can be
 // opened in the Editor: Assets/Scenes/EyePrototype.unity. Throwaway: the design (HDRP eye) replaces it.
 public static class EyePrototypeScene {
+    static Material MatPub(Color c) { var m = new Material(Shader.Find("Standard")); m.color = c; m.SetFloat("_Glossiness", 0f); return m; }
     [MenuItem("IrisStudy/Build prototype eye scene")]
     public static void Build() {
         var p = new EyeParams(); p.lidY0 = 1.5f; p.lidCurv = 0.015f; p.lights = new float[] { -14f, -14f, -60f, 14f, -14f, -60f }; p.lightIntensity = 0.35f;
@@ -128,6 +129,10 @@ public static class EyePrototypeScene {
         // restore the normal look (Render switched the lid to shadows-only for the iris map)
         foreach (var r in Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None)) { r.enabled = true; r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On; }
         var cam = Object.FindFirstObjectByType<Camera>(); if (cam) cam.targetTexture = null;
+        // restore the materials too (Render painted iris + pupil white for the light-only iris map)
+        var iris = GameObject.Find("Eye/Iris"); var pupil = GameObject.Find("Eye/Pupil");
+        if (iris) iris.GetComponent<MeshRenderer>().sharedMaterial = MatPub(new Color(0.6f, 0.6f, 0.6f));
+        if (pupil) pupil.GetComponent<MeshRenderer>().sharedMaterial = MatPub(new Color(0.02f, 0.02f, 0.02f));
         System.IO.Directory.CreateDirectory("Assets/Scenes");
         UnityEditor.SceneManagement.EditorSceneManager.SaveScene(UnityEditor.SceneManagement.EditorSceneManager.GetActiveScene(), "Assets/Scenes/EyePrototype.unity");
         Debug.Log("EyePrototype scene saved");
