@@ -11,39 +11,61 @@ light is never bent. Does that put the lid's shadow band on the iris in the wron
 ## Set-up (same rig for all three renders)
 - Virtual camera 60 mm in front of the eye, vertical fov 30 deg, 720x540 px. Eye radius 12 mm (HDRP eye mesh scaled
   23.8x: iris plane 11.85 mm in front of the centre, iris radius 5.24 mm, cornea apex 13.85 mm).
-- Lid: lidY0 2.0 mm, lidCurv 0.015, gap 0.3 mm, thickness 1.5 mm. Projected lid edge at the centre column: row 226.2.
+- Lid: lidY0 2.0 mm, lidCurv 0.015, thickness 1.5 mm, **resting on the eye** (inner surface = the eye mesh surface,
+  sclera or cornea at the current gaze, + 0.02 mm tear film; measured gap 0.010-0.043 mm). Projected lid edge at the
+  centre column: row 226.5.
 - Two LEDs above-front of the eye (5, 6, -22.5) and (10, 6, -22) mm, 3 mm emitters (big enough for the path tracer
   to converge).
 - Shadow factor = (iris lit with the lid) / (iris lit without it). Profile along the centre column, mean of 31 columns.
   Band lower edge = where the factor rises through half of the lit level below the band.
   Scale at the iris plane: 0.0478 mm/px.
 
+### Result (lid resting on the eye, re-run 2026-12-20)
+
 | | Method | Band lower edge (row) | Band width (px) | Band width (mm) | Lit level below | Render time |
 |---|---|---|---|---|---|---|
-| (a) | HDRP ray-traced shadows + HDRP eye shader (cornea IOR 1.376) | 247.9 | 21.7 | 1.04 | 1.00 | 2.2 s (both maps, 8 frames each) |
-| (b) | HDRP path tracer, geometric eye: refracting cornea mesh IOR 1.376 + iris disc | 262.4 | 36.2 | 1.73 | 0.81 | 42.0 s (2 x 4096 spp) |
-| (b0) | as (b) with IOR 1.0 (control: same geometry, no refraction) | 271.9 | 45.7 | 2.18 | 1.00 | 36.5 s (2 x 4096 spp) |
+| (a) | HDRP ray-traced shadows + HDRP eye shader (cornea IOR 1.376) | 243.5 | 17.1 | 0.82 | 1.00 | 39.1 s* |
+| (b) | HDRP path tracer, geometric eye: refracting cornea mesh IOR 1.376 + iris disc | 257.0 | 30.5 | 1.46 | 0.82 | 90.5 s* (2 x 4096 spp) |
+| (b0) | as (b) with IOR 1.0 (control: same geometry, no refraction) | 266.3 | 39.9 | 1.90 | 1.00 | 77.1 s* (2 x 4096 spp) |
 
-**Difference (b) - (a): +14.5 px = +0.69 mm** (the band reaches 14.5 px further down the iris in the physical render).
-(b) - (b0): -9.5 px = -0.45 mm.
+\* Render times now include building the resting lid and measuring its gap (about 15-20 s per Unity render).
+
+**Difference (b) - (a): +13.5 px = +0.64 mm** (the band reaches 13.5 px further down the iris in the physical render).
+(b) - (b0): -9.3 px = -0.45 mm.
 
 Centre-column profiles (row: factor):
-- (a)  226: 0.00, 238: 0.00, 244: 0.22, 250: 0.64, 256: 0.96, 262: 1.00 ... 310: 1.00
-- (b)  226: 0.12, 238: 0.13, 250: 0.11, 256: 0.19, 262: 0.40, 268: 0.59, 274: 0.79, 280: 0.84 ... 310: 0.79
-- (b0) 226: 0.03, 238: 0.01, 256: 0.01, 262: 0.15, 268: 0.36, 274: 0.57, 280: 0.77, 286: 0.90, 292: 1.00
+- (a)  226: 0.00, 238: 0.05, 244: 0.54, 250: 0.96, 256: 1.00 ... 310: 1.00
+- (b)  226: 0.11, 238: 0.13, 250: 0.16, 256: 0.36, 262: 0.59, 268: 0.79, 274: 0.88, 280: 0.85 ... 310: 0.80
+- (b0) 226: 0.05, 244: 0.01, 256: 0.12, 262: 0.32, 268: 0.55, 274: 0.80, 280: 0.95, 286: 1.00
+
+### Change from the first run (lid floating 0.3 mm above the cornea-apex sphere)
+The first run used a lid shaped as a sphere 0.3 mm outside the cornea apex, which left about 1.8 mm of air between
+the lid and the sclera. Valentin saw the gap in SMI_Rig; a real lid rests on the tear film. Old vs new:
+
+| | Band lower edge (row) old -> new | Band width (px) old -> new |
+|---|---|---|
+| (a) | 247.9 -> 243.5 | 21.7 -> 17.1 |
+| (b) | 262.4 -> 257.0 | 36.2 -> 30.5 |
+| (b0) | 271.9 -> 266.3 | 45.7 -> 39.9 |
+| (b) - (a) | +14.5 px (0.69 mm) -> +13.5 px (0.64 mm) | |
+
+The resting lid makes every band about 5 px (0.25 mm) narrower: its lip now sits on the cornea instead of 0.3-0.5 mm
+in front of it, so less of the iris below the margin is in its shadow. The difference between the methods hardly
+changes, and the decision stands. (Raw numbers of the first run:
+`D:/Komisaruk_Lab/Iris Study/UNITY_RENDERS/spike/spike_result_floatinglid.json`.)
 
 ## Reading
-1. The eye shader puts the band too high and too narrow: 14.5 px (0.69 mm) above the physical render. Two errors add
+1. The eye shader puts the band too high and too narrow: 13.5 px (0.64 mm) above the physical render. Two errors add
    up. Shading at the cornea surface instead of the iris plane, about 2 mm deeper, makes the band too short (see
-   (b0): the same geometry without refraction gives a band 24 px longer than (a)). Refraction, which the shader
-   ignores for the light, shortens the band again by 9.5 px but does not cancel the first error.
-2. In the physical render the lid also takes away about 19 % of the light below the band (lit level 0.81): the
+   (b0): the same geometry without refraction gives a band 23 px longer than (a)). Refraction, which the shader
+   ignores for the light, shortens the band again by 9.3 px but does not cancel the first error.
+2. In the physical render the lid also takes away about 18 % of the light below the band (lit level 0.82): the
    cornea gathers light from a wider cone, part of which passes the lid. The shadow floor under the lid is 0.12, not
    0: light inter-reflected from the lid and the iris (the path tracer has indirect light, the raster render has none).
 3. The band at the pupil edge, which is what the shape analysis needs, is exactly where (a) and (b) disagree most.
 
 ## Decision
-The band moves by more than 3 px (14.5 px), so **(b) the HDRP path tracer with a geometric cornea is the method for
+The band moves by more than 3 px (13.5 px with the resting lid; 14.5 px with the first, floating lid), so **(b) the HDRP path tracer with a geometric cornea is the method for
 Plan 2** (fit, lookup table, undo/exclude). The eye-shader render (a) stays for the look of the eye (lit image,
 glints, Valentin's scene), not for the illumination map.
 

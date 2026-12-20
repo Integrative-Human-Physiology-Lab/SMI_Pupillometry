@@ -37,7 +37,7 @@ public class RigParams
     public float lidY0 = 2.0f;
     public float lidCurv = 0.015f;            // 1/mm
     public float lidTilt = 0f;                // mm/mm
-    public float lidGap = 0.3f;               // shell starts lidGap above the cornea apex sphere
+    public float lidGap = 0.02f;              // tear film: the lid rests on the eye surface (sclera or cornea, current gaze)
     public float lidThick = 1.5f;             // shell (and lip) thickness
 
     // ---- infrared LEDs (Task 5): small spherical lights, mm; empty = the two defaults (LedBuilder.Defaults) ----
@@ -53,5 +53,6 @@ public class RigParams
 
     // ---- outputs ----
     public bool writeSeg = true;              // <name>_seg.png: lid red, eye green, unlit (geometry checks)
+    public bool measureLidGap = false;        // info.json lidGapMin/Max/Median: physics raycasts, ~15 s per render
     public bool writeIllumination = true;     // <name>_iris_withlid.exr / _iris_nolid.exr (linear HDR, VirtualCam)
 }

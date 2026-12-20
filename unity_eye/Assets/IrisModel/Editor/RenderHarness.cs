@@ -22,7 +22,11 @@ public static class RenderHarness
         // geometry of the built rig (mm, px)
         public float eyeScale, irisR, irisZ, corneaApexR, camFocalPx;
         public string illumination;
-        public string eyeModel, renderer;   // "<name>_iris_withlid.exr / <name>_iris_nolid.exr" = the lid shadow factor
+        public string eyeModel, renderer;
+        // lid on the eye: margin polylines (x,y,z flattened, mm) and the lid-to-eye gap over the lid's inner surface
+        public float[] lidMarginInner, lidMarginOuter;
+        public float lidGapMin, lidGapMax, lidGapMedian;
+        public int lidGapSamples, lidGapMisses;   // "<name>_iris_withlid.exr / <name>_iris_nolid.exr" = the lid shadow factor
     }
 
     public static void RenderFromJson()
@@ -116,6 +120,45 @@ public static class RenderHarness
         info.illumination = a + " / " + b;
     }
 
+    static float[] Flat(System.Collections.Generic.List<Vector3> pts)
+    {
+        var a = new float[pts.Count * 3];
+        for (int i = 0; i < pts.Count; i++) { a[3 * i] = pts[i].x; a[3 * i + 1] = pts[i].y; a[3 * i + 2] = pts[i].z; }
+        return a;
+    }
+
+    // gap between the lid's inner surface and the eye, measured independently of LidBuilder: physics raycasts
+    // (back faces on) from the eye centre against a MeshCollider of the eye mesh, at every inner-lid vertex and
+    // triangle centre. gap = |point| - distance to the outermost eye hit along the same direction (< 0: inside).
+    static void MeasureLidGap(Transform root, MeshRenderer eyeR, RenderInfo info)
+    {
+        var col = eyeR.gameObject.AddComponent<MeshCollider>();
+        col.sharedMesh = eyeR.GetComponent<MeshFilter>().sharedMesh;
+        bool back = Physics.queriesHitBackfaces;
+        Physics.queriesHitBackfaces = true;
+        Physics.SyncTransforms();
+        var inner = root.Find("Lid/LidInner").GetComponent<MeshFilter>().sharedMesh;
+        var v = inner.vertices; var t = inner.triangles;
+        var pts = new System.Collections.Generic.List<Vector3>(v);
+        for (int i = 0; i < t.Length; i += 3) pts.Add((v[t[i]] + v[t[i + 1]] + v[t[i + 2]]) / 3f);
+        var gaps = new System.Collections.Generic.List<float>();
+        int miss = 0;
+        foreach (var q in pts)
+        {
+            float best = -1f;
+            foreach (var h in Physics.RaycastAll(Vector3.zero, q.normalized, 40f))
+                if (h.collider == col && h.distance > best) best = h.distance;
+            if (best < 0f) { miss++; continue; }
+            gaps.Add(q.magnitude - best);
+        }
+        Physics.queriesHitBackfaces = back;
+        UnityEngine.Object.DestroyImmediate(col);
+        gaps.Sort();
+        info.lidGapSamples = gaps.Count; info.lidGapMisses = miss;
+        if (gaps.Count > 0) { info.lidGapMin = gaps[0]; info.lidGapMax = gaps[gaps.Count - 1]; info.lidGapMedian = gaps[gaps.Count / 2]; }
+        Debug.Log($"RenderHarness: lid gap over {gaps.Count} samples ({miss} misses): min {info.lidGapMin:F4} median {info.lidGapMedian:F4} max {info.lidGapMax:F4} mm");
+    }
+
     public static RenderInfo Render(RigParams p)
     {
         var t0 = DateTime.Now;
@@ -135,6 +178,8 @@ public static class RenderHarness
         var root = RigBuilder.Build(p, rt);
         var vol = HdrpUtil.MakeVolume(p, root.transform);
         var eyeR = root.transform.Find("Eye").GetComponentInChildren<MeshRenderer>();
+        info.lidMarginInner = Flat(LidBuilder.LastMarginInner); info.lidMarginOuter = Flat(LidBuilder.LastMarginOuter);
+        if (p.measureLidGap) MeasureLidGap(root.transform, eyeR, info);
         info.eyeModel = p.eyeModel; info.renderer = p.pathTracing ? "pathtracer" : "raster";
         if (p.eyeModel == "geometric") SpikeBuilder.GeometricEye(p, eyeR, p.illumLook);
         else if (p.illumLook) { var m = new Material(eyeR.sharedMaterial); RigBuilder.MakeIllumination(m); eyeR.sharedMaterial = m; }

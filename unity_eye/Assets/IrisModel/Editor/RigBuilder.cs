@@ -43,7 +43,7 @@ public static class RigBuilder
         cam.transform.localPosition = new Vector3(0, 0, -p.camDist);
         cam.transform.localRotation = Quaternion.identity;     // looks along +z at the eye; +x = image right
         GoggleBuilder.Build(p, root.transform, out _);
-        LidBuilder.Build(p, root.transform, g.apexR, HdrpUtil.Lit(new Color(0.75f, 0.62f, 0.58f), 0.3f, 0f, true));
+        LidBuilder.Build(p, root.transform, eye.GetComponentInChildren<MeshRenderer>(), HdrpUtil.Lit(new Color(0.75f, 0.62f, 0.58f), 0.3f, 0f, true));
         LedBuilder.Build(p, root.transform, rayTraced);
         Last = g;
         return root;

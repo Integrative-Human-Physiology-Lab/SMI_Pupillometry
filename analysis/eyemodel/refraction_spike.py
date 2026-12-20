@@ -21,20 +21,21 @@ OUT = ur.RENDERS / "spike"
 # LEDs above-front of the eye (inside the eye cup), 3 mm emitters: a clear band just below the lid margin.
 LEDS = [{"name": "LED_high_a", "x": 5.0, "y": 6.0, "z": -22.5, "size": 3.0, "intensity": 300.0},
         {"name": "LED_high_b", "x": 10.0, "y": 6.0, "z": -22.0, "size": 3.0, "intensity": 300.0}]
-BASE = {"width": 720, "height": 540, "camDist": 60.0, "camFovDeg": 30.0, "lidY0": 2.0, "lidCurv": 0.015,
+BASE = {"width": 720, "height": 540, "camDist": 60.0, "camFovDeg": 30.0, "lidY0": 2.0, "lidCurv": 0.015, "lidGap": 0.02,
         "leds": LEDS, "writeSeg": False}
 HALF_COLS = 15          # profile = mean over the centre column +- 15 columns
 PT_SAMPLES = int(__import__("os").environ.get("SPIKE_PT_SAMPLES", "4096"))
 
 
 def lid_edge_row(p, info):
-    """continuous image row of the lid's lower edge at the centre column (lower of inner/outer lip edges)."""
+    """continuous image row of the lid's lower edge at the centre column: the lower of the projected inner and outer
+    margin edges at x = 0 (margin polylines from info.json; the lid rests on the eye)."""
     f = info["camFocalPx"]
-    r0 = info["corneaApexR"] + p.get("lidGap", 0.3)
     rows = []
-    for r in (r0, r0 + p.get("lidThick", 1.5)):
-        y = p["lidY0"]
-        z = -np.sqrt(r * r - y * y)
+    for key in ("lidMarginInner", "lidMarginOuter"):
+        P = np.asarray(info[key], float).reshape(-1, 3)
+        i = int(np.argmin(np.abs(P[:, 0])))
+        x, y, z = P[i]
         rows.append(p["height"] / 2 - f * y / (z + p["camDist"]))
     return max(rows)
 

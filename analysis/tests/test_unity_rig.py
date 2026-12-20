@@ -138,7 +138,7 @@ def test_side_cam_equals_flipped_virtual():
 
 # ---------------- Task 4: the parameterized upper lid ----------------
 
-LID = {"lidY0": 2.0, "lidCurv": 0.015, "lidTilt": 0.0, "lidGap": 0.3, "lidThick": 1.5}
+LID = {"lidY0": 2.0, "lidCurv": 0.015, "lidTilt": 0.0, "lidGap": 0.02, "lidThick": 1.5}
 
 
 def seg_masks(out, name):
@@ -151,28 +151,28 @@ def seg_masks(out, name):
 
 def lid_edge_rows(p, info):
     """image row (continuous, row 0 = top) of the lid's lower edge for every image column: the lower of the
-    projected inner (r0) and outer (r1) margin edges. NaN where the lid has no margin."""
+    projected inner and outer margin edges (3D polylines exported by the harness, whose y must follow the margin
+    curve). NaN where the lid has no margin."""
     f, D, W, H = focal_px(p), p["camDist"], p["width"], p["height"]
-    r0 = info["corneaApexR"] + p["lidGap"]
-    r1 = r0 + p["lidThick"]
-    xs = np.linspace(-r1, r1, 4001)
-    ym = p["lidY0"] - p["lidCurv"] * xs ** 2 - p["lidTilt"] * xs
     best = np.full(W, np.nan)
-    for r in (r0, r1):
-        z2 = r ** 2 - xs ** 2 - ym ** 2
-        ok = z2 > 0
-        z = -np.sqrt(z2[ok])
-        col = W / 2 + f * xs[ok] / (z + D)
-        row = H / 2 - f * ym[ok] / (z + D)
-        c = np.arange(W) + 0.5
+    for key in ("lidMarginInner", "lidMarginOuter"):
+        P = np.asarray(info[key], float).reshape(-1, 3)
+        x, y, z = P[:, 0], P[:, 1], P[:, 2]
+        ym = p["lidY0"] - p["lidCurv"] * x ** 2 - p["lidTilt"] * x
+        assert np.abs(y - ym).max() < 1e-3, f"{key} does not follow the margin curve"
+        col = W / 2 + f * x / (z + D)
+        row = H / 2 - f * y / (z + D)
         o = np.argsort(col)
-        rr = np.interp(c, col[o], row[o], left=np.nan, right=np.nan)
+        rr = np.interp(np.arange(W) + 0.5, col[o], row[o], left=np.nan, right=np.nan)
         best = np.fmax(best, rr)
     return best
 
 
 def above_margin(p, info, margin_px=2.0):
-    rows = lid_edge_rows(p, info)
+    """pixels above the projected lid edge, with 2 px vertical and 1 column horizontal tolerance (where the edge is
+    nearly vertical in the image, at the lateral ends of the margin, a sub-pixel shift moves it by several rows)."""
+    e = lid_edge_rows(p, info)
+    rows = np.fmin(np.fmin(e, np.r_[np.nan, e[:-1]]), np.r_[e[1:], np.nan])
     yy = np.arange(p["height"])[:, None] + 0.5
     return yy < (rows[None, :] - margin_px)
 
@@ -183,10 +183,12 @@ def test_lid_margin_position():
     lid, eye = seg_masks(out, "t4_lid")
     c = p["width"] // 2
     col = lid[:, c - 1: c + 1].any(axis=1)
-    run = np.nonzero(~col)[0]
-    edge = run[0]                       # first non-lid row from the top = the lid's lower edge (continuous)
+    rows = np.nonzero(col)[0]
+    assert rows.size > 0, "no lid at the centre column"
+    top = rows[0]
+    edge = top + np.argmin(col[top:])   # end of the (single) lid run from its top = the lid's lower edge (continuous)
+    assert not col[edge:].any(), "lid at the centre column is not one contiguous run"
     expected = lid_edge_rows(p, info)[c]
-    assert lid[0, c], "lid does not reach the top of the image at the centre column"
     assert abs(edge - expected) <= 2.0, f"lid edge at row {edge}, expected {expected:.1f} (+-2 px)"
 
 
@@ -209,6 +211,22 @@ def test_extreme_gaze_no_artifacts():
         bad = eye & above_margin(p, info)
         assert bad.sum() == 0, f"gazeY {gy}: {bad.sum()} eye pixels above the margin curve"
         assert lid.sum() > 0
+
+
+GAZES = [(0.0, 0.0), (25.0, 0.0), (-25.0, 0.0), (0.0, 20.0), (0.0, -20.0)]
+
+
+def test_lid_rests_on_eye():
+    """the lid's inner surface follows the eye surface (sclera or cornea, for the current gaze) at the tear-film
+    gap: max gap <= 0.05 mm, never inside the eye. Measured by the harness with physics raycasts against the eye mesh
+    (independent of the lid construction), at the lid's vertices and triangle centres."""
+    for gx, gy in GAZES:
+        p = {**EYE, **LID, "gazeX": gx, "gazeY": gy, "writeIllumination": False, "accum": 1, "measureLidGap": True}
+        name = f"t4_rest_{int(gx)}_{int(gy)}".replace("-", "m")
+        out, info = render(p, name)
+        assert info["lidGapSamples"] > 10000
+        assert info["lidGapMax"] <= 0.05, f"gaze ({gx},{gy}): max gap {info['lidGapMax']:.3f} mm"
+        assert info["lidGapMin"] >= 0.0, f"gaze ({gx},{gy}): lid inside the eye by {-info['lidGapMin']:.4f} mm"
 
 
 # ---------------- Task 5: rim LEDs and the iris illumination map ----------------
