@@ -895,9 +895,12 @@ class Main(W.QMainWindow):
             if t=="play": self.bPlay=bb
         for t,fn in [("< blink",lambda:self._jumpBlink(-1)),("blink >",lambda:self._jumpBlink(+1))]:
             bb=W.QPushButton(t); bb.clicked.connect(fn); bb.setToolTip("jump to the previous/next detected blink"); pc.addWidget(bb)
-        self.slFrame=W.QSlider(C.Qt.Horizontal); self.slFrame.setRange(0,1); self.slFrame.valueChanged.connect(self.onSlide); pc.addWidget(self.slFrame,1)
+        self.lblFrame=W.QLabel("-/-"); pc.addStretch(1); pc.addWidget(self.lblFrame)
+        # the frame slider on its OWN full-width row, directly above the timeline strip, so the blue handle lines up
+        # with the strip's marks (2026-12-20)
+        self.slFrame=W.QSlider(C.Qt.Horizontal); self.slFrame.setRange(0,1); self.slFrame.valueChanged.connect(self.onSlide)
         jump_on_click(self.slFrame)                   # click on the line = jump there (not one page step)
-        self.lblFrame=W.QLabel("-/-"); pc.addWidget(self.lblFrame)
+        right.addWidget(self.slFrame)
         # blink timeline (from the calibration pass): red = full blink, orange = partial; click to jump
         self.tl=W.QLabel(); self.tl.setFixedHeight(30); self.tl.setStyleSheet("background:#e6e9ec;"); right.addWidget(self.tl)
         self.tl.mousePressEvent=self._tlClick; self.tl.setToolTip("blinks: red = full, orange = partial (click to jump)")
@@ -1629,23 +1632,37 @@ class Main(W.QMainWindow):
         st=self.calib['events'][:,0]
         nxt=st[st>self.fi+1] if d>0 else st[st<self.fi-1]
         if len(nxt): self.goto(int(nxt[0] if d>0 else nxt[-1]))
+    def _tlRange(self):
+        """x pixels in the timeline strip where frame 0 and the last frame sit = the slider HANDLE CENTRE at its min and
+        max, mapped into the strip, so the strip lines up with the blue slider handle (2026-12-20)."""
+        try:
+            sl=self.slFrame; opt=W.QStyleOptionSlider(); sl.initStyleOption(opt); st=sl.style()
+            gr=st.subControlRect(W.QStyle.CC_Slider,opt,W.QStyle.SC_SliderGroove,sl); hd=st.subControlRect(W.QStyle.CC_Slider,opt,W.QStyle.SC_SliderHandle,sl)
+            a=self.tl.mapFromGlobal(sl.mapToGlobal(C.QPoint(int(gr.left()+hd.width()/2),0))).x()
+            b=self.tl.mapFromGlobal(sl.mapToGlobal(C.QPoint(int(gr.right()-hd.width()/2),0))).x()
+            if b-a>20: return a,b
+        except Exception: pass
+        return 0,max(self.tl.width(),10)-1
+    def _tlX(self,f):
+        a,b=self._tlRange(); return int(round(a+min(max(f,0),self.n-1)/max(self.n-1,1)*(b-a)))
     def _tlClick(self,e):
-        if self.n>1: self.goto(int(e.pos().x()/max(self.tl.width(),1)*(self.n-1)))
+        a,b=self._tlRange()
+        if self.n>1: self.goto(int(round(min(max((e.pos().x()-a)/max(b-a,1),0),1)*(self.n-1))))
     def _drawTimeline(self):
         w=max(self.tl.width(),10); h=self.tl.height(); img=np.full((h,w,3),(236,233,230),np.uint8)
         if self.calib is not None and self.n>1:
-            X=lambda f: int(f/(self.n-1)*(w-1))
+            X=self._tlX
             for (s,e,k),(s2,e2,_) in zip(self.calib['core'],self.calib['events']):
                 img[:,X(s2):max(X(s2)+1,X(e2)+1)]=(200,200,250)            # margin: pale pink
             for s,e,k in self.calib['core']:
                 img[:,X(s):max(X(s)+1,X(e)+1)]=(40,40,220) if k==2 else (20,150,245)   # BGR: red full, orange partial
         if getattr(self,'_mb',None) and self.n>1:
-            X=lambda f: int(min(max(f,0),self.n-1)/(self.n-1)*(w-1))
+            X=self._tlX
             for f_,v in self._mb.items():
                 img[2*h//3:,X(f_):X(f_)+1]={2:(140,0,140),1:(220,120,220),0:(60,170,60)}[v]
         j=getattr(self,'_meta',None)
         if j and self.n>1:
-            X=lambda f: int(min(max(f,0),self.n-1)/(self.n-1)*(w-1))
+            X=self._tlX
             on,off=j.get('stim_on_clip_s'),j.get('stim_off_clip_s')
             if on is not None:                         # stimulus (LabChart Start..Stop Stimulus): gold band, top half
                 img[:h//2,X(on*self.fps):max(X(on*self.fps)+2,X((off if off is not None else self.n/self.fps)*self.fps))]=(0,200,255)
@@ -1654,10 +1671,10 @@ class Main(W.QMainWindow):
         if self.n>1:
             # "use this" pins FIRST, big: full-height bright green bar (7 px) with a triangle on top
             for f_ in getattr(self,'_pins',set()):
-                xp=int(min(max(f_,0),self.n-1)/(self.n-1)*(w-1)); img[:,max(0,xp-3):min(w,xp+4)]=(30,200,30)
+                xp=self._tlX(f_); img[:,max(0,xp-3):min(w,xp+4)]=(30,200,30)
                 tri=np.array([[xp-8,0],[xp+8,0],[xp,9]],np.int32); cv2.fillPoly(img,[tri],(0,120,0))
             # playhead: thin 1-px line, so a pin under it stays visible
-            x=int(self.fi/(self.n-1)*(w-1)); img[:,x:x+1]=(200,90,20)
+            x=self._tlX(self.fi); img[:,max(0,x):x+1]=(200,90,20)
         rgb=cv2.cvtColor(img,cv2.COLOR_BGR2RGB); qi=G.QImage(rgb.data,w,h,3*w,G.QImage.Format_RGB888)
         self.tl.setPixmap(G.QPixmap.fromImage(qi.copy()))
     def _ensureDeadmap(self,p):
