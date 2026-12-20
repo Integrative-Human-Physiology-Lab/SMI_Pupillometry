@@ -9,3 +9,8 @@ obj/
 # HDRP Material Samples: copied from the HDRP package by ProjectSetup.Run (regenerable, 15 MB)
 Assets/Samples/
 Assets/Samples.meta
+
+# Third-party assets (Unity "Heretic" Gawain head: non-commercial licence, large) and everything generated from them.
+# Copied in from the local download by ProjectSetup.Run / IrisStudy > Head rig > Import Gawain assets; never committed.
+Assets/ThirdParty/
+Assets/ThirdParty.meta

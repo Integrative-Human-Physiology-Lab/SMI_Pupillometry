@@ -62,6 +62,12 @@ public static class ProjectSetup
         //    sample import); the Common dependency samples are not needed by the eye and pull in TextMeshPro.
         ImportMaterialSamples();
 
+        // 4. Gawain head (Unity "Heretic" sample, non-commercial licence) for the head rig: copied from the local
+        //    download into Assets/ThirdParty/Gawain (git-ignored); skipped when the download is absent
+        //    (GawainHead lives in Assembly-CSharp-Editor, outside this asmdef: called by reflection)
+        try { System.Type.GetType("GawainHead, Assembly-CSharp-Editor")?.GetMethod("ImportAssets")?.Invoke(null, null); }
+        catch (System.Exception e) { Debug.LogWarning("ProjectSetup: Gawain import skipped: " + e.Message); }
+
         AssetDatabase.SaveAssets();
         AssetDatabase.Refresh();
         Debug.Log($"ProjectSetup: HDRP asset {HdrpAssetPath} (ray tracing on), D3D12, samples in {SamplesDir}");
