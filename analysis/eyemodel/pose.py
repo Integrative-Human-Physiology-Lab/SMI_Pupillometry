@@ -197,7 +197,7 @@ def measure_block(sub, block_name, out_dir=MEAS):
     return p
 
 
-def solve_subject(sub, meas_dir=MEAS, out_dir=OUT, D=78.0, n_fit=40, per_window=True):
+def solve_subject(sub, meas_dir=MEAS, out_dir=OUT, D=86.0, n_fit=40, per_window=True):
     """rig fit (LED directions) on the subject's own frames, then the per-frame pose and the pose-corrected profiles.
     per_window: one rig per condition window (a fit over both windows of DB left a median glint error of 8.9 px vs
     1.8 px per window: the goggles sit differently between the blocks, e.g. a re-seat or a depth slip)."""
@@ -286,7 +286,7 @@ def _solve(sub, Z, out_dir, D, n_fit):
                     rig_fit_median_px=rig["median_px"], rig_fit_p90_px=rig["p90_px"], rig_fit_rejected=rig["rejected"],
                     pose_median_rms_px=float(np.nanmedian(rr)),
                     rig_scope="per condition window" if len(Z) == 1 else "per subject (both windows)",
-                    approximations=["camera distance = thin-lens 78 mm (not identifiable from glints); scale from the limbus radius (%s)" % R_src,
+                    approximations=["camera distance = 86 mm prior (goggle photos: lens ~48 mm lateral, plate 38 mm at 45 deg; not identifiable from glints); scale from the limbus radius (%s)" % R_src,
                                     "LED directions fitted per subject on its own frames; gauge: mean gaze over the fit frames = 0 (absolute gaze unknown)",
                                     "back-projection on the apparent pupil plane (no corneal refraction)",
                                     "frames without a calibrated limbus use the pupil centre (src_pupil = 1)"] +

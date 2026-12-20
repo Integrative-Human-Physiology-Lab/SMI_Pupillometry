@@ -47,7 +47,7 @@ def payload(obs: dict) -> dict:
 R_LIMBUS_OVERRIDE = {"CL_06012022_LEFT": (415.0, "calib QC-good segments of part _1 (409.8, 420.1 px); approximate")}
 # the glint profile over the camera distance is flat (BN: median 0.65-0.87 px over 40-120 mm): D is not identifiable
 # from glints, so the fit is reported at the thin-lens value (physics.camera_from_optics: 78 mm) and the profile kept
-D_PHYSICS = 78.0
+D_PHYSICS = 86.0   # goggle photos (2026-12-20): optical path ~86 mm; M12 ~15.5-16 mm at m 0.22
 
 
 def run(session: str, plan2_root: Path | None = None, timeout_s: float = 3600, dist_bounds=None, tag="") -> Path:

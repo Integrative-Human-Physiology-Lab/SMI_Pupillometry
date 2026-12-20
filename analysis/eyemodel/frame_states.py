@@ -124,7 +124,7 @@ def _legrand():
     return dict(sclera_R=PC.SCLERA_R, cornea_R=PC.CORNEA_R, cornea_centre=PC.CORNEA_C)
 
 
-def build_session(session: str, every: int = 3, D: float = 78.0, plan2_root: Path | None = None, R_limbus_px=None):
+def build_session(session: str, every: int = 3, D: float = 86.0, plan2_root: Path | None = None, R_limbus_px=None):
     """frame_states/<clip>.npz for every pilot clip of a session: clip_obs (every `every` frames) -> per-session PCCR
     rig fit (LED directions) -> per-frame pose, LidSpec (Le Grand two-sphere eye), true pupil radius."""
     from . import observations as OB
