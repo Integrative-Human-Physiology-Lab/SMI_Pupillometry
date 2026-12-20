@@ -405,12 +405,24 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
         up=lid(gray,cx,cy,Rr,True)                       # reference line only
     elif lid_mode=="slit":       # lash-base lid-eyeball contact (recommended)
         up=slit_fit(gray,cx,cy,Rr)
-    elif lid_mode in ("lid","lid+lash","contact"):       # He 2008/2009 eyelid localization (see lid_fit)
+    elif lid_mode in ("lid","lid+lash","contact","margin"):   # He 2008/2009 eyelid localization (see lid_fit)
         lash=(lid_mode=="lid+lash"); pick="contact" if lid_mode=="contact" else "strong"
         ell=(ax[0]/2.0,ax[1]/2.0,np.radians(ang))       # the pupil, localized first, is not lid evidence
         lb=(L['lx'],L['R']) if L is not None else None
         up=lid_fit(gray,cx,cy,Rr,True,pick,lash,ell=ell,Riris=Riris,shape=he_shape,he_ver=he_ver,limb=lb)
         lo=lid_fit(gray,cx,cy,Rr,False,"strong",lash,ell=ell,Riris=Riris,shape=he_shape,he_ver=he_ver,limb=lb)
+        if lid_mode=="margin":
+            # 'margin' (2026-12-19): He's line = TOP of the dark lid band; Valentin traces the dark lid-margin LINE just
+            # below it. Per column take the darkest row 8 px above .. 40 px below He's line, robust parabola.
+            # Benchmark vs his 33 hand-drawn lids: median 4.5 px (He 11.2, slit 55); see LID_BENCH. Falls back to He.
+            import lid_margin as _LM
+            cm,_n=_LM.refine_valley(gray,up,cx,cy,Rr)
+            if cm is not None: up=cm
+            # + the pupil's flat top when the lid crosses it (circle fit to the lid-free lower half; points > 6 px
+            # inside it on top follow the lid): the lid = the lower of the two cues. Occlusion disagreement with the
+            # hand-drawn lids where the lid crosses the pupil: mean 5.1 % of edge points (He 8.3 %, slit 21 %).
+            cc,_n=_LM.pupil_cut(pts,cx,cy,Rr,min_deficit=6.0)
+            up=_LM.combine(up,cc,cx)
     def _occluded(p_,g_):
         """MISSING mask for any boundary: glare, weak edge (gradient), and the eyelids above/below."""
         xi=np.clip(p_[:,0].astype(int),0,gray.shape[1]-1); yi=np.clip(p_[:,1].astype(int),0,gray.shape[0]-1)
@@ -694,7 +706,7 @@ class Main(W.QMainWindow):
         # keeps the clicked points, so auto methods and the manual lid can be compared back and forth.
         self.cbMode=W.QComboBox()
         for key,label in self.LID_MODES: self.cbMode.addItem(label,key)        # label shown, key stored
-        self._setMode("slit"); self.cbMode.currentIndexChanged.connect(self.redraw)
+        self._setMode("margin"); self.cbMode.currentIndexChanged.connect(self.redraw)
         self._add(f4,"auto eyelid",self.cbMode)
         self.slRej,self.lblRej=self._srow(f4,"   shadow reject %",2,30,8)
         self.cbHeShape=W.QComboBox(); self.cbHeShape.addItems(["Fig. 9a models","my manual lid"]); self.cbHeShape.setCurrentIndex(1); self.cbHeShape.currentIndexChanged.connect(self.redraw)
@@ -915,7 +927,7 @@ class Main(W.QMainWindow):
         self.slFlat.setValue(pa.get("flatten_strength_pct",100)); self.slConf.setValue(pa.get("min_edge_contrast",35))
         self.slDepth.setValue(pa.get("shadow_depth_px",200))
         self.spMin.setValue(pa.get("pupil_size_min",20)); self.spMax.setValue(pa.get("pupil_size_max",250))
-        self._setMode(pa.get("eyelid_mode","slit")); self.cbScope.setCurrentText(pa.get("flatten_scope","global")); self.cbBound.setCurrentText(pa.get("boundary","gradient")); self.cbTrackLid.setChecked(pa.get("track_manual_lid",True)); self.cbUseManual.setChecked(pa.get("use_manual_lid",True))
+        self._setMode(pa.get("eyelid_mode","margin")); self.cbScope.setCurrentText(pa.get("flatten_scope","global")); self.cbBound.setCurrentText(pa.get("boundary","gradient")); self.cbTrackLid.setChecked(pa.get("track_manual_lid",True)); self.cbUseManual.setChecked(pa.get("use_manual_lid",True))
         self.cbFlat.setChecked(pa.get("flatten",True)); self.cbConf.setChecked(pa.get("confidence_zones",False))
         ml=pa.get("manual_lid",{}); self.manual_pts=[tuple(pt) for pt in ml.get("points",[])]; self._fitManual()
         if self.manual_up is not None and lidref(): self._need_base=False   # reuse the real click-frame patch
@@ -1090,7 +1102,7 @@ class Main(W.QMainWindow):
         if ev.button==3: self.selAng=None
         elif ev.xdata is not None: self.selAng=float(np.clip(ev.xdata,0,359.999))
         self.redraw()
-    LID_MODES=(("off","off"),("shadow","shadow"),("slit","slit"),("lid","lid [He]"),("lid+lash","lid+lash [He]"),("contact","contact"))
+    LID_MODES=(("off","off"),("shadow","shadow"),("slit","slit"),("lid","lid [He]"),("lid+lash","lid+lash [He]"),("contact","contact"),("margin","margin [best vs hand-drawn]"))
     def _mode(self): return self.cbMode.currentData()
     def _setMode(self,key):
         i=self.cbMode.findData(key)
