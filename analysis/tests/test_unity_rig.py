@@ -253,3 +253,13 @@ def test_led_outside_cup_rejected():
     assert rc != 0
     assert "LED_behind" in log and "outside the eye cup" in log
 
+
+# ---------------- Task 7: hand-over scene ----------------
+
+def test_saved_scene_exists_and_has_rig():
+    from unity_helpers import PROJECT
+    scene = PROJECT / "Assets" / "Scenes" / "SMI_Rig.unity"
+    assert scene.exists(), f"missing {scene} (run SaveScene.Build)"
+    text = scene.read_text(errors="replace")
+    for name in ("Eye", "Lid", "HotMirror", "SideCam", "LED_nasal", "LED_temporal"):
+        assert f"m_Name: {name}\n" in text.replace("\r\n", "\n"), f"{name} not in the scene"

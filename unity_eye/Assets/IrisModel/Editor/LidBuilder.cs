@@ -11,7 +11,8 @@ using UnityEngine.Rendering;
 
 public static class LidBuilder
 {
-    public const int nMargin = 480, nUp = 160;
+    public const int nMargin = 480;
+    public static int nUp = 160;     // rows from the margin up to z = 0 (SaveScene uses fewer: a lighter mesh asset)
 
     public static float MarginY(RigParams p, float x) => p.lidY0 - p.lidCurv * x * x - p.lidTilt * x;
 
