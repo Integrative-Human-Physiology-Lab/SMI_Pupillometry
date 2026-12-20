@@ -361,7 +361,7 @@ def grad_edge_boundary(img,cx,cy,A,B,phi,glint_th=200,win=28,min_grad=1.5,nang=3
         pts.append((cx+rstar*np.cos(th),cy+rstar*np.sin(th))); gm.append(False)
     return np.array(pts,float), np.array(gm,bool)
 
-def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_pct=8, flatten=False, flat_strength=1.0, manual_up=None, flat_scope="global", conf_thr=35, depth_scale=200, boundary="gradient", track_manual=False, track_base=0.0, grad_win=28, grad_min=1.5, limbus=True, he_shape=None, he_ver="2008", center="detector", compare=False, spike_px=6.0, lid_band=6.0, min_conf=0.55, prev_el=None, limbus_cal=None, shape_corr=None, lower="auto", manual_lo=None):
+def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_pct=8, flatten=False, flat_strength=1.0, manual_up=None, flat_scope="global", conf_thr=35, depth_scale=200, boundary="gradient", track_manual=False, track_base=0.0, grad_win=28, grad_min=1.5, limbus=True, he_shape=None, he_ver="2008", center="detector", compare=False, spike_px=6.0, lid_band=6.0, min_conf=0.55, prev_el=None, limbus_cal=None, shape_corr=None, lower="auto", manual_lo=None, defects=None, defect_pad=6):
     raw=gray                                       # keep the ORIGINAL (pre-flatten) for confidence scoring
     sm=cv2.resize(gray,None,fx=SCALE,fy=SCALE,interpolation=cv2.INTER_AREA)
     r=det.detect(sm); el=r.get('ellipse',{}); conf=r.get('confidence',0)
@@ -415,6 +415,12 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
     _,gl=cv2.threshold(gray,glint_th,255,cv2.THRESH_BINARY)
     k=int(glare_pad)+2       # +2 base so the dark undershoot RING around a glint (compression ringing) is covered
     gl=cv2.dilate(gl,np.ones((2*k+1,2*k+1),np.uint8))
+    # stuck (hot/dead) sensor pixels (2026-12-20, Valentin): video compression smears each one into a small blob,
+    # which the edge methods read as edge. Edge points within defect_pad px of a known defect are MISSING, like glare
+    # (no pixel values are changed). defects = (row, col) pairs from the calibration pass.
+    if defects is not None and len(defects):
+        dm=np.zeros_like(gl); dd=np.asarray(defects,int); ok_=(dd[:,0]>=0)&(dd[:,0]<gl.shape[0])&(dd[:,1]>=0)&(dd[:,1]<gl.shape[1])
+        dm[dd[ok_,0],dd[ok_,1]]=255; dm=cv2.dilate(dm,np.ones((2*int(defect_pad)+1,2*int(defect_pad)+1),np.uint8)); gl=cv2.bitwise_or(gl,dm)
     # ---- limbus (on the RAW frame): the eye's fixed scale; sets He's model scale ----
     if limbus and limbus_cal is not None and np.isfinite(limbus_cal[0]):   # calibrated (calib_pass): pooled + eye shift
         L=dict(lx=float(limbus_cal[0]),ly=float(limbus_cal[1]),R=float(limbus_cal[2]),pts=np.zeros((0,2)),inl=np.zeros(0,bool),calibrated=True)
@@ -1209,6 +1215,7 @@ class Main(W.QMainWindow):
                     center=self.cbCenter.currentText(),        # compare: only the live view (see redraw)
                     spike_px=float(self.slSpike.value()),lid_band=float(self.slLidBand.value()),
                     min_conf=self.slMinConf.value()/100.0,
+                    defects=getattr(self,'deadpts',None),
                     lower={"off":"off"}.get(self.cbLower.currentText(),"auto"),
                     manual_lo=self.manual_lo if self.cbLower.currentText()=="manual" else None)
     def _row2(self,a,b):
