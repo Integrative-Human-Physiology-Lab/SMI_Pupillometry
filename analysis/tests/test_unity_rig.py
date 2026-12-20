@@ -92,3 +92,31 @@ def test_gaze_moves_pupil():
     pc0, _, iw0, _ = find_pupil_iris(imread_gray(out0 / "t2_eye_lit.png"))
     pc1, _, _, _ = find_pupil_iris(imread_gray(out1 / "t2_gaze20_lit.png"))
     assert pc1[1] - pc0[1] >= 0.10 * iw0, f"pupil moved {pc1[1] - pc0[1]:.1f} px, need >= {0.1 * iw0:.1f}"
+
+
+# ---------------- Task 3: SMI goggles, hot mirror, side camera ----------------
+
+def ncc(a, b):
+    a = a - a.mean()
+    b = b - b.mean()
+    return float((a * b).sum() / np.sqrt((a * a).sum() * (b * b).sum()))
+
+
+def eye_region(p):
+    """disc around the image centre covering the eyeball's projection (90 % of its radius)."""
+    f = focal_px(p)
+    r_px = 0.9 * f * p["eyeR"] / np.sqrt(p["camDist"] ** 2 - p["eyeR"] ** 2)
+    yy, xx = np.mgrid[0:p["height"], 0:p["width"]]
+    return (yy - (p["height"] - 1) / 2) ** 2 + (xx - (p["width"] - 1) / 2) ** 2 < r_px ** 2
+
+
+def test_side_cam_equals_flipped_virtual():
+    p = {**EYE, "gazeX": 10.0, "gazeY": 5.0}
+    out_v, info_v = render({**p, "camMode": "virtual"}, "t3_virtual")
+    out_s, info_s = render({**p, "camMode": "side"}, "t3_side")
+    assert info_v["camMode"] == "virtual" and info_s["camMode"] == "side"
+    v = imread_gray(out_v / "t3_virtual_lit.png")
+    s = imread_gray(out_s / "t3_side_lit.png")
+    m = eye_region(p)
+    c = ncc(s[m], np.fliplr(v)[m])
+    assert c >= 0.95, f"side vs flipped virtual NCC {c:.3f} < 0.95"

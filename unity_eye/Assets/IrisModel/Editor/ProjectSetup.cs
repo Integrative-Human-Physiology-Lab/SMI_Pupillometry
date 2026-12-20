@@ -45,7 +45,8 @@ public static class ProjectSetup
         Set(so, "m_RenderPipelineSettings.hdShadowInitParams.areaShadowFilteringQuality", (int)HDAreaShadowFilteringQuality.High);
         Set(so, "m_RenderPipelineSettings.supportedLitShaderMode", (int)RenderPipelineSettings.SupportedLitShaderMode.Both);
         Set(so, "m_RenderPipelineSettings.supportTransparentBackface", true);
-        Set(so, "m_RenderPipelineSettings.lightLoopSettings.planarReflectionAtlasSize", 8192);   // hot-mirror reflection (side camera)
+        Set(so, "m_RenderPipelineSettings.lightLoopSettings.planarReflectionAtlasSize", 8192);
+        Set(so, "m_RenderPipelineSettings.supportLightLayers", true);       // the hot mirror is not lit directly   // hot-mirror reflection (side camera)
         so.ApplyModifiedPropertiesWithoutUndo();
         EditorUtility.SetDirty(asset);
 

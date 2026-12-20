@@ -26,4 +26,10 @@ public class RigParams
     // ---- virtual camera (Task 2): straight in front of the eye, looking along +z ----
     public float camDist = 60f;               // virtual camera to eye centre
     public float camFovDeg = 30f;             // vertical field of view
+
+    // ---- SMI goggles (Task 3) ----
+    public float mirrorDist = 20f;            // hot-mirror centre, in front of the eye along -z
+    public float mirrorYawDeg = 45f;          // vertical plate turned about y; eye-side normal (sin, 0, cos)
+    public float mirrorThick = 1f;            // plate thickness (back surface = plain glass, ~4 %)
+    public string camMode = "virtual";        // "virtual": camera straight in front (unflipped); "side": SideCam via the mirror
 }

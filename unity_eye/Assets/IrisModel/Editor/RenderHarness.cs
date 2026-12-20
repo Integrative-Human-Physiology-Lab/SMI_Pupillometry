@@ -46,6 +46,26 @@ public static class RenderHarness
         return null;
     }
 
+    // "virtual": the camera straight in front of the eye; the goggles are hidden from it (the housing still casts
+    // shadows). "side": SideCam at the temple sees the eye in the hot mirror (planar reflection probe).
+    static Camera SetupCamMode(RigParams p, Transform root, RenderInfo info, bool rt)
+    {
+        var goggles = root.Find("Goggles");
+        var mirror = goggles.Find("HotMirror");
+        if (p.camMode == "side")
+        {
+            GoggleBuilder.AddMirrorProbe(p, mirror, rt);
+            info.camMode = "side";
+            return goggles.Find("SideCam").GetComponent<Camera>();
+        }
+        if (p.camMode != "virtual") throw new ArgumentException("camMode must be 'virtual' or 'side', got " + p.camMode);
+        foreach (var r in goggles.Find("Housing").GetComponentsInChildren<MeshRenderer>())
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly;
+        foreach (var r in mirror.GetComponentsInChildren<MeshRenderer>()) r.enabled = false;
+        info.camMode = "virtual";
+        return root.Find("VirtualCam").GetComponent<Camera>();
+    }
+
     public static RenderInfo Render(RigParams p)
     {
         var t0 = DateTime.Now;
@@ -64,7 +84,7 @@ public static class RenderHarness
 
         var root = RigBuilder.Build(p, rt);
         HdrpUtil.MakeVolume(p, root.transform);
-        var cam = root.transform.Find("VirtualCam").GetComponent<Camera>();
+        var cam = SetupCamMode(p, root.transform, info, rt);
         HdrpUtil.SetCameraRayTracing(cam, rt);
 
         var g = RigBuilder.Last;

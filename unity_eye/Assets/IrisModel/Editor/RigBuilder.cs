@@ -42,8 +42,10 @@ public static class RigBuilder
         var cam = HdrpUtil.MakeCamera("VirtualCam", p.camFovDeg, root.transform);
         cam.transform.localPosition = new Vector3(0, 0, -p.camDist);
         cam.transform.localRotation = Quaternion.identity;     // looks along +z at the eye; +x = image right
-        // provisional light (the goggle's LEDs come in Task 5): below and in front of the eye
-        HdrpUtil.PointLight("KeyLight", new Vector3(0, -20, -45), 1250f, 1f, rayTraced, root.transform);
+        GoggleBuilder.Build(p, root.transform, out _);
+        // provisional light (the goggle's LEDs come in Task 5): in front of the eye, slightly below the axis
+        // (behind the mirror plane, like IR room light through the visor; the plate casts no shadow)
+        HdrpUtil.PointLight("KeyLight", new Vector3(0, -6, -32), 400f, 1f, rayTraced, root.transform);
         Last = g;
         return root;
     }
