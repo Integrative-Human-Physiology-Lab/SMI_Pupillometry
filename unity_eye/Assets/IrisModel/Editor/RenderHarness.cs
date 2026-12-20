@@ -76,7 +76,7 @@ public static class RenderHarness
     static void WriteSeg(RigParams p, Transform root, Camera cam)
     {
         var saved = new System.Collections.Generic.List<(Renderer r, Material m, bool on)>();
-        var red = HdrpUtil.Unlit(Color.red); var green = HdrpUtil.Unlit(Color.green); var blue = HdrpUtil.Unlit(Color.blue);
+        var red = HdrpUtil.Unlit(Color.red, true); var green = HdrpUtil.Unlit(Color.green); var blue = HdrpUtil.Unlit(Color.blue, true);   // double-sided: occluders seen from inside (lens barrel)
         foreach (var r in root.GetComponentsInChildren<Renderer>(true))
         {
             saved.Add((r, r.sharedMaterial, r.enabled));

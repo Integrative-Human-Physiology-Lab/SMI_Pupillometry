@@ -42,8 +42,9 @@ public class LidGapJob : IIrisJob
                 if (ctx.CancelRequested) throw new OperationCanceledException("lid_gap cancelled");
                 st.blinkL = s.blinkL; st.upperLidUpL = s.upperLidUpL; st.lowerLidDownL = s.lowerLidDownL; st.lowerLidUpL = s.lowerLidUpL; st.squintL = s.squintL;
                 st.Apply();
-                st.head.BakeMesh(baked, true);
+                st.head.BakeMesh(baked, false);         // unscaled + the renderer's world scale (useScale ignores parents)
                 headGo.transform.SetPositionAndRotation(st.head.transform.position, st.head.transform.rotation);
+                headGo.transform.localScale = st.head.transform.lossyScale;
                 headCol.sharedMesh = null; headCol.sharedMesh = baked;
                 Physics.SyncTransforms();
                 var all = new List<float>();

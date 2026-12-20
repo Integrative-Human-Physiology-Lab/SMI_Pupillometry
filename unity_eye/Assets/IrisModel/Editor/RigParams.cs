@@ -37,16 +37,20 @@ public class RigParams
     public float mirrorCutCorner = 12f;       // ... with its nasal-bottom corner cut (mm along each edge)
     public float mirrorReflectivity = 1f;     // IR reflectance of the front surface (0: no mirror image)
 
-    // ---- foam eye cup: an OPEN cushion ring sealing on the face around the orbit (no front wall), with the goggle
-    //      frame at its front edge. SideCam's direct view of the eye is blocked by the temple box (lens barrel), ----
-    public float cupFaceZ = -8f;              // back of the cushion, on the face (SMI_Head_Rig: follows Gawain's skin)
-    public float cupFrontZ = -18f;            // front edge of the cushion = the goggle frame (10 mm deep foam)
-    public float cupNasalHalfW = 15f;         // inner opening, nasal half-width (35 mm wide in all)
-    public float cupTemporalHalfW = 20f;      // inner opening, temporal half-width
-    public float cupHalfH = 16f;              // inner opening, half-height (32 mm tall)
-    public float cupWall = 12f;               // foam ring width (inner opening to outer edge)
-    public float cupReflectance = 0.07f;      // dark grey foam, NIR reflectance
-    public float cupRadius = 20f;             // (compat) largest inner half-width of the opening
+    // ---- goggle SHELL (photo_02, Valentin 2026-12-20): the black moulded plastic shell along the goggle outline,
+    //      spanning BOTH eyes, nose cut-out, resting on the cheeks and the nose bridge; NO foam around the eyes (the
+    //      only foam is the headband); the space in front of the eye is open up to the plate (visor off). SideCam's
+    //      direct view of the eye is blocked by the temple box. ----
+    public float cupFaceZ = -8f;              // shell back, on the face (SMI_Head_Rig: follows Gawain's skin)
+    public float cupFrontZ = -18f;            // front edge of the shell = the goggle frame band
+    public float frameW = 180f, frameH = 60f; // goggle frame on the face, outer size (both eyes)
+    public float frameCentreX = -31.5f;       // the frame's centre = the nose (half the interpupillary distance nasally)
+    public float cupWall = 15f;               // shell band width
+    public float noseNotchW = 34f;            // nose cut-out: width at the bottom edge ...
+    public float noseNotchTopY = -12f;        // ... the shell crosses the nose bridge below the eye's inner corner
+    public float cupReflectance = 0.04f;      // black plastic, NIR reflectance (slightly glossy)
+    public float cupNasalHalfW = 15f, cupTemporalHalfW = 20f, cupHalfH = 16f;   // (compat, unused)
+    public float cupRadius = 20f;             // (compat, unused)
     public float cupAperture = 0f;            // (unused since 2026-12-20: there is no front wall)
     public float lensBarrelLength = 8f;       // M12 lens barrel in the temple box's inner wall: limits SideCam's view
     public float lensBarrelRadius = 6f;       //   cone to +-37 deg (blocks the direct line to the eye, ~47 deg off axis)

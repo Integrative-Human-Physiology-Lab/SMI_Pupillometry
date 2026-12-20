@@ -163,26 +163,22 @@ def test_temple_box_blocks_direct_view_wide_angle():
 
 
 def test_eye_cup_is_open():
-    """no front wall: the eye cup (cushion + frame, blue in the segmentation) covers nothing inside the frame's inner
-    opening seen from the virtual camera, so the eye's mirror image and the LEDs' light pass freely."""
+    """no foam around the eye, no front wall: the goggle shell (blue in the segmentation) covers nothing in front of
+    the eye inside the frame opening (an ellipse 14 x 10 mm around the eye centre at the frame's front, z -20) seen
+    from the virtual camera, so the eye's mirror image and the LEDs' light pass freely."""
     import cv2
     p = {"width": 720, "height": 540, "camFovDeg": 45.0, "writeIllumination": False}
     out, info = render(p, "t3_cup_open")
     seg = cv2.imread(str(out / "t3_cup_open_seg.png"), cv2.IMREAD_COLOR).astype(int)
     blue = (seg[..., 0] > 64) & (seg[..., 0] > 2 * seg[..., 1]) & (seg[..., 0] > 2 * seg[..., 2])
-    assert blue.sum() > 1000, "the eye cup is not in the segmentation"
-    # inner opening (superellipse, nasal 15 / temporal 20 / half-height 16 mm) at the frame's front (z -20)
+    assert blue.sum() > 1000, "the goggle shell is not in the segmentation"
     f, D, W, H = focal_px({**p, "camDist": 73.0}), 73.0, p["width"], p["height"]
     a = np.linspace(0, 2 * np.pi, 400)
-    hw = np.where(np.cos(a) >= 0, 20.0, 15.0) - 1.5
-    x = hw * np.sign(np.cos(a)) * np.abs(np.cos(a)) ** (2 / 3.2)
-    y = (16.0 - 1.5) * np.sign(np.sin(a)) * np.abs(np.sin(a)) ** (2 / 3.2)
-    z = -20.0
+    x, y, z = 14.0 * np.cos(a), 10.0 * np.sin(a), -20.0
     poly = np.c_[W / 2 + f * x / (z + D), H / 2 - f * y / (z + D)].astype(np.int32)
     inside = np.zeros((H, W), np.uint8)
     cv2.fillPoly(inside, [poly], 1)
-    inside = cv2.erode(inside, np.ones((7, 7), np.uint8)).astype(bool)
-    assert blue[inside].sum() == 0, f"{blue[inside].sum()} eye-cup pixels inside the opening (a front wall?)"
+    assert blue[inside.astype(bool)].sum() == 0, f"{blue[inside.astype(bool)].sum()} shell pixels in front of the eye"
 
 
 # ---------------- Task 4: the parameterized upper lid ----------------
@@ -284,8 +280,8 @@ def test_lid_rests_on_eye():
 # below the margin to a light below it runs downward, away from the lid (checked: factor 1.000 everywhere). Light
 # from ABOVE-FRONT does: rays from points just below the margin graze up into the lip, while rays from the lower
 # iris pass in front of it. Two LEDs above the axis, in front of the cornea, inside the eye cup.
-LEDS_BAND = [{"name": "LED_high_a", "x": 5.0, "y": 6.0, "z": -21.5, "size": 1.0, "intensity": 300.0},
-             {"name": "LED_high_b", "x": 10.0, "y": 6.0, "z": -21.0, "size": 1.0, "intensity": 300.0}]
+LEDS_BAND = [{"name": "LED_high_a", "x": 5.0, "y": 6.0, "z": -20.0, "size": 1.0, "intensity": 300.0},
+             {"name": "LED_high_b", "x": 10.0, "y": 6.0, "z": -19.5, "size": 1.0, "intensity": 300.0}]
 
 
 def shadow_factor_local(out, name):

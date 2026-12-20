@@ -9,6 +9,7 @@
 // Gawain-derived assets live in Assets/ThirdParty/Gawain (git-ignored, licence); the scene is rebuilt from code.
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -131,58 +132,103 @@ public static class HeadRigBuilder
     // Gawain's eye centre in the rig frame (rig = 1000 * Rot180Y(gawain - E), E = his apex placed on ours)
     public static Vector3 GawainEyeCentre(float apexR) => new Vector3(0, 0, GawainHead.GApexL.z * 1000f - GawainHead.GEyeL.z * 1000f - apexR);
 
-    // move his eye centre onto ours and scale the head about it: scale = median over the directions in front of the eye
-    // (within 60 deg of the gaze) of (our eye radius + gap) / (distance from his eye centre to the first head hit),
-    // for hits 9-22 mm out (lids, conjunctiva); then push lid vertices that come closer than gap/2 to our eye outward.
+    // move his eye centre onto ours and scale the head about it so his lids REST on our eye: the scale is chosen so
+    // that the median lid gap -- the first head surface beyond our eye surface (from 3 mm inside to 5 mm outside) along
+    // rays from our eye centre over the front of the eye, the definition of the lid_gap job -- equals the tear film.
+    // Scaling about the common centre keeps rays: with his centre at ours, a head point hit at distance t along a ray
+    // is at s*t after scaling. Then lid vertices closer to our eye than gap/2 are pushed out to the tear film.
     static void FitHeadToEye(GawainHead.Built head, MeshRenderer eyeR, float apexR, float gap, out float scale, out float medianGapBefore)
     {
         var surf = new EyeSurface(eyeR);
         var cg = GawainEyeCentre(apexR);
+        head.root.localScale = Vector3.one; head.root.localPosition = -cg;              // his centre at ours, unscaled
         var col = BakeCollider(head.head);
-        var ratios = new List<float>(); var gaps = new List<float>();
-        for (float el = -55; el <= 55; el += 2.5f)
-            for (float az = -55; az <= 55; az += 2.5f)
+        var rays = new List<(float re, float[] t)>();
+        for (float el = -40; el <= 40; el += 1f)
+            for (float az = -45; az <= 45; az += 1f)
             {
-                var d = Quaternion.Euler(-el, az, 0) * Vector3.back;          // -z = gaze
-                var hits = Physics.RaycastAll(cg, d, 30f);
-                float near = float.MaxValue;
-                foreach (var h in hits) if (h.collider == col && h.distance > 9f && h.distance < 22f) near = Mathf.Min(near, h.distance);
-                if (near == float.MaxValue) continue;
+                var d = Quaternion.Euler(-el, az, 0) * Vector3.back;
                 float re = surf.Radius(d);
                 if (float.IsNaN(re)) continue;
-                ratios.Add((re + gap) / near);
-                // gap before the fit (head as built, apex-aligned): distance from OUR centre along the same line
-                gaps.Add((cg + d * near).magnitude - re);
+                var ts = Physics.RaycastAll(Vector3.zero, d, 40f).Where(h => h.collider == col).Select(h => h.distance).OrderBy(x => x).ToArray();
+                if (ts.Length > 0) rays.Add((re, ts));
             }
         Object.DestroyImmediate(col.gameObject);
-        ratios.Sort(); gaps.Sort();
-        scale = ratios.Count > 0 ? ratios[ratios.Count / 2] : 1f;
-        medianGapBefore = gaps.Count > 0 ? gaps[gaps.Count / 2] : float.NaN;
+        float MedianGap(float s)
+        {
+            var g = new List<float>();
+            foreach (var (re, ts) in rays)
+                foreach (var t in ts) { float r = s * t; if (r > re - 3f && r < re + 5f) { g.Add(r - re); break; } }
+            g.Sort();
+            return g.Count > 20 ? g[g.Count / 2] : float.NaN;
+        }
+        medianGapBefore = MedianGap(1f);
+        scale = 1f; float bestErr = float.MaxValue;
+        for (float s = 0.75f; s <= 1.10f; s += 0.0025f)
+        {
+            float m = MedianGap(s);
+            if (!float.IsNaN(m) && Mathf.Abs(m - gap) < bestErr) { bestErr = Mathf.Abs(m - gap); scale = s; }
+        }
         head.root.localScale = Vector3.one * scale;
         head.root.localPosition = -scale * cg;
-        Debug.Log($"HeadRigBuilder: head fitted to our eye: scale {scale:F4} over {ratios.Count} directions (median lid gap before {medianGapBefore:F2} mm)");
+        Debug.Log($"HeadRigBuilder: head fitted to our eye: scale {scale:F4} (median lid gap {medianGapBefore:F3} mm at scale 1 with the centres matched -> {MedianGap(scale):F3} mm), {rays.Count} rays");
 
-        // push-out: base-mesh vertices of the head that lie over our eye closer than gap/2 (and not deeper than 3 mm)
-        var mesh = head.head.sharedMesh; var v = mesh.vertices; int moved = 0;
+        // drape: every vertex in the contact zone over our eye (from 3 mm inside to 1.5 mm outside our eye surface) is
+        // snapped to our surface + the tear film -- in the base mesh AND in each blendshape's full-weight shape, so the
+        // lids rest on OUR globe in every lid state (his lids follow his own, larger globe). Blendshape deltas are
+        // rewritten as (snapped shape - snapped base).
+        var mesh = head.head.sharedMesh; var v = mesh.vertices; int n = v.Length;
         var M = head.root.localToWorldMatrix; var Mi = head.root.worldToLocalMatrix;
-        for (int i = 0; i < v.Length; i++)
+        Vector3 Snap(Vector3 local, out bool hit)
         {
-            var w = M.MultiplyPoint3x4(v[i]);
+            var w = M.MultiplyPoint3x4(local); hit = false;
             float re = surf.Radius(w.normalized);
-            if (float.IsNaN(re)) continue;
-            float r = w.magnitude, want = re + 0.5f * gap;
-            if (r < want && r > re - 3f) { v[i] = Mi.MultiplyPoint3x4(w.normalized * (re + gap)); moved++; }
+            if (float.IsNaN(re)) return local;
+            float r = w.magnitude;
+            // + 0.06 mm: the flat lid triangles between snapped vertices dip slightly into the round eye
+            if (r > re - 6f && r < re + 1.5f) { hit = true; return Mi.MultiplyPoint3x4(w.normalized * (re + gap + 0.06f)); }
+            return local;
         }
-        mesh.vertices = v; mesh.RecalculateBounds();
-        Debug.Log($"HeadRigBuilder: pushed {moved} head vertices out to the tear film");
+        var vb = new Vector3[n]; int snapped = 0;
+        for (int i = 0; i < n; i++) { vb[i] = Snap(v[i], out bool h); if (h) snapped++; }
+        int shapes = mesh.blendShapeCount;
+        var names = new string[shapes]; var frames = new List<(float w, Vector3[] dv, Vector3[] dn, Vector3[] dt)>[shapes];
+        for (int sIdx = 0; sIdx < shapes; sIdx++)
+        {
+            names[sIdx] = mesh.GetBlendShapeName(sIdx); frames[sIdx] = new List<(float, Vector3[], Vector3[], Vector3[])>();
+            // the last frame (full weight) is resampled into 10 frames (10 %, 20 %, ... 100 % of its weight), each
+            // snapped: a linear blend between two snapped frames would cut a chord through our globe
+            int last = mesh.GetBlendShapeFrameCount(sIdx) - 1;
+            var dv0 = new Vector3[n]; var dn0 = new Vector3[n]; var dt0 = new Vector3[n];
+            mesh.GetBlendShapeFrameVertices(sIdx, last, dv0, dn0, dt0);
+            float wFull = mesh.GetBlendShapeFrameWeight(sIdx, last);
+            for (int k = 1; k <= 10; k++)
+            {
+                float a = k / 10f;
+                var dv = new Vector3[n]; var dn = new Vector3[n]; var dt = new Vector3[n];
+                for (int i = 0; i < n; i++)
+                {
+                    dn[i] = dn0[i] * a; dt[i] = dt0[i] * a;
+                    if (dv0[i] != Vector3.zero) dv[i] = Snap(v[i] + dv0[i] * a, out _) - vb[i];
+                }
+                frames[sIdx].Add((wFull * a, dv, dn, dt));
+            }
+        }
+        mesh.vertices = vb;
+        mesh.ClearBlendShapes();
+        for (int sIdx = 0; sIdx < shapes; sIdx++) foreach (var fr in frames[sIdx]) mesh.AddBlendShapeFrame(names[sIdx], fr.w, fr.dv, fr.dn, fr.dt);
+        mesh.RecalculateBounds();
+        Debug.Log($"HeadRigBuilder: draped {snapped} head vertices onto our eye (+ the lid blendshapes)");
     }
 
     static MeshCollider BakeCollider(SkinnedMeshRenderer smr)
     {
-        var baked = new Mesh(); smr.BakeMesh(baked, true);
+        // bake WITHOUT scale and give the collider the renderer's full world transform: BakeMesh(useScale: true) does
+        // not include the parents' scale (the head root is scaled to fit our eye)
+        var baked = new Mesh(); smr.BakeMesh(baked, false);
         var go = new GameObject("tmpHeadCollider");
         go.transform.SetPositionAndRotation(smr.transform.position, smr.transform.rotation);
-        go.transform.localScale = Vector3.one;     // BakeMesh(useScale) bakes the lossy scale into the vertices
+        go.transform.localScale = smr.transform.lossyScale;
         var c = go.AddComponent<MeshCollider>(); c.sharedMesh = baked;
         Physics.queriesHitBackfaces = true;
         Physics.SyncTransforms();

@@ -35,7 +35,10 @@ def test_shadows_on_the_eye(scene, renderer, eye, camera):
     if camera == "default" and renderer == "pathtraced":
         pytest.skip("the path tracer is a volume setting, not a camera frame setting")
     r = ur.run_job("shadow_gate", {"scene": scene, "renderer": renderer, "eye": eye, "camera": camera,
-                                   "outDir": str(OUT).replace("\\", "/"), "width": 720, "height": 540, "ptSamples": 512},
+                                   "outDir": str(OUT).replace("\\", "/"),
+                                   # path tracing: 7 renders per case through the head; keep each short (the GPU is shared)
+                                   "width": 480 if renderer == "pathtraced" else 720, "height": 360 if renderer == "pathtraced" else 540,
+                                   "ptSamples": 256},
                    name=f"gate_{scene.split('/')[-1][:-6]}_{renderer}_{eye}_{camera}", timeout_s=1800)
     msg = (f"{scene} {renderer}/{eye}/{camera}: lid band {r['lidBandWithout']:.4f} -> {r['lidBandWith']:.4f} "
            f"(drop {r['lidDrop']:.0%}, {r['lidBandPixels']} px, margin row {r['marginRow']}; scene LEDs {r['sceneLedLidDrop']:.0%}); "

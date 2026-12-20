@@ -157,7 +157,41 @@ public class ShadowGateJob : IIrisJob
                 }
         }
         o.marginRow = margin;
-        // scene LEDs: the same band (information)
+        // ---- (b, c) lash card between the TEST light and a point on the iris / the sclera (scene LEDs stay off) ----
+        var surf = new EyeSurface(eyeR);
+        foreach (var r in lidRenderers) r.enabled = false;                   // only the card shadows
+        var basePx = Render("lash_base");
+        var eyeRoot = eyeR.transform.parent;
+        float Probe(Vector3 dirLocal, string name, out float without)
+        {
+            var d = (eyeRoot.rotation * dirLocal).normalized;
+            float re = surf.Radius(d); if (float.IsNaN(re)) re = 12f;
+            var target = eyeRoot.position + d * re;
+            var toL = (gatePos - target).normalized;
+            var card = GameObject.CreatePrimitive(PrimitiveType.Quad); UnityEngine.Object.DestroyImmediate(card.GetComponent<Collider>());
+            card.name = "GateLashCard"; card.transform.position = target + toL * 5f;      // 5 mm in front of the target
+            card.transform.rotation = Quaternion.LookRotation(-toL, Vector3.up);
+            card.transform.localScale = new Vector3(2.5f, 2.5f, 1f);
+            card.GetComponent<MeshRenderer>().sharedMaterial = LashMaterial();
+            card.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.TwoSided;
+            var px = Render(name);
+            UnityEngine.Object.DestroyImmediate(card);
+            var sp = cam.WorldToScreenPoint(target); int cx = Mathf.RoundToInt(sp.x), cy = Mathf.RoundToInt(sp.y);
+            double w = 0, n = 0;
+            int hw = a.renderer == "pathtraced" ? 4 : 2, cnt = (2 * hw + 1) * (2 * hw + 1);   // path tracing: a larger window (noise)
+            for (int y = cy - hw; y <= cy + hw; y++) for (int x = cx - hw; x <= cx + hw; x++) { w += Lum(px[y * a.width + x]); n += Lum(basePx[y * a.width + x]); }
+            without = (float)(n / cnt); return (float)(w / cnt);
+        }
+        ctx.Progress(0.6f, "shadow_gate: lash on iris");
+        o.lashIrisWith = Probe(new Vector3(0.05f, 0.15f, -1f), "lash_iris", out o.lashIrisWithout);
+        yield return null;
+        ctx.Progress(0.75f, "shadow_gate: lash on sclera");
+        o.lashScleraWith = Probe(new Vector3(-0.45f, 0.1f, -0.88f), "lash_sclera", out o.lashScleraWithout);
+        foreach (var (r, m, on) in saved) r.enabled = on;
+        o.lashIrisDrop = o.lashIrisWithout > 0 ? 1f - o.lashIrisWith / o.lashIrisWithout : float.NaN;
+        o.lashScleraDrop = o.lashScleraWithout > 0 ? 1f - o.lashScleraWith / o.lashScleraWithout : float.NaN;
+
+        // scene LEDs: the same lid band (information)
         UnityEngine.Object.DestroyImmediate(gateLight);
         foreach (var l in sceneLights) l.enabled = true;
         foreach (var r in sceneEmitters) r.enabled = true;
@@ -180,39 +214,6 @@ public class ShadowGateJob : IIrisJob
         o.lidBandPixels = npx; o.lidBandWith = npx > 0 ? (float)(sw / npx) : float.NaN; o.lidBandWithout = npx > 0 ? (float)(sn / npx) : float.NaN;
         o.lidDrop = npx > 0 && sn > 0 ? 1f - (float)(sw / sn) : float.NaN;
 
-        // ---- (b, c) lash card between the nasal LED and a point on the iris / sclera ----
-        var surf = new EyeSurface(eyeR.enabled ? eyeR : eyeR);
-        foreach (var r in lidRenderers) r.enabled = false;                   // only the card shadows
-        var basePx = Render("lash_base");
-        var eyeRoot = eyeR.transform.parent;
-        var gazeDir = eyeRoot.rotation * Vector3.back;
-        float Probe(Vector3 dirLocal, string name, out float without)
-        {
-            var d = (eyeRoot.rotation * dirLocal).normalized;
-            float re = surf.Radius(d); if (float.IsNaN(re)) re = 12f;
-            var target = eyeRoot.position + d * re;
-            var led = nasal.transform.position;
-            var card = GameObject.CreatePrimitive(PrimitiveType.Quad); UnityEngine.Object.DestroyImmediate(card.GetComponent<Collider>());
-            card.name = "GateLashCard"; card.transform.position = (led + target) / 2f;
-            card.transform.rotation = Quaternion.LookRotation(target - led, Vector3.up);
-            card.transform.localScale = new Vector3(3f, 3f, 1f);
-            card.GetComponent<MeshRenderer>().sharedMaterial = LashMaterial();
-            card.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.TwoSided;
-            var px = Render(name);
-            UnityEngine.Object.DestroyImmediate(card);
-            var s = cam.WorldToScreenPoint(target); int cx = Mathf.RoundToInt(s.x), cy = Mathf.RoundToInt(s.y);
-            double w = 0, n = 0;
-            for (int y = cy - 2; y <= cy + 2; y++) for (int x = cx - 2; x <= cx + 2; x++) { w += Lum(px[y * a.width + x]); n += Lum(basePx[y * a.width + x]); }
-            without = (float)(n / 25); return (float)(w / 25);
-        }
-        ctx.Progress(0.6f, "shadow_gate: lash on iris");
-        o.lashIrisWith = Probe(new Vector3(0.05f, -0.12f, -1f), "lash_iris", out o.lashIrisWithout);
-        yield return null;
-        ctx.Progress(0.8f, "shadow_gate: lash on sclera");
-        o.lashScleraWith = Probe(new Vector3(-0.45f, -0.35f, -0.82f), "lash_sclera", out o.lashScleraWithout);
-        foreach (var (r, m, on) in saved) r.enabled = on;
-        o.lashIrisDrop = o.lashIrisWithout > 0 ? 1f - o.lashIrisWith / o.lashIrisWithout : float.NaN;
-        o.lashScleraDrop = o.lashScleraWithout > 0 ? 1f - o.lashScleraWith / o.lashScleraWithout : float.NaN;
         var json = JsonUtility.ToJson(o, true);
         File.WriteAllText(Path.Combine(a.outDir, tag + ".json"), json);
         ctx.Progress(1f, "shadow_gate: done");

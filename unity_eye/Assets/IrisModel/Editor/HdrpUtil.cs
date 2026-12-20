@@ -136,10 +136,11 @@ public static class HdrpUtil
         return sum;
     }
 
-    public static Material Unlit(Color c)
+    public static Material Unlit(Color c, bool doubleSided = false)
     {
         var m = new Material(Shader.Find("HDRP/Unlit"));
         m.SetColor("_UnlitColor", c);
+        if (doubleSided) m.SetFloat("_DoubleSidedEnable", 1f);
         HDMaterial.ValidateMaterial(m);
         return m;
     }
