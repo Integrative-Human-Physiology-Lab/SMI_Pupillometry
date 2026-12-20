@@ -899,7 +899,7 @@ class Main(W.QMainWindow):
         jump_on_click(self.slFrame)                   # click on the line = jump there (not one page step)
         self.lblFrame=W.QLabel("-/-"); pc.addWidget(self.lblFrame)
         # blink timeline (from the calibration pass): red = full blink, orange = partial; click to jump
-        self.tl=W.QLabel(); self.tl.setFixedHeight(20); self.tl.setStyleSheet("background:#e6e9ec;"); right.addWidget(self.tl)
+        self.tl=W.QLabel(); self.tl.setFixedHeight(30); self.tl.setStyleSheet("background:#e6e9ec;"); right.addWidget(self.tl)
         self.tl.mousePressEvent=self._tlClick; self.tl.setToolTip("blinks: red = full, orange = partial (click to jump)")
         self.calib=None; self.calibProc=None; self.calibTimer=C.QTimer(); self.calibTimer.setInterval(1000); self.calibTimer.timeout.connect(self._pollCalib)
         self.timer=C.QTimer(); self.timer.setInterval(66); self.timer.timeout.connect(lambda:self.goto(self.fi+1)); self.playing=False
@@ -1652,10 +1652,12 @@ class Main(W.QMainWindow):
             for f_,t_,x_ in getattr(self,'_cms',[]):    # every LabChart comment in the clip: black tick
                 img[:,max(0,X(f_)-1):X(f_)+1]=(0,0,0)
         if self.n>1:
-            x=int(self.fi/(self.n-1)*(w-1)); img[:,max(0,x-1):x+1]=(200,90,20)
-            # "use this" pins drawn AFTER the playhead (never hidden by it): green block, lower half, 5 px wide
+            # "use this" pins FIRST, big: full-height bright green bar (7 px) with a triangle on top
             for f_ in getattr(self,'_pins',set()):
-                xp=int(min(max(f_,0),self.n-1)/(self.n-1)*(w-1)); img[h//2:,max(0,xp-2):min(w,xp+3)]=(40,170,40)
+                xp=int(min(max(f_,0),self.n-1)/(self.n-1)*(w-1)); img[:,max(0,xp-3):min(w,xp+4)]=(30,200,30)
+                tri=np.array([[xp-8,0],[xp+8,0],[xp,9]],np.int32); cv2.fillPoly(img,[tri],(0,120,0))
+            # playhead: thin 1-px line, so a pin under it stays visible
+            x=int(self.fi/(self.n-1)*(w-1)); img[:,x:x+1]=(200,90,20)
         rgb=cv2.cvtColor(img,cv2.COLOR_BGR2RGB); qi=G.QImage(rgb.data,w,h,3*w,G.QImage.Format_RGB888)
         self.tl.setPixmap(G.QPixmap.fromImage(qi.copy()))
     def _ensureDeadmap(self,p):
