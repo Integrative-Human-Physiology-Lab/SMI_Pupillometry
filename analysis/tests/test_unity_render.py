@@ -15,7 +15,7 @@ P = {"width": 480, "height": 360, "lidY0": 2.0,
 
 @pytest.fixture(autouse=True)
 def _not_locked():
-    if ur.project_locked():
+    if ur.project_locked() and not ur.server_status():
         pytest.skip("unity_eye is open in the Unity Editor: close it to run render tests")
 
 

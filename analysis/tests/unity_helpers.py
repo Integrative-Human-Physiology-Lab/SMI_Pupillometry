@@ -53,25 +53,21 @@ def run_unity(method: str, extra_args=(), log: Path = None, timeout: int = 1800)
 
 
 def render(params: dict, name: str, expect_fail: bool = False, timeout: int = 1800):
-    """Render `params` (RigParams fields) via RenderHarness.RenderFromJson; cached by params + code.
-    Returns (outDir, info dict). With expect_fail, returns (returncode, log text) instead."""
-    p = dict(params)
-    key = hashlib.sha1((json.dumps(p, sort_keys=True) + code_fingerprint()).encode()).hexdigest()[:10]
-    out = OUT / f"{name}_{key}"
-    p.update(outDir=str(out).replace("\\", "/"), name=name)
-    info_path = out / f"{name}_info.json"
-    if info_path.exists() and not expect_fail:
-        return out, json.loads(info_path.read_text())
-    out.mkdir(parents=True, exist_ok=True)
-    pj = out / f"{name}_params.json"
-    pj.write_text(json.dumps(p, indent=1))
-    rc, log = run_unity("RenderHarness.RenderFromJson", ["-params", str(pj)], out / f"{name}.log", timeout)
+    """Render `params` (RigParams fields) through eyemodel.unity_render (the persistent render server); cached by
+    params + code. Returns (outDir, info dict). With expect_fail, returns (1, error text) on failure, (0, "") if the
+    render unexpectedly succeeded."""
+    from eyemodel import unity_render as ur
+    try:
+        r = ur.render(params, name, timeout_s=timeout, out_root=OUT)
+    except ur.ProjectLocked as e:
+        pytest.skip(str(e))
+    except RuntimeError as e:
+        if expect_fail:
+            return 1, str(e)
+        raise
     if expect_fail:
-        return rc, log.read_text(errors="replace")
-    if rc != 0 or not info_path.exists():
-        tail = log.read_text(errors="replace")[-4000:] if log.exists() else "(no log)"
-        raise RuntimeError(f"Unity render failed (rc={rc}):\n{tail}")
-    return out, json.loads(info_path.read_text())
+        return 0, ""
+    return r["dir"], r["info"]
 
 
 def imread_gray(path: Path) -> np.ndarray:
