@@ -7,7 +7,7 @@ pupil; glare-on-margin and eyelid sectors are marked MISSING (red gaps), never f
 Run:  python iris_inspect_qt.py
 Deps: PyQt5, opencv-python, pupil-detectors, numpy.
 """
-import sys, os, cv2, json, numpy as np
+import sys, os, cv2, json, glob, numpy as np
 from PyQt5 import QtWidgets as W, QtGui as G, QtCore as C
 import matplotlib; matplotlib.use("Qt5Agg")
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg
@@ -770,7 +770,7 @@ class Main(W.QMainWindow):
         self.cbTrackLid=W.QCheckBox("   track manual lid with eyelid"); self.cbTrackLid.setChecked(True); self.cbTrackLid.stateChanged.connect(self.redraw)
         self._add(f4,None,self.cbTrackLid)
         # LOWER lid (2026-12-20): auto (He) / off / manual (click points like the upper lid; right-click undoes)
-        self.cbLower=W.QComboBox(); self.cbLower.addItems(["auto [He]","off","manual"]); self.cbLower.currentIndexChanged.connect(self.redraw)
+        self.cbLower=W.QComboBox(); self.cbLower.addItems(["auto [He]","off","manual","SAM"]); self.cbLower.currentIndexChanged.connect(self.redraw)
         self._add(f4,"lower lid",self.cbLower)
         self.manual_lo_pts=[]; self.manual_lo=None
         bplo=W.QPushButton("✎ place LOWER lid"); bplo.setCheckable(True); bplo.toggled.connect(self._lowerToggle); self.bPlaceLo=bplo
@@ -799,8 +799,9 @@ class Main(W.QMainWindow):
         self.cbShowCtrs=W.QCheckBox("all centre estimates (labelled)")
         self.cbStuck=W.QCheckBox("repaired stuck pixels (cyan)"); self.cbStuck.setChecked(True)
         self.cbShow3d=W.QCheckBox("3D eye model pane (right): eyeball, 3D pupil circle, gaze"); self.cbShow3d.setChecked(True)
+        self.cbShowSam=W.QCheckBox("SAM outlines in the right pane (visible eye = lids, pupil)"); self.cbShowSam.setChecked(True); self.cbShowSam.stateChanged.connect(self.redraw)
         self.cbDelta=W.QCheckBox("flatten Δ heatmap"); self.cbDelta.setToolTip("red = brightened, blue = darkened by flatten")
-        for c in (self.cbMiss,self.cbLid,self.cbCen,self.cbShowCtrs,self.cbShowAlt,self.cbShowLimb,self.cbStuck,self.cbShow3d,self.cbDelta):
+        for c in (self.cbMiss,self.cbLid,self.cbCen,self.cbShowCtrs,self.cbShowAlt,self.cbShowLimb,self.cbStuck,self.cbShow3d,self.cbShowSam,self.cbDelta):
             c.stateChanged.connect(self.redraw); self._add(f6,None,c)
         sv.addWidget(g6); sv.addStretch(1)
 
@@ -897,7 +898,8 @@ class Main(W.QMainWindow):
         self.calib=None; self.calibProc=None; self.calibTimer=C.QTimer(); self.calibTimer.setInterval(1000); self.calibTimer.timeout.connect(self._pollCalib)
         self.timer=C.QTimer(); self.timer.setInterval(66); self.timer.timeout.connect(lambda:self.goto(self.fi+1)); self.playing=False
         # live sync so Claude can see the current view + parameters without screenshots
-        self.liveDir=os.path.join(HERE,"_live"); self._live_vis=None; self._live_state={}
+        self.liveDir=os.environ.get("IRIS_LIVE",os.path.join(HERE,"_live"));   # tests point this elsewhere
+        self._live_vis=None; self._live_state={}
         self.syncTimer=C.QTimer(); self.syncTimer.setSingleShot(True); self.syncTimer.timeout.connect(self._writeLive)
         # command channel ("backdoor"): Claude writes _live/cmd.json to drive the app while the user runs it
         self._cmdid=None
@@ -1217,7 +1219,7 @@ class Main(W.QMainWindow):
                     min_conf=self.slMinConf.value()/100.0,
                     defects=getattr(self,'deadpts',None),
                     lower={"off":"off"}.get(self.cbLower.currentText(),"auto"),
-                    manual_lo=self.manual_lo if self.cbLower.currentText()=="manual" else None)
+                    manual_lo=self.manual_lo if self.cbLower.currentText()=="manual" else (self._samLower(self.fi) if self.cbLower.currentText()=="SAM" else None))
     def _row2(self,a,b):
         w=W.QWidget(); h=W.QHBoxLayout(w); h.setContentsMargins(0,0,0,0); h.addWidget(a,2); h.addWidget(b,1); return w
     # ---- manual lid placement (human-in-the-loop) ----
@@ -1379,6 +1381,7 @@ class Main(W.QMainWindow):
         self._src=self._clipSource(p)                  # task clip -> its frames in the source recording (calibration)
         self.fps=self.cap.get(cv2.CAP_PROP_FPS) or 30; self.lblFile.setText(os.path.basename(p))
         self._clipInfo(p)                              # task, LabChart times, stimulus, comments (needs fps)
+        self._samLoad()                                # SAM masks of the source recording, if computed
         self.slFrame.setRange(0,max(1,self.n-1))
         self._ensureDeadmap(p)                         # dead/hot-pixel map (cached per video)
         self._loadCalib(p)                             # blinks + whole-recording pixel map, if computed
@@ -1877,9 +1880,13 @@ class Main(W.QMainWindow):
             vis[dp[ok,0],dp[ok,1]]=(255,255,0)            # the repaired pixels themselves, pure cyan (no markers)
         self._calStrip(self.fi); self._taskLine(self.fi)
         self.showImg(self._crop(vis))
-        self.view3d.setVisible(self.cbShow3d.isChecked())
-        if self.cbShow3d.isChecked():                   # the 3D model in its OWN pane, same frame, same zoom/pan
-            v3=cv2.cvtColor(self.cur,cv2.COLOR_GRAY2BGR); self._draw3d(v3,self.fi); self.showImg(self._crop(v3),self.view3d)
+        showSam=self.cbShowSam.isChecked() and bool(getattr(self,'_sam',None))
+        self.view3d.setVisible(self.cbShow3d.isChecked() or showSam)
+        if self.cbShow3d.isChecked() or showSam:        # right pane: 3D model and/or SAM, same frame, same zoom/pan
+            v3=cv2.cvtColor(self.cur,cv2.COLOR_GRAY2BGR)
+            if self.cbShow3d.isChecked(): self._draw3d(v3,self.fi)
+            if showSam: self._drawSam(v3,self.fi)
+            self.showImg(self._crop(v3),self.view3d)
         # stash current view + state and schedule a debounced live-sync write
         self._live_vis=vis; self._live_state={
             "video":os.path.basename(self.path) if self.path else None,"video_path":self.path,"frame":self.fi,"n_frames":self.n,
@@ -1922,6 +1929,64 @@ class Main(W.QMainWindow):
             cv2.polylines(vis,[self._proj3d(circ).astype(np.int32)],True,col,1)
             g=self._proj3d(np.vstack([c,c+nn*6.0])).astype(int)          # gaze: 6 mm along the pupil normal
             cv2.arrowedLine(vis,tuple(g[0]),tuple(g[1]),col,2,tipLength=0.25)
+    SAM_ROOT=os.environ.get("IRIS_SAM","D:/Komisaruk_Lab/Iris Study/SAM")
+    def _samLoad(self):
+        """SAM 2.1 results (sam_pass.py) for this task clip's source recording: per frame visible-eye mask (its
+        top/bottom edges are the lids) and pupil mask, 1/4 resolution, matched to clip frames by video time."""
+        self._sam=[]; self._samCache={}
+        j=getattr(self,'_meta',None)
+        if not j: return
+        try:
+            for f in glob.glob(os.path.join(self.SAM_ROOT,j['subject'],"*%s*"%j['recording'],"*.sam.npz")):
+                z=np.load(f,allow_pickle=True)
+                if str(z['eye'])!=str(j.get('eye','LEFT')): continue
+                vt=z['video_time']
+                if not np.isfinite(vt).any(): continue
+                if vt[-1]<j['video_start_s']-1 or vt[0]>j['video_end_s']+1: continue
+                self._sam.append({k:z[k] for k in ('video_time','eye_mask','pup_mask','mask_shape','scale','crop_x0')})
+        except Exception as ex: self.lblStat.setText("SAM not loaded: %s"%ex); self._sam=[]
+    def _samFrame(self,i):
+        """(eye mask, pupil mask, scale, crop_x0) of clip frame i, or None (no SAM frame within 20 ms)."""
+        if not getattr(self,'_sam',None) or not getattr(self,'_meta',None): return None
+        if i in self._samCache: return self._samCache[i]
+        t=self._meta['video_start_s']+i/self.fps; out=None
+        for Z in self._sam:
+            vt=Z['video_time']
+            if vt[0]-0.02<=t<=vt[-1]+0.02:
+                k=int(np.argmin(np.abs(vt-t)))
+                if abs(vt[k]-t)<=0.02:
+                    h,w=Z['mask_shape']
+                    e=np.unpackbits(Z['eye_mask'][k])[:h*w].reshape(h,w).astype(np.uint8); pm=np.unpackbits(Z['pup_mask'][k])[:h*w].reshape(h,w).astype(np.uint8)
+                    out=(e,pm,float(Z['scale']),float(Z['crop_x0']))
+                break
+        if len(self._samCache)>300: self._samCache.clear()
+        self._samCache[i]=out; return out
+    def _samLower(self,i):
+        """lower lid from SAM's visible-eye mask (its bottom edge per column) near the pupil, as polynomial coefficients
+        in full-resolution pixels, or None. (He's lower lid hugged the pupil bottom; SAM's sits on the lid margin.)"""
+        F=self._samFrame(i); el=getattr(self,'_lastEl',None)
+        if F is None: return None
+        e,pm,sc,x0=F
+        if e.sum()<50: return None
+        cols=np.where(e.any(0))[0]; bot=e.shape[0]-1-np.argmax(e[::-1,cols],0); X=x0+cols/sc; Y=bot/sc
+        if el is not None:
+            (cx,cy),ax,_=el[1]; m=np.abs(X-cx)<2.3*max(ax)/2
+            if m.sum()>=12: X,Y=X[m],Y[m]
+        if len(X)<12: return None
+        c=np.polyfit(X,Y,2)
+        return c if abs(c[0])<0.01 else np.r_[0.0,np.polyfit(X,Y,1)]
+    def _drawSam(self,vis,i):
+        F=self._samFrame(i)
+        if F is None:
+            cv2.putText(vis,"SAM: no frame here",(30,60),cv2.FONT_HERSHEY_SIMPLEX,1.2,(0,200,255),3); return
+        e,pm,sc,x0=F
+        for m,col,lab in ((e,(0,255,255),"SAM visible eye (lids)"),(pm,(255,200,0),"SAM pupil")):
+            cs,_=cv2.findContours(m,cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_NONE)
+            for c in cs:
+                if len(c)<5: continue
+                P=c.reshape(-1,2).astype(float); P[:,0]=x0+P[:,0]/sc; P[:,1]=P[:,1]/sc
+                cv2.polylines(vis,[P.astype(np.int32)],True,col,3)
+        cv2.putText(vis,"SAM: yellow = visible eye (lids), blue = pupil",(30,60),cv2.FONT_HERSHEY_SIMPLEX,1.1,(0,255,255),3)
     def _clipInfo(self,p):
         """task clip: its protocol task, LabChart record/time of every frame, stimulus on/off and every LabChart
         comment inside the clip (for the timeline and the task line)."""
@@ -2166,7 +2231,9 @@ class Main(W.QMainWindow):
                 try: self._applyParams(pk,lambda:self._lidRefFromRec(pk.get('manual_lid',{}) or {}))
                 finally: self._applying=False
                 pa=self._params()
-            pa['manual_up']=self._lidFor(g); a=analyze(g,self.det,**pa,compare=True,prev_el=self._prevEl(i),limbus_cal=self._limbusCal(i),shape_corr=self._shapeCorr(i)); self._keepEl(a,i)
+            pa['manual_up']=self._lidFor(g)
+            if self.cbLower.currentText()=="SAM": pa['manual_lo']=self._samLower(i); pa['lower']="auto" if pa['manual_lo'] is not None else "off"
+            a=analyze(g,self.det,**pa,compare=True,prev_el=self._prevEl(i),limbus_cal=self._limbusCal(i),shape_corr=self._shapeCorr(i)); self._keepEl(a,i)
             al=a.get('alt') if a['ok'] else None
             if a['ok']: profs.append((i,a.get('prof'),al.get('prof') if al is not None else None)); self._wfStore(i,a)
             tr=self._manualOn() and self.cbTrackLid.isChecked() and self.lid_ref is not None
@@ -2202,7 +2269,9 @@ class Main(W.QMainWindow):
         for i in range(self.n):
             g=self.frame(i)
             if g is None: break
-            pa['manual_up']=self._lidFor(g); a=analyze(g,self.det,**pa,prev_el=self._prevEl(i),limbus_cal=self._limbusCal(i),shape_corr=self._shapeCorr(i)); self._keepEl(a,i); vis=cv2.cvtColor(a.get('img',g),cv2.COLOR_GRAY2BGR)
+            pa['manual_up']=self._lidFor(g)
+            if self.cbLower.currentText()=="SAM": pa['manual_lo']=self._samLower(i); pa['lower']="auto" if pa['manual_lo'] is not None else "off"
+            a=analyze(g,self.det,**pa,prev_el=self._prevEl(i),limbus_cal=self._limbusCal(i),shape_corr=self._shapeCorr(i)); self._keepEl(a,i); vis=cv2.cvtColor(a.get('img',g),cv2.COLOR_GRAY2BGR)
             if a['ok']:
                 for j,(px,py) in enumerate(a['pts']): cv2.circle(vis,(int(px),int(py)),2,(0,0,255) if a['miss'][j] else (0,255,0),-1)
                 cv2.drawMarker(vis,(int(a['cx']),int(a['cy'])),(0,0,255),cv2.MARKER_CROSS,20,2)
