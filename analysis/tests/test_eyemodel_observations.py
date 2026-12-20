@@ -91,3 +91,14 @@ def test_build_writes_entries(tmp_path):
                   "darkening", "use"):
             assert k in f
     assert (p.parent / "contact_sheet.png").exists()
+
+
+def test_glint_off_cornea_is_not_main():
+    """a big bright blob outside the limbus (lid / sclera reflection) is never a main glint (BN f531)."""
+    g = np.full((800, 1000), 80, np.uint8)
+    cx, cy, Rr = 500, 400, 100
+    _blob(g, 585, 400, 5, 250)          # nasal corneal glint
+    _blob(g, 720, 260, 14, 255)         # bigger, brighter, outside the limbus (R 160)
+    r = G.detect_glints(g, cx, cy, Rr, eye="LEFT", limbus=(500, 400, 160))
+    assert abs(r["nasal"]["u"] - 585) < 1
+    assert any(abs(e["u"] - 720) < 1 for e in r["extra"])

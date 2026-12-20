@@ -191,7 +191,9 @@ def _jsonable(v):
 
 def entry(clip, k, gray, o, lid_src, lid_coef):
     eye = S.clip_eye(clip)
-    gl = G.detect_glints(gray, o["cx"], o["cy"], o["Rr"], glint_th=GUI_P["glint_th"], eye=eye)
+    lim = _limbus(clip, k, gray, o)
+    gl = G.detect_glints(gray, o["cx"], o["cy"], o["Rr"], glint_th=GUI_P["glint_th"], eye=eye,
+                         limbus=(lim["x"], lim["y"], lim["R"]) if lim["src"] == "calib" else None)
     rows, ratio = (observed_darkening(gray, o["cx"], o["cy"], o["Rr"], lid_coef, o.get("glmask"))
                    if lid_coef is not None else (np.zeros(0), np.zeros(0)))
     el = o["ellipse"]
@@ -199,7 +201,7 @@ def entry(clip, k, gray, o, lid_src, lid_coef):
         clip=clip, frame=int(k), eye=eye, lid_src=lid_src,
         lid_coef=None if lid_coef is None else list(np.asarray(lid_coef, float)),
         ellipse=[list(el[0]), list(el[1]), float(el[2])], cx=o["cx"], cy=o["cy"], Rr=o["Rr"],
-        limbus=_limbus(clip, k, gray, o), eye_shift=S.eye_shift_for(clip, k), glints=gl,
+        limbus=lim, eye_shift=S.eye_shift_for(clip, k), glints=gl,
         darkening=dict(rows=rows, ratio=ratio, edge=band_lower_edge(rows, ratio)),
         use=bool(lid_coef is not None)))
 
@@ -344,7 +346,8 @@ def build_clip_obs(clip, every=1, out_root: Path | None = None, max_frames=None)
                 sh = S.eye_shift_for(clip, i)
                 if sh is not None:
                     A["ex"][i], A["ey"][i] = sh
-                gl = G.detect_glints(g, o["cx"], o["cy"], o["Rr"], glint_th=GUI_P["glint_th"], eye=eye)
+                gl = G.detect_glints(g, o["cx"], o["cy"], o["Rr"], glint_th=GUI_P["glint_th"], eye=eye,
+                                     limbus=(A["lx"][i], A["ly"][i], A["lR"][i]) if A["lsrc"][i] == 1 else None)
                 if gl["nasal"]:
                     A["gnu"][i], A["gnv"][i] = gl["nasal"]["u"], gl["nasal"]["v"]
                 if gl["temporal"]:

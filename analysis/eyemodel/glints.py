@@ -1,8 +1,10 @@
 """Observed corneal glints in a frame (Plan 2, Task 3).
 
-Main glints = blobs whose peak is >= glint_th (the GUI's glare threshold), within max_dist pupil radii of the pupil
-centre; the brightest-and-largest one on each side of the pupil centre is the nasal / temporal main glint. Every
-other blob with a peak >= small_th within the same distance is an `extra` (baby-glint candidate). A dim blob
+Main glints = blobs whose peak is >= glint_th (the GUI's glare threshold) ON THE CORNEA: within 0.95 limbus radii of
+the limbus centre when the limbus is given, else within max_dist pupil radii of the pupil centre (bright lid / sclera
+reflections lie outside: BN f531's largest blob is one); the brightest-and-largest one on each side of the pupil centre
+is the nasal / temporal main glint. Every other blob with a peak >= small_th within extra_dist pupil radii is an
+`extra` (baby-glint candidate). A dim blob
 (small_th <= peak < glint_th) is never a main glint.
 
 Sides (mirrored frames, image left = the subject's left): LEFT eye nasal = image RIGHT (u > cx); RIGHT eye nasal =
@@ -30,15 +32,19 @@ def _blobs(gray, th, cx, cy, maxd):
     return out
 
 
-def detect_glints(gray, cx, cy, Rr, glint_th=200, small_th=150, eye="LEFT", max_dist=3.0) -> dict:
+def detect_glints(gray, cx, cy, Rr, glint_th=200, small_th=150, eye="LEFT", max_dist=1.8, limbus=None,
+                  extra_dist=3.0) -> dict:
     """{'nasal': {u,v,area,peak} | None, 'temporal': ... | None, 'extra': [...]} (frame pixels)."""
     gray = np.asarray(gray)
     if gray.dtype != np.uint8:
         gray = np.clip(gray, 0, 255).astype(np.uint8)
-    maxd = max_dist * Rr
-    # small_th components; each is "main-capable" if its peak reaches glint_th
-    allb = _blobs(gray, small_th, cx, cy, maxd)
-    main = [b for b in allb if b["peak"] >= glint_th]
+    # small_th components; each is "main-capable" if its peak reaches glint_th and it lies on the cornea
+    allb = _blobs(gray, small_th, cx, cy, extra_dist * Rr)
+    if limbus is not None and limbus[0] is not None and np.isfinite(limbus[0]):
+        on_cornea = lambda b: np.hypot(b["u"] - limbus[0], b["v"] - limbus[1]) <= 0.95 * limbus[2]
+    else:
+        on_cornea = lambda b: np.hypot(b["u"] - cx, b["v"] - cy) <= max_dist * Rr
+    main = [b for b in allb if b["peak"] >= glint_th and on_cornea(b)]
     nasal_right = (eye.upper() == "LEFT")
     best = {"nasal": None, "temporal": None}
     for b in main:
