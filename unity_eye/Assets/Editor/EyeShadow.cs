@@ -116,3 +116,20 @@ public static class EyeShadow {
         tex.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0); tex.Apply(); File.WriteAllBytes(file, tex.EncodeToPNG()); RenderTexture.active = null;
     }
 }
+
+// Menu + headless entry: build the prototype scene (built-in pipeline spike, 2026-12-20) and SAVE it so it can be
+// opened in the Editor: Assets/Scenes/EyePrototype.unity. Throwaway: the design (HDRP eye) replaces it.
+public static class EyePrototypeScene {
+    [MenuItem("IrisStudy/Build prototype eye scene")]
+    public static void Build() {
+        var p = new EyeParams(); p.lidY0 = 1.5f; p.lidCurv = 0.015f; p.lights = new float[] { -14f, -14f, -60f, 14f, -14f, -60f }; p.lightIntensity = 0.35f;
+        p.outPrefix = "D:/Komisaruk_Lab/Iris Study/UNITY_LOGS/scene";
+        EyeShadow.Render(p);                       // builds the objects in a new scene (and renders the PNGs)
+        // restore the normal look (Render switched the lid to shadows-only for the iris map)
+        foreach (var r in Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None)) { r.enabled = true; r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On; }
+        var cam = Object.FindFirstObjectByType<Camera>(); if (cam) cam.targetTexture = null;
+        System.IO.Directory.CreateDirectory("Assets/Scenes");
+        UnityEditor.SceneManagement.EditorSceneManager.SaveScene(UnityEditor.SceneManagement.EditorSceneManager.GetActiveScene(), "Assets/Scenes/EyePrototype.unity");
+        Debug.Log("EyePrototype scene saved");
+    }
+}
