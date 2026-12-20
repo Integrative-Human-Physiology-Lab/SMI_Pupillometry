@@ -215,3 +215,28 @@ def draw_overlay(bgr, m) -> np.ndarray:
         cv2.drawContours(out, cs, -1, (255, 255, 0), 1)
     cv2.putText(out, m.get("message", ""), (10, out.shape[0] - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 0), 1)
     return out
+
+
+def analyze_with_model(analyze, gray, det, clip, frame, settings: ModelSettings | None = None, lut=None, table=None,
+                       plan2_root=None, lut_root=None, **analyze_kwargs):
+    """BATCH entry point, one call per frame (the batch passes iris_inspect_qt.analyze and its usual kwargs):
+      1. o = analyze(gray, det, **kw)                          (exactly the run without the model)
+      2. m = model_for_frame(gray, o, clip, frame, settings)   (shadow factor per pupil-edge angle, glint mask)
+      3. with a model state: o2 = analyze(..., illum=m['illum'], glint_pred=m['glint_pred']) -> excluded points
+         MISSING (o2['model_excl']), the boundary on the undone image, predicted glints masked.
+    Returns (o_used, m); o_used is the first pass untouched when there is no model for the frame (no LUT, no state,
+    out of grid and no predicted glints). o_used['model'] = m when the model was applied."""
+    settings = settings or ModelSettings()
+    o = analyze(gray, det, **analyze_kwargs)
+    m = model_for_frame(gray, o, clip, frame, settings, lut=lut, table=table, plan2_root=plan2_root, lut_root=lut_root)
+    has_shadow = m.get("state") is not None and np.isfinite(m["f_edge"]).any()
+    has_gl = m["glint_pred"] is not None and m["glint_pred"].any()
+    if not (has_shadow or has_gl):
+        return o, m
+    o2 = analyze(gray, det, **analyze_kwargs, illum=m["illum"] if has_shadow else None,
+                 glint_pred=m["glint_pred"] if has_gl else None, model_ambient=m.get("ambient") or 0.0,
+                 model_undo_below=settings.undo_below)
+    if not o2.get("ok"):
+        return o, m
+    o2["model"] = m
+    return o2, m

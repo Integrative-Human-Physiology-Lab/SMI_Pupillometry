@@ -247,6 +247,11 @@ def limbus_fit(gray,cx,cy,Rp,glint_th=200,rmin=1.2,rmax=2.6,sector=30,min_grad=1
     return dict(lx=float(lx),ly=float(ly),R=float(R),pts=P,inl=inl)
 
 SCALE=0.25; NANG=360
+# Unity eye model overlay (Plan 2): settings keys in the record, restored with these defaults (all OFF)
+MODEL_KEYS=("model_shadow_show","model_glint_mask_show","model_apply","model_excl_below_pct","model_undo_below_pct",
+            "model_ambient","model_lut_version")
+MODEL_DEFAULTS=dict(model_shadow_show=False,model_glint_mask_show=False,model_apply=False,model_excl_below_pct=40,
+                    model_undo_below_pct=98,model_ambient=-1.0,model_lut_version=None)   # ambient -1 = the session's value
 
 def detect_stuck_pixels(path,n_sample=40,dev_thr=28,std_thr=10):
     """Find HOT (stuck-bright) and DEAD (stuck-dark) sensor pixels: sample frames over time, a stuck
@@ -372,7 +377,7 @@ def grad_edge_boundary(img,cx,cy,A,B,phi,glint_th=200,win=28,min_grad=1.5,nang=3
         pts.append((cx+rstar*np.cos(th),cy+rstar*np.sin(th))); gm.append(False)
     return np.array(pts,float), np.array(gm,bool)
 
-def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_pct=8, flatten=False, flat_strength=1.0, manual_up=None, flat_scope="global", conf_thr=35, depth_scale=200, boundary="gradient", track_manual=False, track_base=0.0, grad_win=28, grad_min=1.5, limbus=True, he_shape=None, he_ver="2008", center="detector", compare=False, spike_px=6.0, lid_band=6.0, min_conf=0.55, prev_el=None, limbus_cal=None, shape_corr=None, lower="auto", manual_lo=None, defects=None, defect_pad=6, sam_up=None):
+def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_pct=8, flatten=False, flat_strength=1.0, manual_up=None, flat_scope="global", conf_thr=35, depth_scale=200, boundary="gradient", track_manual=False, track_base=0.0, grad_win=28, grad_min=1.5, limbus=True, he_shape=None, he_ver="2008", center="detector", compare=False, spike_px=6.0, lid_band=6.0, min_conf=0.55, prev_el=None, limbus_cal=None, shape_corr=None, lower="auto", manual_lo=None, defects=None, defect_pad=6, sam_up=None, illum=None, glint_pred=None, model_ambient=0.0, model_undo_below=0.98):
     raw=gray                                       # keep the ORIGINAL (pre-flatten) for confidence scoring
     sm=cv2.resize(gray,None,fx=SCALE,fy=SCALE,interpolation=cv2.INTER_AREA)
     r=det.detect(sm); el=r.get('ellipse',{}); conf=r.get('confidence',0)
@@ -409,15 +414,21 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
             o['locator']='detector'; o['ellipse']=((cx,cy),tuple(ax),ang)
         o['conf']=conf
     o['img']=gray; Rr=max(ax)/2
+    # Unity eye model (Plan 2): with illum, the boundary runs on the UNDONE image (A + (I - A)/f where the predicted lid
+    # shadow factor f is in [exclude, undo) ); points where illum is NaN (f < exclude) are MISSING (model_excl)
+    gb_=gray
+    if illum is not None:
+        from eyemodel.shadow_overlay import undo_image as _undo
+        gb_=np.clip(np.round(_undo(gray,illum,model_ambient,model_undo_below)),0,255).astype(np.uint8)
     def _bound(method):
         """Boundary points by one method -> (pts, weak-edge mask, clean flag) or None."""
         if method=="gradient":                      # edge-based boundary (no brightness threshold)
-            p_,g_=grad_edge_boundary(gray,cx,cy,ax[0]/2.0,ax[1]/2.0,np.radians(ang),glint_th=glint_th,win=int(grad_win),min_grad=grad_min)
+            p_,g_=grad_edge_boundary(gb_,cx,cy,ax[0]/2.0,ax[1]/2.0,np.radians(ang),glint_th=glint_th,win=int(grad_win),min_grad=grad_min)
             return None if len(p_)<30 else (p_,g_,True)
-        c_,dark=contour(gray,cx,cy,ax,ang,dark_offset=dark_off,glint_thresh=glint_th)   # intensity/threshold
+        c_,dark=contour(gb_,cx,cy,ax,ang,dark_offset=dark_off,glint_thresh=glint_th)   # intensity/threshold
         if c_ is None or len(c_)<50: return None
         p_=c_.reshape(-1,2).astype(float)
-        return p_,np.zeros(len(p_),bool),valid(gray,c_,dark)   # clean = quality FLAG, not a gate
+        return p_,np.zeros(len(p_),bool),valid(gb_,c_,dark)   # clean = quality FLAG, not a gate
     B=_bound(boundary)
     if B is None: return o
     pts,gm,clean=B
@@ -432,6 +443,8 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
     if defects is not None and len(defects):
         dm=np.zeros_like(gl); dd=np.asarray(defects,int); ok_=(dd[:,0]>=0)&(dd[:,0]<gl.shape[0])&(dd[:,1]>=0)&(dd[:,1]<gl.shape[1])
         dm[dd[ok_,0],dd[ok_,1]]=255; dm=cv2.dilate(dm,np.ones((2*int(defect_pad)+1,2*int(defect_pad)+1),np.uint8)); gl=cv2.bitwise_or(gl,dm)
+    if glint_pred is not None:                           # model-predicted glints (Plan 2): OR-ed into the glare mask
+        gl=cv2.bitwise_or(gl,((np.asarray(glint_pred)>0)*255).astype(np.uint8))
     o['glmask']=gl                                       # shown in the right pane (what is ruled out)
     # ---- limbus (on the RAW frame): the eye's fixed scale; sets He's model scale ----
     if limbus and limbus_cal is not None and np.isfinite(limbus_cal[0]):   # calibrated (calib_pass): pooled + eye shift
@@ -480,6 +493,7 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
         """MISSING mask for any boundary: glare, weak edge (gradient), and the eyelids above/below."""
         xi=np.clip(p_[:,0].astype(int),0,gray.shape[1]-1); yi=np.clip(p_[:,1].astype(int),0,gray.shape[0]-1)
         m_=(gl[yi,xi]>0)|g_
+        if illum is not None: m_|=np.isnan(illum[yi,xi])       # model: too little light to undo -> MISSING
         # (2026-12-20) the RAY, not only the point: a glint inside the pupil near the edge makes the search stop at
         # its halo, just outside the mask (BN 07-06 L Scratch f530, nasal 10-25 deg: points ran along the mask
         # outline). A point is missing if its ray crosses the glare mask between 0.6 r and r + 6 px.
@@ -519,6 +533,8 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
         sp[v[np.abs(dev)>tol]]=True
         return sp
     miss=_occluded(pts,gm); spk=_spikes(pts,miss); miss=miss|spk; o['spike']=spk
+    if illum is not None:
+        o['model_excl']=np.isnan(illum[np.clip(pts[:,1].astype(int),0,gray.shape[0]-1),np.clip(pts[:,0].astype(int),0,gray.shape[1]-1)])
     # ---- viewing-angle (gaze/camera obliquity) correction from the 3D eye model: a circle seen at angle a is
     # squashed by cos(a) along the tilt direction u in the image; stretch the boundary back along u by 1/cos
     # about the detector centre. Removes the viewing-angle oval; real shape (k>=3) is kept. Shape measures
@@ -826,7 +842,21 @@ class Main(W.QMainWindow):
         self.cbDelta=W.QCheckBox("flatten Δ heatmap"); self.cbDelta.setToolTip("red = brightened, blue = darkened by flatten")
         for c in (self.cbMiss,self.cbLid,self.cbCen,self.cbShowCtrs,self.cbShowAlt,self.cbShowLimb,self.cbStuck,self.cbShow3d,self.cbShowSam,self.cbShowGlare,self.cbDelta):
             c.stateChanged.connect(self.redraw); self._add(f6,None,c)
-        sv.addWidget(g6); sv.addStretch(1)
+        sv.addWidget(g6)
+        gU=section("UNITY MODEL  (lid shadow + glints; default OFF)"); fU=W.QFormLayout(gU)
+        self.cbModelShadow=W.QCheckBox("model shadow overlay (red x = excluded, orange = undone, grey = no model)")
+        self.cbModelGlint=W.QCheckBox("predicted glint mask (model; right pane, cyan outline)")
+        self.cbModelApply=W.QCheckBox("apply model to measures"); self.cbModelApply.setToolTip("only after the pilot is approved")
+        self.slModelExcl=W.QSlider(C.Qt.Horizontal); self.slModelExcl.setRange(0,100); self.slModelExcl.setValue(40)
+        self.slModelUndo=W.QSlider(C.Qt.Horizontal); self.slModelUndo.setRange(0,100); self.slModelUndo.setValue(98)
+        self.spModelAmb=W.QDoubleSpinBox(); self.spModelAmb.setRange(-1,255); self.spModelAmb.setValue(-1); self.spModelAmb.setSpecialValueText("session")
+        self.lblModel=W.QLabel("model: off"); self.lblModel.setWordWrap(True)
+        for c in (self.cbModelShadow,self.cbModelGlint,self.cbModelApply): c.stateChanged.connect(self.redraw); self._add(fU,None,c)
+        for lab,w in (("exclude below %",self.slModelExcl),("undo below %",self.slModelUndo)):
+            w.valueChanged.connect(self.redraw); self._add(fU,lab,w)
+        self.spModelAmb.valueChanged.connect(self.redraw); self._add(fU,"model ambient",self.spModelAmb)
+        self._add(fU,None,self.lblModel); self._model=None; self._modelLut=None
+        sv.addWidget(gU); sv.addStretch(1)
 
         gm=section("MEASUREMENTS"); gmv=W.QVBoxLayout(gm); gmv.setSpacing(2)
         self.lblNC=W.QLabel("non-circularity: --"); self.lblNC.setStyleSheet("color:#1b7d1b;font-size:15px;font-weight:bold;")
@@ -1009,6 +1039,7 @@ class Main(W.QMainWindow):
         self._setMode(pa.get("eyelid_mode","margin")); self.cbScope.setCurrentText(pa.get("flatten_scope","global")); self.cbBound.setCurrentText(pa.get("boundary","gradient")); self.cbTrackLid.setChecked(pa.get("track_manual_lid",True)); self.cbUseManual.setChecked(pa.get("use_manual_lid",True))
         self.cbFlat.setChecked(pa.get("flatten",False)); self.cbConf.setChecked(pa.get("confidence_zones",False))
         ll=pa.get("lower_lid",{}) or {}; self.manual_lo_pts=[tuple(pt) for pt in ll.get("points",[])]; self._fitLower()
+        if hasattr(self,'cbModelShadow'): self._applyModelParams(pa)
         self.cbLower.blockSignals(True); self.cbLower.setCurrentText(ll.get("mode","auto [He]")); self.cbLower.blockSignals(False)
         ml=pa.get("manual_lid",{}); self.manual_pts=[tuple(pt) for pt in ml.get("points",[])]; self._fitManual()
         if self.manual_up is not None and lidref(): self._need_base=False   # reuse the real click-frame patch
@@ -1832,7 +1863,12 @@ class Main(W.QMainWindow):
         if self._need_base:                            # points just placed/changed: THIS frame is the click frame
             self._need_base=False
             if self.manual_up is not None: self._captureLidRef(self.cur)
-        a=analyze(self.cur,self.det,**self._params(self.cur),compare=self.cbCompare.isChecked(),prev_el=self._prevEl(self.fi),limbus_cal=self._limbusCal(self.fi),shape_corr=self._shapeCorr(self.fi)); self._lastA=a
+        _kw=dict(self._params(self.cur),compare=self.cbCompare.isChecked(),prev_el=self._prevEl(self.fi),limbus_cal=self._limbusCal(self.fi),shape_corr=self._shapeCorr(self.fi))
+        a=analyze(self.cur,self.det,**_kw); self._model=None
+        if self.cbModelShadow.isChecked() or self.cbModelGlint.isChecked() or self.cbModelApply.isChecked():
+            a=self._applyModel(a,_kw)
+        else: self.lblModel.setText("model: off")
+        self._lastA=a
         self._keepEl(a,self.fi)
         if self._manualOn() and self.cbTrackLid.isChecked() and self.lid_ref is not None:
             dx,dy,sc,lost=self._lidShift
@@ -1941,15 +1977,20 @@ class Main(W.QMainWindow):
             dp=self.deadpts; ok=(dp[:,0]>=0)&(dp[:,0]<vis.shape[0])&(dp[:,1]>=0)&(dp[:,1]<vis.shape[1])
             vis[dp[ok,0],dp[ok,1]]=(255,255,0)            # the repaired pixels themselves, pure cyan (no markers)
         self._calStrip(self.fi); self._taskLine(self.fi)
+        if self._model is not None and self.cbModelShadow.isChecked():
+            from eyemodel.shadow_overlay import draw_overlay as _dro; vis=_dro(vis,self._model)
         self.showImg(self._crop(vis))
         showSam=self.cbShowSam.isChecked() and bool(getattr(self,'_sam',None))
         showGl=self.cbShowGlare.isChecked() and a.get('glmask') is not None
-        self.view3d.setVisible(self.cbShow3d.isChecked() or showSam or showGl)
-        if self.cbShow3d.isChecked() or showSam or showGl:   # right pane: 3D model / SAM / glare mask, same frame, same zoom/pan
+        showMG=self.cbModelGlint.isChecked() and self._model is not None and self._model['glint_pred'].any()
+        self.view3d.setVisible(self.cbShow3d.isChecked() or showSam or showGl or showMG)
+        if self.cbShow3d.isChecked() or showSam or showGl or showMG:   # right pane: 3D model / SAM / glare mask, same frame, same zoom/pan
             v3=cv2.cvtColor(self.cur,cv2.COLOR_GRAY2BGR)
             if showGl:                                  # ruled-out pixels: magenta tint + outline
                 gm_=a['glmask']>0; v3[gm_]=(0.45*v3[gm_]+0.55*np.array((255,0,255))).astype(np.uint8)
                 cs_,_=cv2.findContours(gm_.astype(np.uint8),cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_NONE); cv2.drawContours(v3,cs_,-1,(255,0,255),1)
+            if showMG:                                  # model-predicted glint mask: cyan outline
+                cs_,_=cv2.findContours(self._model['glint_pred'],cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_NONE); cv2.drawContours(v3,cs_,-1,(255,255,0),1)
             if self.cbShow3d.isChecked(): self._draw3d(v3,self.fi)
             if showSam: self._drawSam(v3,self.fi)
             self.showImg(self._crop(v3),self.view3d)
@@ -2118,9 +2159,44 @@ class Main(W.QMainWindow):
         out=[one(a)]
         if a.get('alt') is not None: out.append(one(a['alt']))
         return out
+    def _modelParams(self):
+        if not hasattr(self,'cbModelShadow'): return dict(MODEL_DEFAULTS)
+        return dict(model_shadow_show=self.cbModelShadow.isChecked(),model_glint_mask_show=self.cbModelGlint.isChecked(),
+                    model_apply=self.cbModelApply.isChecked(),model_excl_below_pct=self.slModelExcl.value(),
+                    model_undo_below_pct=self.slModelUndo.value(),model_ambient=float(self.spModelAmb.value()),
+                    model_lut_version=self._modelLut)
+    def _applyModelParams(self,pa):
+        """model settings from a record (missing keys -> MODEL_DEFAULTS, i.e. OFF), signals blocked."""
+        d=dict(MODEL_DEFAULTS); d.update({k:pa[k] for k in MODEL_KEYS if k in pa and pa[k] is not None})
+        for w,v in ((self.cbModelShadow,d["model_shadow_show"]),(self.cbModelGlint,d["model_glint_mask_show"]),(self.cbModelApply,d["model_apply"])):
+            w.blockSignals(True); w.setChecked(bool(v)); w.blockSignals(False)
+        for w,v in ((self.slModelExcl,d["model_excl_below_pct"]),(self.slModelUndo,d["model_undo_below_pct"])):
+            w.blockSignals(True); w.setValue(int(v)); w.blockSignals(False)
+        self.spModelAmb.blockSignals(True); self.spModelAmb.setValue(float(d["model_ambient"])); self.spModelAmb.blockSignals(False)
+    def _modelSettings(self):
+        from eyemodel.shadow_overlay import ModelSettings
+        amb=self.spModelAmb.value()
+        return ModelSettings(excl_below=self.slModelExcl.value()/100.0,undo_below=self.slModelUndo.value()/100.0,ambient=None if amb<0 else amb)
+    def _applyModel(self,a,kw):
+        """Unity model for the current frame: overlay data (self._model) and, with 'apply', a second analyze pass on the
+        undone image with the excluded points MISSING and the predicted glints masked. No state -> measures unchanged."""
+        try:
+            from eyemodel import shadow_overlay as SO
+            st=self._modelSettings(); m=SO.model_for_frame(self.cur,a,self.path,self.fi,st)
+        except Exception as e:
+            self._model=None; self.lblModel.setText("model error: %s"%e); return a
+        self._model=m; self._modelLut=m.get('lut_version'); self.lblModel.setText(m.get('message',''))
+        if not self.cbModelApply.isChecked(): return a
+        has_shadow=m.get('state') is not None and np.isfinite(m['f_edge']).any()
+        has_gl=m['glint_pred'] is not None and m['glint_pred'].any()
+        if not (has_shadow or has_gl): return a
+        a2=analyze(self.cur,self.det,**kw,illum=m['illum'] if has_shadow else None,glint_pred=m['glint_pred'] if has_gl else None,
+                   model_ambient=m.get('ambient') or 0.0,model_undo_below=st.undo_below)
+        if a2.get('ok'): a2['model']=m; return a2
+        return a
     def _paramsDict(self):
         """EVERY GUI setting (analysis + display + manual lid) as one dict: live sync, the per-clip record, restore."""
-        return {"dark_offset":self.slDark.value(),"glint_thresh":self.slGl.value(),"glare_mask_px":self.slGlare.value(),"defect_mask_px":self.slDefect.value(),
+        return {**self._modelParams(),"dark_offset":self.slDark.value(),"glint_thresh":self.slGl.value(),"glare_mask_px":self.slGlare.value(),"defect_mask_px":self.slDefect.value(),
                       "eyelid_mode":self._mode(),"shadow_reject_pct":self.slRej.value(),
                       "flatten":self.cbFlat.isChecked(),"flatten_strength_pct":self.slFlat.value(),"flatten_scope":self.cbScope.currentText(),
                       "confidence_zones":self.cbConf.isChecked(),"min_edge_contrast":self.slConf.value(),"shadow_depth_px":self.slDepth.value(),"boundary":self.cbBound.currentText(),"track_manual_lid":self.cbTrackLid.isChecked(),"use_manual_lid":self.cbUseManual.isChecked(),
