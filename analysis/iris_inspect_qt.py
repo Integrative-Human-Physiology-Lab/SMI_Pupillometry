@@ -736,6 +736,7 @@ class Main(W.QMainWindow):
 
         # 4 · OCCLUSION: boundary points hidden by glare or eyelid become MISSING (red), never guessed
         g4=section("4 · OCCLUSION  (red = missing)"); f4=W.QFormLayout(g4)
+        self.slDefect,self.lblDefect=self._srow(f4,"stuck-pixel mask ± px",0,20,6)   # edge points this close to a known hot/dead pixel = missing (compression smear)
         self.slGlare,self.lblGlare=self._srow(f4,"glare mask ± px",0,60,28)   # default 28; 60: glint tails (BN f90: 38 px from the glint, iris-bright) need ~25-30
         self.slSpike,self.lblSpike=self._srow(f4,"spike tolerance px",0,30,6,lambda v:"off" if v==0 else str(v))
         self.slLidBand,self.lblLidBand=self._srow(f4,"lid margin px",0,30,6)
@@ -933,7 +934,7 @@ class Main(W.QMainWindow):
         if a=="goto": self.goto(int(args.get("frame",self.fi)))
         elif a=="step": self.goto(self.fi+int(args.get("delta",1)))
         elif a=="set":
-            sl={"dark_offset":self.slDark,"glint_thresh":self.slGl,"glare_mask_px":self.slGlare,"spike_tol_px":self.slSpike,"lid_margin_px":self.slLidBand,
+            sl={"dark_offset":self.slDark,"glint_thresh":self.slGl,"glare_mask_px":self.slGlare,"defect_mask_px":self.slDefect,"spike_tol_px":self.slSpike,"lid_margin_px":self.slLidBand,
                 "shadow_reject_pct":self.slRej,"flatten_strength_pct":self.slFlat,"min_edge_contrast":self.slConf,
                 "shadow_depth_px":self.slDepth,"pupil_size_min":self.spMin,"pupil_size_max":self.spMax,
                 "grad_window_px":self.slWin}
@@ -960,7 +961,7 @@ class Main(W.QMainWindow):
         lidref() reloads the manual lid's click-frame patch (True if found). Used by session restore and by the
         per-frame record (revisiting a frame restores the settings it was viewed with)."""
         mm=(self.spMin.value(),self.spMax.value())
-        ws=(self.slDark,self.slGl,self.slGlare,self.slRej,self.slFlat,self.slConf,self.slDepth,self.slWin,self.slMinG,
+        ws=(self.slDark,self.slGl,self.slGlare,self.slDefect,self.slRej,self.slFlat,self.slConf,self.slDepth,self.slWin,self.slMinG,
             self.spMin,self.spMax,self.cbMode,self.cbScope,self.cbBound,self.cbTrackLid,self.cbUseManual,self.cbFlat,self.cbConf,self.cbDelta,
             self.cbMiss,self.cbLid,self.cbCen,self.cbStuck,self.cbLimb,self.cbShowLimb,self.cbHeShape,self.cbHeVer,
             self.cbCenter,self.cbCompare,self.cbShowAlt,self.cbShowCtrs)
@@ -979,7 +980,7 @@ class Main(W.QMainWindow):
         for k,w in (("show_delta",self.cbDelta),("show_missing",self.cbMiss),("show_eyelid",self.cbLid),("show_center",self.cbCen),("mark_stuck",self.cbStuck)):
             if k in pa: w.setChecked(bool(pa[k]))
         self.slDark.setValue(pa.get("dark_offset",25)); self.slGl.setValue(pa.get("glint_thresh",200))
-        self.slGlare.setValue(pa.get("glare_mask_px",28)); self.slRej.setValue(pa.get("shadow_reject_pct",8))
+        self.slGlare.setValue(pa.get("glare_mask_px",28)); self.slDefect.setValue(pa.get("defect_mask_px",6)); self.slRej.setValue(pa.get("shadow_reject_pct",8))
         self.slFlat.setValue(pa.get("flatten_strength_pct",100)); self.slConf.setValue(pa.get("min_edge_contrast",35))
         self.slDepth.setValue(pa.get("shadow_depth_px",200))
         self.spMin.setValue(pa.get("pupil_size_min",20)); self.spMax.setValue(pa.get("pupil_size_max",250))
@@ -1231,7 +1232,7 @@ class Main(W.QMainWindow):
                     center=self.cbCenter.currentText(),        # compare: only the live view (see redraw)
                     spike_px=float(self.slSpike.value()),lid_band=float(self.slLidBand.value()),
                     min_conf=self.slMinConf.value()/100.0,
-                    defects=getattr(self,'deadpts',None),
+                    defects=getattr(self,'deadpts',None),defect_pad=self.slDefect.value(),
                     lower={"off":"off"}.get(self.cbLower.currentText(),"auto"),
                     manual_lo=self.manual_lo if self.cbLower.currentText()=="manual" else (self._samLower(self.fi) if self.cbLower.currentText()=="SAM" else None))
     def _row2(self,a,b):
@@ -2073,7 +2074,7 @@ class Main(W.QMainWindow):
         return out
     def _paramsDict(self):
         """EVERY GUI setting (analysis + display + manual lid) as one dict: live sync, the per-clip record, restore."""
-        return {"dark_offset":self.slDark.value(),"glint_thresh":self.slGl.value(),"glare_mask_px":self.slGlare.value(),
+        return {"dark_offset":self.slDark.value(),"glint_thresh":self.slGl.value(),"glare_mask_px":self.slGlare.value(),"defect_mask_px":self.slDefect.value(),
                       "eyelid_mode":self._mode(),"shadow_reject_pct":self.slRej.value(),
                       "flatten":self.cbFlat.isChecked(),"flatten_strength_pct":self.slFlat.value(),"flatten_scope":self.cbScope.currentText(),
                       "confidence_zones":self.cbConf.isChecked(),"min_edge_contrast":self.slConf.value(),"shadow_depth_px":self.slDepth.value(),"boundary":self.cbBound.currentText(),"track_manual_lid":self.cbTrackLid.isChecked(),"use_manual_lid":self.cbUseManual.isChecked(),
