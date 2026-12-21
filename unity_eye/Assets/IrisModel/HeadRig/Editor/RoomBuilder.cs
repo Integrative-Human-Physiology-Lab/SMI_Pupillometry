@@ -6,6 +6,7 @@
 // The lamp's NIR is set from the irradiance it gives at the eye relative to one goggle LED (eyeIrradianceRatio; see
 // lid_spots_solution / the 10-lux bound: incandescent ~1-4 % of one LED in the 850-1050 nm band before the hot mirror,
 // an LED bulb ~1 % of that). Menu: Build room (or rebuild), Remove room, Select room parameters.
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -109,14 +110,18 @@ public class RoomCheckJob : IIrisJob
         RoomBuilder.Build(true);
         var st = Object.FindFirstObjectByType<HeadRigState>(); var room = Object.FindFirstObjectByType<RoomParams>();
         var go = new GameObject("RoomSnap"); var cam = go.AddComponent<Camera>(); var hd = go.AddComponent<HDAdditionalCameraData>();
-        cam.transform.position = room.transform.TransformPoint(new Vector3(-600, 900, 2300)); cam.transform.LookAt(room.transform.TransformPoint(new Vector3(300, -300, -1500)), room.transform.up);
+        cam.transform.position = room.transform.TransformPoint(new Vector3(-1500, 1000, 2300)); cam.transform.LookAt(room.transform.TransformPoint(new Vector3(900, -400, -1500)), room.transform.up);
         cam.fieldOfView = 60; cam.nearClipPlane = 10; cam.farClipPlane = 20000;
         hd.clearColorMode = HDAdditionalCameraData.ClearColorMode.Color; hd.backgroundColorHDR = Color.black;
         // daylight-ish fill so the geometry is visible in the check (not part of the room)
         var fill = new GameObject("CheckFill"); var fl = fill.AddComponent<Light>(); fill.AddComponent<HDAdditionalLightData>(); fl.type = LightType.Directional; fl.intensity = 3; fill.transform.rotation = Quaternion.Euler(50, 30, 0);
-        var rt = new RenderTexture(1400, 900, 24, RenderTextureFormat.ARGB32); cam.targetTexture = rt;
+        var rt = new RenderTexture(1400, 900, 24, RenderTextureFormat.ARGBHalf); cam.targetTexture = rt;
         for (int i = 0; i < 4; i++) { cam.Render(); yield return null; }
-        RenderTexture.active = rt; var tex = new Texture2D(1400, 900, TextureFormat.RGB24, false); tex.ReadPixels(new Rect(0, 0, 1400, 900), 0, 0); tex.Apply(); RenderTexture.active = null;
+        RenderTexture.active = rt; var ft = new Texture2D(1400, 900, TextureFormat.RGBAHalf, false); ft.ReadPixels(new Rect(0, 0, 1400, 900), 0, 0); ft.Apply(); RenderTexture.active = null;
+        // DISPLAY exposure only (not the physics): scale so the 99th-percentile luminance maps to 0.9, then gamma 2.2
+        var px = ft.GetPixels(); var lum = px.Select(c => c.grayscale).OrderBy(v => v).ToArray(); float k = 0.9f / Mathf.Max(1e-9f, lum[(int)(lum.Length * 0.99)]);
+        var tex = new Texture2D(1400, 900, TextureFormat.RGB24, false);
+        tex.SetPixels(px.Select(c => new Color(Mathf.Pow(Mathf.Clamp01(c.r * k), 1 / 2.2f), Mathf.Pow(Mathf.Clamp01(c.g * k), 1 / 2.2f), Mathf.Pow(Mathf.Clamp01(c.b * k), 1 / 2.2f))).ToArray()); tex.Apply();
         string f = "D:/Komisaruk_Lab/Iris Study/UNITY_RENDERS/room/room_check.png"; System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(f)); System.IO.File.WriteAllBytes(f, tex.EncodeToPNG());
         cam.targetTexture = null; rt.Release(); Object.DestroyImmediate(go); Object.DestroyImmediate(fill);
         ctx.Result("{\"file\":\"" + f + "\",\"lampIntensity\":" + room.LampIntensity(st).ToString(System.Globalization.CultureInfo.InvariantCulture) + "}");

@@ -6,7 +6,7 @@ using UnityEngine;
 public class RoomParams : MonoBehaviour
 {
     [Header("Room (mm)")]
-    public float doorDistance = 1500f, backDistance = 2500f, roomWidth = 2000f, roomHeight = 2600f, eyeHeight = 1200f;   // NARROW room (Valentin: ~1.5-2.5 m wide)
+    public float doorDistance = 1500f, backDistance = 2500f, roomWidth = 6000f, roomHeight = 2600f, eyeHeight = 1200f;   // Valentin on room_check: "triple the width" (2 -> 6 m)
     public float doorWidth = 900f, doorHeight = 2050f, doorOffsetX = 0f;
     public float wallAlbedo = 0.6f, floorAlbedo = 0.3f, doorAlbedo = 0.4f;   // NIR placeholders
     [Header("Experimenters behind the subject (laptops: LCD/LED screens, ~no 950 nm, and behind the head)")]
@@ -15,7 +15,7 @@ public class RoomParams : MonoBehaviour
     public float noseForward = 40f, noseOffsetX = -32f, noseOffsetY = -20f, stringDiameter = 1.5f;   // nose ~32 mm nasal of the left eye
     [Header("Lamp: fabric shade, corner left of the door")]
     public bool lampOn = true;
-    public Vector3 lampPosition = new Vector3(750f, -400f, -1250f);    // corner left of the door (x = roomWidth/2 - 250); y -400 = 0.8 m high (eye at 1.2 m); 300 = 1.5 m
+    public Vector3 lampPosition = new Vector3(2750f, -400f, -1250f);   // corner left of the door (x = roomWidth/2 - 250); y -400 = 0.8 m high (eye at 1.2 m); 300 = 1.5 m
     public float shadeDiameter = 300f, shadeHeight = 250f;
     public enum Bulb { Incandescent60W, LED }
     public Bulb bulb = Bulb.Incandescent60W;
