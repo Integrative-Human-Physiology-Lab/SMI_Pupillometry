@@ -11,6 +11,16 @@ public class HeadRigWindow : EditorWindow
     static double rebuildAt;
     const string MorphDir = "D:/Komisaruk_Lab/Iris Study/UNITY_HEAD_SPIKE/iris_morph/models";
     static bool playing; static double playT0; static int selModel;
+    const string ProfDir = "D:/Komisaruk_Lab/Iris Study/UNITY_HEAD_SPIKE/iris_morph/profiles";
+    static int selPrf; static IrisProfileSeries series; static string seriesPath; static float profT, profSpeed = 1f; static bool profPlaying; static double profLast;
+    static void ProfStep()
+    {
+        var m = UnityEngine.Object.FindFirstObjectByType<IrisMorph>(); if (m == null || series == null) { profPlaying = false; EditorApplication.update -= ProfStep; return; }
+        double now = EditorApplication.timeSinceStartup; profT += (float)(now - profLast) * profSpeed; profLast = now;
+        if (profT > series.t[series.t.Length - 1]) profT = series.t[0];
+        m.drive = IrisMorph.Drive.Profile; m.profile360 = series.At(profT); m.Rebuild(); SceneView.RepaintAll();
+        foreach (var w in Resources.FindObjectsOfTypeAll<HeadRigWindow>()) w.Repaint();
+    }
     static void PlayStep()
     {
         var m = UnityEngine.Object.FindFirstObjectByType<IrisMorph>(); if (m == null) { playing = false; EditorApplication.update -= PlayStep; return; }
@@ -124,6 +134,49 @@ public class HeadRigWindow : EditorWindow
                 for (int k = 0; k < morph.K; k++) morph.modeWeights[k] = EditorGUILayout.Slider($"shape mode {k + 1} (SD)", morph.modeWeights[k], -3f, 3f);
                 if (EditorGUI.EndChangeCheck()) { morph.Rebuild(); SceneView.RepaintAll(); }
                 EditorGUILayout.BeginHorizontal();
+                // ---- asymmetric drive ----
+                EditorGUI.BeginChangeCheck();
+                morph.drive = (IrisMorph.Drive)EditorGUILayout.EnumPopup("margin drive", morph.drive);
+                if (morph.drive == IrisMorph.Drive.Fourier)
+                {
+                    morph.fourierA[0] = EditorGUILayout.Slider("k0 mean radius (mm)", morph.fourierA[0], morph.rpMin, morph.rpMax);
+                    for (int k = 1; k < morph.fourierA.Length; k++)
+                    {
+                        EditorGUILayout.BeginHorizontal();
+                        morph.fourierA[k] = EditorGUILayout.Slider(k == 1 ? "k1 decentration (mm)" : k == 2 ? "k2 ellipse (mm)" : $"k{k} lobes (mm)", morph.fourierA[k], -0.6f, 0.6f);
+                        morph.fourierPhaseDeg[k] = EditorGUILayout.Slider(morph.fourierPhaseDeg[k], 0, 360f, GUILayout.Width(150));
+                        EditorGUILayout.EndHorizontal();
+                    }
+                }
+                if (morph.drive == IrisMorph.Drive.Sectors)
+                {
+                    EditorGUILayout.LabelField("sector muscles (0 deg = subject's left, counter-clockwise): sphincter | dilator");
+                    for (int k = 0; k < morph.sectors && k < morph.sphincter.Length; k++)
+                    {
+                        EditorGUILayout.BeginHorizontal(); EditorGUILayout.LabelField($"{k * 360 / morph.sectors,3} deg", GUILayout.Width(55));
+                        morph.sphincter[k] = EditorGUILayout.Slider(morph.sphincter[k], 0, 1); morph.dilator[k] = EditorGUILayout.Slider(morph.dilator[k], 0, 1);
+                        EditorGUILayout.EndHorizontal();
+                    }
+                }
+                if (morph.drive == IrisMorph.Drive.Profile)
+                {
+                    var prfs = System.IO.Directory.Exists(ProfDir) ? System.IO.Directory.GetFiles(ProfDir, "*.prf") : new string[0];
+                    if (prfs.Length > 0)
+                    {
+                        selPrf = EditorGUILayout.Popup("measured profile (subject__condition)", Mathf.Clamp(selPrf, 0, prfs.Length - 1), prfs.Select(System.IO.Path.GetFileNameWithoutExtension).ToArray());
+                        if (series == null || seriesPath != prfs[selPrf]) { series = IrisProfileSeries.Load(prfs[selPrf]); seriesPath = prfs[selPrf]; profT = series != null ? series.t[0] : 0; }
+                        if (series != null)
+                        {
+                            profT = EditorGUILayout.Slider($"time from stimulus onset (s; off at {series.stimOff:F1})", profT, series.t[0], series.t[series.t.Length - 1]);
+                            profSpeed = EditorGUILayout.Slider("playback speed (x real time)", profSpeed, 0.1f, 8f);
+                            morph.profileGain = EditorGUILayout.Slider("deviation display gain (1 = physical)", morph.profileGain, 1f, 20f);
+                            morph.profile360 = series.At(profT);
+                            if (GUILayout.Button(profPlaying ? "Stop measured profile" : "Play measured profile")) { profPlaying = !profPlaying; EditorApplication.update -= ProfStep; if (profPlaying) { profLast = EditorApplication.timeSinceStartup; EditorApplication.update += ProfStep; } }
+                        }
+                    }
+                    else EditorGUILayout.HelpBox("No .prf in " + ProfDir + " (profiles_to_prf.py)", MessageType.Info);
+                }
+                if (EditorGUI.EndChangeCheck()) { morph.Rebuild(); SceneView.RepaintAll(); }
                 if (GUILayout.Button(playing ? "Stop" : "Play (dilate <-> constrict)")) { playing = !playing; EditorApplication.update -= PlayStep; if (playing) { playT0 = EditorApplication.timeSinceStartup; EditorApplication.update += PlayStep; } }
                 if (GUILayout.Button("Remove")) { UnityEngine.Object.DestroyImmediate(morph.gameObject); var ig = st.eye.GetComponentsInChildren<MeshRenderer>(true).FirstOrDefault(r => r.name == "IrisGeo"); if (ig != null) ig.enabled = true; }
                 EditorGUILayout.EndHorizontal();

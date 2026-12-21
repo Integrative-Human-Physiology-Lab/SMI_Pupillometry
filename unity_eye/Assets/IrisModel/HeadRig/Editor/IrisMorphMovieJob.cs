@@ -12,7 +12,8 @@ using UnityEngine.Rendering.HighDefinition;
 
 public class IrisMorphMovieJob : IIrisJob
 {
-    [Serializable] class In { public string model = ""; public string outDir = ""; public int frames = 120, framesFront = 60, width = 1280, height = 720; }
+    [Serializable] class In { public string model = ""; public string outDir = ""; public int frames = 120, framesFront = 60, width = 1280, height = 720;
+        public string profile = ""; public float tStart = -5f, tEnd = 20f, profileGain = 1f; }   // measured margin profile (.prf) drives the morph (asymmetric)
     public string Kind => "iris_morph_movie";
 
     public IEnumerator Run(JobContext ctx)
@@ -29,6 +30,14 @@ public class IrisMorphMovieJob : IIrisJob
         var fill = new GameObject("MovieFill"); var fl = fill.AddComponent<Light>(); fill.AddComponent<HDAdditionalLightData>(); fl.type = LightType.Point; fl.intensity = 300; fl.range = 1000;
         fill.transform.position = st.eye.TransformPoint(new Vector3(0, 15, -40));
         int n = 0;
+        IrisProfileSeries ser = string.IsNullOrEmpty(a.profile) ? null : IrisProfileSeries.Load(a.profile);
+        var times = new System.Collections.Generic.List<float>();
+        void Drive(float u, bool loop2)   // u in [0,1): radius loop, or the measured profile time series
+        {
+            if (ser != null) { float tt = Mathf.Lerp(Mathf.Max(a.tStart, ser.t[0]), Mathf.Min(a.tEnd, ser.t[ser.t.Length - 1]), u); im.drive = IrisMorph.Drive.Profile; im.profileGain = a.profileGain; im.profile360 = ser.At(tt); times.Add(tt); }
+            else { im.pupilRadius = Mathf.Lerp(im.rpMin, im.rpMax, 0.5f - 0.5f * Mathf.Cos(2 * Mathf.PI * (loop2 ? 2 : 1) * u)); times.Add(im.pupilRadius); }
+            im.Rebuild();
+        }
         // segment 1: iris only, turntable
         var hidden = st.GetComponentsInChildren<Renderer>().Where(x => x.enabled && x.GetComponent<IrisMorph>() == null).ToList();   // incl. the rig's fixed pupil disc
         var pupT = st.eye.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == "PupilGeo"); var pupS0 = pupT != null ? pupT.localScale : Vector3.one; float rp00 = im.pupilRadius;
@@ -51,7 +60,7 @@ public class IrisMorphMovieJob : IIrisJob
         void Save() => Grab(rt, false);
         for (int i = 0; i < a.frames; i++)
         {
-            float u = i / (float)a.frames; im.pupilRadius = Mathf.Lerp(im.rpMin, im.rpMax, 0.5f - 0.5f * Mathf.Cos(2 * Mathf.PI * 2 * u)); im.Rebuild();
+            float u = i / (float)a.frames; Drive(u, true);
             float az = 2 * Mathf.PI * u, el = 35f * Mathf.Deg2Rad;
             var dirE = new Vector3(Mathf.Sin(el) * Mathf.Cos(az), Mathf.Sin(el) * Mathf.Sin(az), -Mathf.Cos(el));   // from the iris toward the camera (Eye frame)
             cam.transform.position = centre + st.eye.TransformDirection(dirE) * 32f; cam.transform.LookAt(centre, st.eye.TransformDirection(Vector3.up));
@@ -62,12 +71,13 @@ public class IrisMorphMovieJob : IIrisJob
         var vc = st.virtualCam; var prev = vc.targetTexture; var rt2 = new RenderTexture(a.width, a.height, 24, RenderTextureFormat.ARGBHalf); vc.targetTexture = rt2;
         for (int i = 0; i < a.framesFront; i++)
         {
-            float u = i / (float)a.framesFront; im.pupilRadius = Mathf.Lerp(im.rpMin, im.rpMax, 0.5f - 0.5f * Mathf.Cos(2 * Mathf.PI * u)); im.Rebuild();
-            if (pupT != null) pupT.localScale = pupS0 * (im.pupilRadius / rp00);          // the rig's pupil disc follows the morph
+            float u = i / (float)a.framesFront; Drive(u, false);
+            if (pupT != null) { float mr = 0; foreach (var v in im.lastR) mr += v; mr /= im.lastR.Length; pupT.localScale = pupS0 * (mr / rp00); }          // the rig's pupil disc follows the morph
             for (int k = 0; k < 2; k++) vc.Render();
             Grab(rt2, true); if ((i & 7) == 0) yield return null;                         // mirrored like the SMI picture
         }
         vc.targetTexture = prev; rt.Release(); rt2.Release(); UnityEngine.Object.DestroyImmediate(go);
+        File.WriteAllText(Path.Combine(a.outDir, "frame_drive.txt"), string.Join("\n", times.Select(v => v.ToString("F4", System.Globalization.CultureInfo.InvariantCulture))));
         ctx.Result("{\"frames\":" + n + ",\"dir\":\"" + a.outDir.Replace("\\", "/") + "\",\"rpMin\":" + im.rpMin.ToString(System.Globalization.CultureInfo.InvariantCulture) + ",\"rpMax\":" + im.rpMax.ToString(System.Globalization.CultureInfo.InvariantCulture) + "}");
     }
 }

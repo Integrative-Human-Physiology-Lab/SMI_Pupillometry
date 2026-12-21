@@ -31,6 +31,28 @@ public class IrisMorph : MonoBehaviour
     public float irisRmm = 5.9f, uvScale = 1.2f;     // ForwardIris.Uv mapping: uv = 0.5 + 0.5 (x / irisRmm) / uvScale
     [Tooltip("visible outer radius (mm): the iris is clipped at the limbus (<= 0: irisRmm); beyond it the root is hidden by the sclera")]
     public float clipRadius = 0f;
+    // ---- ASYMMETRIC drive (2026-12-21, Valentin: stimulus-driven asymmetric deformation) ----
+    // The pupil margin is a PROFILE r(phi) (Eye-frame angle phi: 0 = +x = the subject's LEFT, counter-clockwise, +y up).
+    // Every radial line of the mesh evaluates the per-vertex quadratic-in-radius OCT model at its OWN local radius, so
+    // ovality / decentration / bulges get the matching local relief, thickness and bowing. Drivers:
+    //   Radius  : one radius (pupilRadius)
+    //   Fourier : fourierA[k] cos(k (phi - fourierPhaseDeg[k])), k = 0..6 (k = 0: mean radius, k = 1: decentration)
+    //   Profile : profile360[phi] (mm), e.g. a measured frame (IrisMorphProfiles: .prf time series)
+    //   Sectors : N sector muscles (sphincter / dilator activation 0..1) on a von Mises angular basis -> r(phi) and a
+    //             per-vertex radial displacement shape (sphincter within ~sphincterReachMm of the margin, dilator across
+    //             the iris). Kinematic placeholder behind IIrisMarginDriver: a biomechanical model can replace it.
+    public enum Drive { Radius, Fourier, Profile, Sectors }
+    [Header("Margin drive")]
+    public Drive drive = Drive.Radius;
+    public float[] fourierA = new float[7] { 2f, 0, 0, 0, 0, 0, 0 };
+    public float[] fourierPhaseDeg = new float[7];
+    public float[] profile360 = new float[0];
+    [Tooltip("display gain on the profile's deviation from its mean (1 = physical)")] public float profileGain = 1f;
+    public int sectors = 12; public float[] sphincter = new float[12], dilator = new float[12];
+    public float sectorKappa = 6f, sphincterGain = 0.45f, dilatorGain = 0.6f, sphincterReachMm = 1.0f;
+    [Tooltip("max |r - mean| as a fraction of the mean (tissue continuity: no extreme lobes)")] public float maxLobe = 0.35f;
+    [NonSerialized] public IIrisMarginDriver externalDriver;     // optional: replaces the built-in drivers (biomechanical model later)
+    [NonSerialized] public float[] lastR, lastSphFrac;
     [NonSerialized] public int NA, NS, DEG, K; [NonSerialized] public float RROOT = 6f, rpMin = 1f, rpMax = 3.5f;
     float[] cF, cB, cC, modes, sd; string loaded = "";
     [NonSerialized] public Mesh mesh, colliderMesh; [NonSerialized] public Vector3[] frontNormals; [NonSerialized] public int[] frontTris;
@@ -65,10 +87,47 @@ public class IrisMorph : MonoBehaviour
     void OnEnable() { Rebuild(); }
     void OnValidate() { Rebuild(); }
 
+    // Eye-frame angle of mesh column i
+    float PhiOf(int i) { float th = (i + 0.5f) / NA * 2 * Mathf.PI; var d = new Vector2(Mathf.Cos(th), Mathf.Sin(th)); if (flipX) d.x = -d.x; return Mathf.Atan2(d.y, d.x); }
+    static float Sample360(float[] a, float phiRad) { float u = Mathf.Repeat(phiRad * Mathf.Rad2Deg, 360f) * a.Length / 360f; int i0 = (int)u % a.Length, i1 = (i0 + 1) % a.Length; return Mathf.Lerp(a[i0], a[i1], u - (int)u); }
+    // margin radius per column + the sphincter share of the local deformation (shapes the radial stretch)
+    public void MarginProfile(out float[] r, out float[] sphFrac)
+    {
+        r = new float[NA]; sphFrac = new float[NA]; var phi = new float[NA]; for (int i = 0; i < NA; i++) phi[i] = PhiOf(i);
+        if (externalDriver != null) externalDriver.Evaluate(this, phi, r, sphFrac);
+        else if (drive == Drive.Fourier)
+            for (int i = 0; i < NA; i++) { float v = 0; for (int k = 0; k < fourierA.Length; k++) v += fourierA[k] * (k == 0 ? 1f : Mathf.Cos(k * (phi[i] - fourierPhaseDeg[k] * Mathf.Deg2Rad))); r[i] = v; }
+        else if (drive == Drive.Profile && profile360 != null && profile360.Length >= 8)
+        {
+            float m = 0; foreach (var v in profile360) m += v; m /= profile360.Length;
+            for (int i = 0; i < NA; i++) r[i] = m + profileGain * (Sample360(profile360, phi[i]) - m);
+        }
+        else if (drive == Drive.Sectors)
+        {
+            int n = Mathf.Max(1, sectors);
+            for (int i = 0; i < NA; i++)
+            {
+                float ws = 0, a_s = 0, a_d = 0;
+                for (int k = 0; k < n; k++) { float w = Mathf.Exp(sectorKappa * (Mathf.Cos(phi[i] - 2 * Mathf.PI * k / n) - 1)); ws += w; a_s += w * (k < sphincter.Length ? sphincter[k] : 0); a_d += w * (k < dilator.Length ? dilator[k] : 0); }
+                a_s /= ws; a_d /= ws;
+                float con = pupilRadius * sphincterGain * a_s, dil = pupilRadius * dilatorGain * a_d;   // constriction / dilation (mm)
+                r[i] = pupilRadius - con + dil; sphFrac[i] = (con + dil) > 1e-6f ? con / (con + dil) : 0f;
+            }
+        }
+        else for (int i = 0; i < NA; i++) r[i] = pupilRadius;
+        // tissue continuity: clamp lobes, light circular smoothing, physical bounds
+        float mean = 0; for (int i = 0; i < NA; i++) mean += r[i]; mean /= NA;
+        for (int i = 0; i < NA; i++) r[i] = Mathf.Clamp(r[i], mean * (1 - maxLobe), mean * (1 + maxLobe));
+        var sm = new float[NA]; for (int i = 0; i < NA; i++) sm[i] = 0.25f * r[(i + NA - 1) % NA] + 0.5f * r[i] + 0.25f * r[(i + 1) % NA];
+        for (int i = 0; i < NA; i++) r[i] = Mathf.Clamp(sm[i], 0.5f, RROOT - 1f);
+    }
+
     public void Rebuild()
     {
         if (!Load()) return;
-        float rp = Mathf.Clamp(pupilRadius, 0.5f, RROOT - 0.5f), rp0 = Mathf.Clamp(refPupilRadius, 0.5f, RROOT - 0.5f);
+        MarginProfile(out var rLoc, out var sphF); lastR = rLoc; lastSphFrac = sphF;
+        float rpMean = 0; foreach (var v in rLoc) rpMean += v; rpMean /= rLoc.Length;
+        float rp = Mathf.Clamp(rpMean, 0.5f, RROOT - 0.5f), rp0 = Mathf.Clamp(refPupilRadius, 0.5f, RROOT - 0.5f);
         var c = (useModelCentre ? Centre(rp) - Centre(rp0) : Vector2.zero);
         int ring = NS + 2;                                       // s = 0 (pupil margin), grid rings, s = 1 (root)
         var V = new List<Vector3>(); var U = new List<Vector2>(); var T = new List<int>();
@@ -78,17 +137,18 @@ public class IrisMorph : MonoBehaviour
             for (int i = 0; i < NA; i++)
             {
                 float th = (i + 0.5f) / NA * 2 * Mathf.PI; var dir = new Vector2(Mathf.Cos(th), Mathf.Sin(th)); if (flipX) dir.x = -dir.x;
+                float rpi = rLoc[i]; float pExp = stretchExp + sphF[i] * 2f * Mathf.Clamp(1f / Mathf.Max(0.3f, sphincterReachMm), 0.5f, 3f);   // sphincter: strain concentrated within ~sphincterReachMm of the margin
                 for (int r = 0; r < ring; r++)
                 {
                     float rEnd = Mathf.Min(RROOT, clipRadius > 0 ? clipRadius : irisRmm);
-                    float s = SAt(r), rho = rp + s * (rEnd - rp);
-                    float sm = Mathf.Clamp01((rho - rp) / (RROOT - rp)) * NS - 0.5f; int j0 = Mathf.Clamp(Mathf.FloorToInt(sm), 0, NS - 1), j1 = Mathf.Min(NS - 1, j0 + 1); float fj = Mathf.Clamp01(sm - j0);
-                    float dep = Mathf.Lerp(Depth(b, i, j0, rp), Depth(b, i, j1, rp), fj);
-                    if (r == 0) dep = 0.5f * (Depth(0, i, 0, rp) + Depth(1, i, 0, rp));          // margin: front and back meet
+                    float s = SAt(r), rho = rpi + s * (rEnd - rpi);
+                    float sm = Mathf.Clamp01((rho - rpi) / (RROOT - rpi)) * NS - 0.5f; int j0 = Mathf.Clamp(Mathf.FloorToInt(sm), 0, NS - 1), j1 = Mathf.Min(NS - 1, j0 + 1); float fj = Mathf.Clamp01(sm - j0);
+                    float dep = Mathf.Lerp(Depth(b, i, j0, rpi), Depth(b, i, j1, rpi), fj);                 // the model at the LOCAL margin radius
+                    if (r == 0) dep = 0.5f * (Depth(0, i, 0, rpi) + Depth(1, i, 0, rpi));          // margin: front and back meet
                     var xy = centreOffset + (flipX ? new Vector2(-c.x, c.y) : c) + dir * rho;
                     V.Add(new Vector3(xy.x, xy.y, -apexMm + dep));
                     // tissue (material) radius in the reference state -> planar uv
-                    float t = Mathf.Clamp01((rho - rp) / (RROOT - rp)); for (int it = 0; it < 12; it++) { float f = rp0 + (RROOT - rp0) * t + (rp - rp0) * Mathf.Pow(1 - t, stretchExp) - rho; float df = (RROOT - rp0) - (rp - rp0) * stretchExp * Mathf.Pow(Mathf.Max(1e-4f, 1 - t), stretchExp - 1); t = Mathf.Clamp01(t - f / df); }
+                    float t = Mathf.Clamp01((rho - rpi) / (RROOT - rpi)); for (int it = 0; it < 12; it++) { float f = rp0 + (RROOT - rp0) * t + (rpi - rp0) * Mathf.Pow(1 - t, pExp) - rho; float df = (RROOT - rp0) - (rpi - rp0) * pExp * Mathf.Pow(Mathf.Max(1e-4f, 1 - t), pExp - 1); t = Mathf.Clamp01(t - f / df); }
                     var pref = centreOffset + dir * (rp0 + (RROOT - rp0) * t);
                     U.Add(new Vector2(0.5f + 0.5f * (pref.x / irisRmm) / uvScale, 0.5f + 0.5f * (pref.y / irisRmm) / uvScale));
                 }
@@ -120,5 +180,34 @@ public class IrisMorph : MonoBehaviour
         var mf = GetComponent<MeshFilter>(); if (mf == null) mf = gameObject.AddComponent<MeshFilter>(); mf.sharedMesh = mesh;
         if (GetComponent<MeshRenderer>() == null) gameObject.AddComponent<MeshRenderer>();
         var mc = GetComponent<MeshCollider>(); if (mc != null) { mc.sharedMesh = null; mc.sharedMesh = colliderMesh; }
+    }
+}
+
+
+// replaceable margin driver (e.g. a finite-element / biomechanical iris model): fills the margin radius per mesh column
+// (phi = Eye-frame angle, rad) and the sphincter share of the local deformation (0..1)
+public interface IIrisMarginDriver { void Evaluate(IrisMorph m, float[] phi, float[] r, float[] sphincterFraction); }
+
+// .prf time series of measured margin profiles (profiles_to_prf.py): t (s from stimulus onset), R[frame][360] mm (Eye frame)
+public class IrisProfileSeries
+{
+    public float[] t; public float[][] R; public float stimOff;
+    public static IrisProfileSeries Load(string path)
+    {
+        using (var br = new BinaryReader(File.OpenRead(path)))
+        {
+            if (new string(br.ReadChars(4)) != "PRF1") return null;
+            int nF = br.ReadInt32(), nA = br.ReadInt32(); var s = new IrisProfileSeries { stimOff = br.ReadSingle(), t = new float[nF], R = new float[nF][] };
+            for (int i = 0; i < nF; i++) s.t[i] = br.ReadSingle();
+            for (int i = 0; i < nF; i++) { s.R[i] = new float[nA]; for (int a = 0; a < nA; a++) s.R[i][a] = br.ReadSingle(); }
+            return s;
+        }
+    }
+    public float[] At(float time)
+    {
+        int i = Array.BinarySearch(t, time); if (i < 0) i = ~i; i = Mathf.Clamp(i, 1, t.Length - 1);
+        float f = Mathf.InverseLerp(t[i - 1], t[i], time); var o = new float[R[i].Length];
+        for (int a = 0; a < o.Length; a++) o[a] = Mathf.Lerp(R[i - 1][a], R[i][a], f);
+        return o;
     }
 }

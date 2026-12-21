@@ -63,7 +63,8 @@ public static class SectionView
         {
             tag = "section_" + s, outDir = "D:/Komisaruk_Lab/Iris Study/UNITY_RENDERS/cross_section/editor", variants = "", depth = false, skinSssMm = 0,
             width = 720, height = 540, ledSource = "glints", clampToCup = false, dNasal = 24, dTemporal = 24, aimUpMm = 3, ledR = 1.4f, lashTransmission = 0.9f,
-            marginOn = true, marginThick = 1.88f, marginRound = 0.6f, menOn = false, fwPhotons = 100000
+            marginOn = true, marginThick = 1.88f, marginRound = 0.6f, menOn = false, fwPhotons = 100000,
+            cdNasal = 395f, cdTemporal = 150f, marginAlbedo = 0.15f, marginSmooth = 0.9f   // LED balance fitted to the real sclera (2026-12-21)
         };
         if (s == "ML")
         {

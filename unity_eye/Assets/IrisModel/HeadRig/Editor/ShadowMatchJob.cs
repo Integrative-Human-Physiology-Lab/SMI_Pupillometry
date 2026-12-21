@@ -75,7 +75,7 @@ public class ShadowMatchJob : IIrisJob
         public bool menOn = false; public float marginTilt = 0f;   // meniscus default OFF (fails the 2D brightness-map test, 2026-12-21)
         public float marginAlbedo = -1f, marginSmooth = 0.5f;
         public bool roomOn = true;
-        public bool hideTearline = true;   // Gawain's "Eye_left_blur" tearline strip is a real-time blur trick (flat planes over the corners), not anatomy: hidden (showed as a flat triangle + dark wedge at the nasal canthus)
+        public bool hideTearline = true; public bool hideCaruncle = false;   // test switch: Gawain's lacrima/caruncle mesh (flat low-poly wedge at the nasal canthus)   // Gawain's "Eye_left_blur" tearline strip is a real-time blur trick (flat planes over the corners), not anatomy: hidden (showed as a flat triangle + dark wedge at the nasal canthus)
         public bool lashInTrace = true, lashInCamera = true;
         public float limbusSoftMm = 0.4f;                             // soft limbus half-width (real limbus: ~0.5-1 mm transition)          // separate the two lash effects: shadowing LED light (forward trace) / occluding the camera (raster + camera rays)                                   // the room (RoomBuilder): shaded incandescent lamp in the corner left of the door, ON by default (Valentin 2026-12-21)       // lid-margin face material: < 0 = the skin material; else a wet, darker margin (NIR albedo, smoothness)                                    // tear meniscus (Valentin 2026-12-21: dropped -> false)
         public bool glints = true;                                   // analytic LED glints (cornea + meniscus) on every raster frame
@@ -471,7 +471,7 @@ public class ShadowMatchJob : IIrisJob
             if (pt != null) pt.enable.Override(isPT);
             lashMf.GetComponent<MeshRenderer>().enabled = vb != "nolash" && vb != "nolid" && a.lashInCamera;
             st.SetHeadVisible(vb != "nolid");
-            foreach (var r in st.headRoot.GetComponentsInChildren<MeshRenderer>()) if (r != lashMf.GetComponent<MeshRenderer>()) r.enabled = vb != "nolid" && !(a.hideTearline && r.name == "Tearline");
+            foreach (var r in st.headRoot.GetComponentsInChildren<MeshRenderer>()) if (r != lashMf.GetComponent<MeshRenderer>()) r.enabled = vb != "nolid" && !(a.hideTearline && r.name == "Tearline") && !(a.hideCaruncle && r.name == "Caruncle");
             if (marginGo != null) marginGo.SetActive(vb != "nolid");
             if (meniscusGo != null) meniscusGo.SetActive(vb != "nolid");
             // path tracing: LEDs are emissive spheres (r ledR) so the light reaching the iris is refracted by the cornea
