@@ -114,7 +114,9 @@ public class RoomCheckJob : IIrisJob
         cam.fieldOfView = 60; cam.nearClipPlane = 10; cam.farClipPlane = 20000;
         hd.clearColorMode = HDAdditionalCameraData.ClearColorMode.Color; hd.backgroundColorHDR = Color.black;
         // daylight-ish fill so the geometry is visible in the check (not part of the room)
-        var fill = new GameObject("CheckFill"); var fl = fill.AddComponent<Light>(); fill.AddComponent<HDAdditionalLightData>(); fl.type = LightType.Directional; fl.intensity = 3; fill.transform.rotation = Quaternion.Euler(50, 30, 0);
+        // DISPLAY-ONLY fill so Valentin can see the room layout: a bright point light under the ceiling (removed after)
+        var fill = new GameObject("CheckFill"); fill.transform.SetParent(room.transform, false); fill.transform.localPosition = new Vector3(0, -room.eyeHeight + room.roomHeight - 300, (room.backDistance - room.doorDistance) / 2);
+        var fl = fill.AddComponent<Light>(); fill.AddComponent<HDAdditionalLightData>(); fl.type = LightType.Point; fl.range = 50000; fl.intensity = room.LampIntensity(st) * 40f; fl.shadows = LightShadows.Soft;
         var rt = new RenderTexture(1400, 900, 24, RenderTextureFormat.ARGBHalf); cam.targetTexture = rt;
         for (int i = 0; i < 4; i++) { cam.Render(); yield return null; }
         RenderTexture.active = rt; var ft = new Texture2D(1400, 900, TextureFormat.RGBAHalf, false); ft.ReadPixels(new Rect(0, 0, 1400, 900), 0, 0); ft.Apply(); RenderTexture.active = null;
