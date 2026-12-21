@@ -408,12 +408,15 @@ def flatten_illum(gray,cx,cy,ax,ang,glint_th,strength,f=0.25,scope="global",dept
         delta=np.maximum(0.0, eb-gray.astype(np.float32))*mf
     return np.clip(gray.astype(np.float32)+strength*delta,0,255).astype(np.uint8)
 
-def grad_edge_boundary(img,cx,cy,A,B,phi,glint_th=200,win=28,min_grad=1.5,nang=360):
+def grad_edge_boundary(img,cx,cy,A,B,phi,glint_th=200,win=28,min_grad=1.5,nang=360,log=False):
     """Gradient/edge boundary: along each radial ray, in a narrow band around the fitted ellipse radius,
     take the steepest dark->bright transition (sub-pixel). Independent of any brightness THRESHOLD (so the
     non-circularity does not depend on dark-offset), and it steps over a glint's bright core to the true
     edge. Returns pts and a per-point low-gradient 'miss' (edge too weak -> unreliable)."""
     H,W=img.shape; blur=cv2.GaussianBlur(img,(0,0),1.5).astype(np.float32)
+    if log:   # 'log-gradient' (2026-12-21, after Afshar's log front end): edge strength RELATIVE to local brightness, so a
+              # pupil edge inside the lid shadow is as strong as a lit one. min_grad is then in log units/px (x100 ~ %/px).
+        blur=np.log(blur+LOG_OFS)*100.0
     # rays at HALF-degree angles (fix 2026-12-19 night): at whole degrees float rounding put ~45 of 360 points into the
     # neighbouring 1-degree bin of radius_profile, leaving 45 bins empty (the "comb" in the gradient coverage)
     angs=np.linspace(0,2*np.pi,nang,endpoint=False)+np.pi/nang
@@ -495,8 +498,9 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
         gb_=np.clip(np.round(_undo(gray,illum,model_ambient,model_undo_below)),0,255).astype(np.uint8)
     def _bound(method):
         """Boundary points by one method -> (pts, weak-edge mask, clean flag) or None."""
-        if method=="gradient":                      # edge-based boundary (no brightness threshold)
-            p_,g_=grad_edge_boundary(gb_,cx,cy,ax[0]/2.0,ax[1]/2.0,np.radians(ang),glint_th=glint_th,win=int(grad_win),min_grad=grad_min)
+        if method in ("gradient","log-gradient"):   # edge-based boundary (no brightness threshold)
+            p_,g_=grad_edge_boundary(gb_,cx,cy,ax[0]/2.0,ax[1]/2.0,np.radians(ang),glint_th=glint_th,win=int(grad_win),
+                                     min_grad=grad_min,log=(method=="log-gradient"))
             return None if len(p_)<30 else (p_,g_,True)
         c_,dark=contour(gb_,cx,cy,ax,ang,dark_offset=dark_off,glint_thresh=glint_th)   # intensity/threshold
         if c_ is None or len(c_)<50: return None
@@ -822,7 +826,7 @@ class Main(W.QMainWindow):
 
         # 3 · BOUNDARY: how the pupil edge points are found (each method has its own parameters)
         g3=section("3 · BOUNDARY"); f3=W.QFormLayout(g3)
-        self.cbBound=W.QComboBox(); self.cbBound.addItems(["gradient","intensity"]); self.cbBound.setCurrentText("gradient"); self.cbBound.currentTextChanged.connect(self.redraw)
+        self.cbBound=W.QComboBox(); self.cbBound.addItems(["gradient","intensity","log-gradient"]); self.cbBound.setCurrentText("gradient"); self.cbBound.currentTextChanged.connect(self.redraw)
         self._add(f3,"method",self.cbBound)        # hidden (2026-12-20): BOTH methods are always measured and shown
         self.slWin,self.lblWin=self._srow(f3,"gradient (green): search ± px",5,80,28)
         self.slMinG,self.lblMinG=self._srow(f3,"gradient (green): min edge strength",1,100,15,lambda v:"%.1f"%(v/10.0))
