@@ -18,7 +18,7 @@ public class RigParams
 
     // ---- eye (Task 2) ----
     public float eyeR = 12f;                  // eyeball radius
-    public float corneaIOR = 1.376f;          // human cornea (HDRP's eye hard-codes 1.3333; our shader copy exposes it)
+    public float corneaIOR = 1.369f;          // human cornea (HDRP's eye hard-codes 1.3333; our shader copy exposes it)
     public float gazeX = 0f, gazeY = 0f;      // deg: +gazeX turns the cornea toward +x (image right), +gazeY up
     public float pupilR = 2.5f;               // pupil radius
     public string irisLook = "ir";            // "ir": grey iris, black pupil, light sclera (like our IR frames); "sample": HDRP textures

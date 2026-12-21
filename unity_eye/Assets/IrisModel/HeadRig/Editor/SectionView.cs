@@ -73,7 +73,7 @@ public static class SectionView
         else
         {
             a.targetJson = B + "/target_BN_f531.json"; a.targetPng = B + "/target_BN_f531_picture.png"; a.irisTexture = T + "/iris_BN.png";
-            a.pupilFrac = 0.57f; a.lashStrandLen = 7; a.lashDroopDeg = 42; a.lashStrands = 180;
+            a.pupilFrac = 0.545f; a.limbusX = 566.04f; a.limbusY = 505.91f; a.lashStrandLen = 7; a.lashDroopDeg = 42; a.lashStrands = 180;   // pupil re-measured 2026-12-21 (centre 563/519, R 241.4); limbus centre kept at the calibrated position
         }
         return a;
     }

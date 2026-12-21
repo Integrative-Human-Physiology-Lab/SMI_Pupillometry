@@ -5,7 +5,7 @@
 //  - photons: from each LED's emitting disc (radius ledR, beam I(theta) = cos^n, half power at beamHalfDeg, axis at the
 //    corneal apex) to uniformly sampled points on the anterior cornea; occlusion S->Q by head (opaque), goggle shell
 //    (opaque) and lashes (partial transmission per crossing) via Physics.RaycastAll; Fresnel at both corneal surfaces;
-//    refraction air -> cornea (1.376) -> aqueous (1.336); deposit on the iris plane (acd mm behind the apex) outside the pupil.
+//    refraction air -> cornea (1.369 at 950 nm) -> aqueous (1.329); deposit on the iris plane (acd mm behind the apex) outside the pupil.
 //    Two maps: with occluders (E) and without (E0); shadow factor = E / E0.
 //  - camera: for every pixel whose ray reaches the cornea before any opaque occluder, the same exact refraction to the
 //    iris plane, radiance = albedo(uv) * E(uv) * K, attenuated by the lashes in front; added to a raster frame rendered
@@ -14,6 +14,7 @@
 // posterior: sphere R 6.5, apex 0.55 mm behind (Le Grand).
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 public static class ForwardIris
@@ -22,7 +23,8 @@ public static class ForwardIris
     public class Eye
     {
         public Transform eye, iris; public float R = 7.8f, Q = -0.25f, apex = 13.85f, R2 = 6.5f, thick = 0.55f, hMax = 5.6f;
-        public float nC = 1.376f, nA = 1.336f, irisZ, irisRmm, irisRos = 0.22f, uvScale = 1.2f;   // uv = 0.5 + 0.5 (local / irisRos) / uvScale
+        public float nC = 1.369f, nA = 1.329f, nTear = 1.327f,   // 950 nm (Navarro 2014 dispersion; tear film 1.327)
+                      irisZ, irisRmm, irisRos = 0.22f, uvScale = 1.2f;   // uv = 0.5 + 0.5 (local / irisRos) / uvScale
         public Vector2 pupilC; public float pupilR;
         public float lashT = 0.4f;
         public ScanEye.Surfaces scan;   // imported anterior segment (ScanEye): replaces the analytic surfaces it provides
@@ -197,10 +199,107 @@ public static class ForwardIris
                 foreach (var L in ledsEye)
                 {
                     var oc = P - L; float b = Vector3.Dot(oc, R), c = oc.sqrMagnitude - ledR * ledR;
-                    if (b * b - c > 0 && -b - Mathf.Sqrt(b * b - c) > 0) { lum[y * w + x] += tr * Fresnel(cosi, 1f, water ? e.nA : e.nC) * Lg; break; }
+                    if (b * b - c > 0 && -b - Mathf.Sqrt(b * b - c) > 0) { lum[y * w + x] += tr * Fresnel(cosi, 1f, e.nTear) * Lg; break; }   // the glint is the tear film (~2.0 % at normal incidence)
                 }
             }
         cam.targetTexture = prev; rt.Release();
+    }
+
+    // ---- one-bounce INDIRECT light on the iris (2026-12-21; the blocked-scattered-light test) ----
+    // For each iris bin: cosine-weighted rays out of the iris through the aqueous and the cornea (refraction + Fresnel):
+    //  - out into the air: the first surface hit (head = skin/lid/margin, goggle shell = cup; lashes attenuate by lashT)
+    //    radiates L = albedo/pi * E_LED(P) (Lambertian; E_LED = sum of the LEDs' I*cos/d^2 with a visibility ray);
+    //    nothing hit -> 0 (dark goggle interior)
+    //  - leaving the anterior chamber outside the cornea (into limbus / sclera): the sclera glows from inside with
+    //    L = Tscl/pi * E_LED(Pg) at the outer globe point Pg (diffuse transmission through the sclera, Vogel 1991
+    //    ~45 % at 950 nm); a lid over Pg blocks the LEDs there -> no glow (the smooth strip hypothesis)
+    // Same units as the photon map after PhotonToIrradiance (LED intensity units / mm^2). Returns N x N in iris uv.
+    public static float[] Indirect(Eye e, Vector3[] ledsEye, float[] ledPower, float beamHalfDeg, float aimUp, int N, int spp,
+                                   float skinAlb, float cupAlb, float scleraT, bool lashes, bool lid, System.Random rng, out string stats)
+    {
+        float nExp = Mathf.Log(0.5f) / Mathf.Log(Mathf.Cos(beamHalfDeg * Mathf.Deg2Rad));
+        var apexP = new Vector3(0, aimUp, -e.apex); var axes = ledsEye.Select(L => (apexP - L).normalized).ToArray();
+        int maskOcc = (1 << LayerHead) | (1 << LayerShell);
+        float ELed(Vector3 P, Vector3 n)   // Eye frame point + outward normal
+        {
+            float E = 0;
+            for (int li = 0; li < ledsEye.Length; li++)
+            {
+                var toL = ledsEye[li] - P; float d2 = toL.sqrMagnitude, d = Mathf.Sqrt(d2); var u = toL / d;
+                float c = Vector3.Dot(n, u); if (c <= 0) continue;
+                float beam = Mathf.Pow(Mathf.Max(0, Vector3.Dot(-u, axes[li])), nExp); if (beam <= 0) continue;
+                var wP = e.eye.TransformPoint(P + n * 0.03f); var wL = e.eye.TransformPoint(ledsEye[li]);
+                if (lid && Physics.Raycast(wP, (wL - wP).normalized, (wL - wP).magnitude - 0.05f, maskOcc)) continue;
+                E += ledPower[li] * beam * c / d2;
+            }
+            return E;
+        }
+        var Eo = new float[N * N]; int nAir = 0, nScl = 0, nDark = 0, nTot = 0;
+        float uvToLoc = 2 * e.uvScale * e.irisRos;
+        for (int iy = 0; iy < N; iy++)
+            for (int ix = 0; ix < N; ix++)
+            {
+                float u = (ix + 0.5f) / N, v = (iy + 0.5f) / N;
+                var pW = e.iris.TransformPoint(new Vector3((u - 0.5f) * uvToLoc, (v - 0.5f) * uvToLoc, 0)); var p = e.eye.InverseTransformPoint(pW);
+                if (new Vector2(p.x, p.y).magnitude > e.irisRmm * 1.02f || InPupil(e, p)) continue;
+                if (e.scan != null && e.scan.iris != null && ScanEye.Hit(e, e.scan.iris, 2, new Vector3(p.x, p.y, -e.apex - 1f), Vector3.forward, out float ti, out _)) p = new Vector3(p.x, p.y, -e.apex - 1f + ti);
+                double sum = 0;
+                for (int k = 0; k < spp; k++)
+                {
+                    // cosine-weighted direction about -z (toward the cornea)
+                    float r1 = (float)rng.NextDouble(), r2 = (float)rng.NextDouble(), rr = Mathf.Sqrt(r1), ph = 2 * Mathf.PI * r2;
+                    var d = new Vector3(rr * Mathf.Cos(ph), rr * Mathf.Sin(ph), -Mathf.Sqrt(Mathf.Max(0, 1 - r1)));
+                    nTot++; float L = 0;
+                    bool toScl = false; Vector3 p3 = Vector3.zero, d3 = Vector3.zero; float T = 1;
+                    if (!HitPosterior(e, p + d * 1e-3f, d, out var t1, out var n1)) toScl = true;
+                    else
+                    {
+                        var p1 = p + d * (t1 + 1e-3f); if (new Vector2(p1.x, p1.y).magnitude > e.hMax) toScl = true;
+                        else if (!Refract(d, n1, e.nA, e.nC, out var d1)) toScl = true;
+                        else
+                        {
+                            T *= 1 - Fresnel(Mathf.Abs(Vector3.Dot(d, n1)), e.nA, e.nC);
+                            if (!HitAnterior(e, p1, d1, out var t2, out var n2)) toScl = true;
+                            else
+                            {
+                                var p2 = p1 + d1 * t2; float ci = Mathf.Abs(Vector3.Dot(d1, n2));
+                                if (!Refract(d1, n2, e.nC, 1f, out d3)) { nDark++; continue; }          // total internal reflection
+                                T *= 1 - Fresnel(ci, e.nC, 1f); p3 = p2;
+                            }
+                        }
+                    }
+                    if (toScl)
+                    {
+                        // into the limbus / sclera: glow of the outer globe surface where the ray meets it
+                        var oc = p; float b = Vector3.Dot(oc, d), c = oc.sqrMagnitude - 144f, disc = b * b - c;
+                        if (disc < 0) { nDark++; continue; }
+                        var pg = p + d * (-b + Mathf.Sqrt(disc)); var ng = pg.normalized;
+                        L = scleraT / Mathf.PI * ELed(pg + ng * 0.02f, ng); nScl++;
+                    }
+                    else
+                    {
+                        var wO = e.eye.TransformPoint(p3 + d3 * 0.01f); var wD = e.eye.TransformDirection(d3).normalized;
+                        int mask = maskOcc | (lashes ? (1 << LayerLash) : 0) | (lid ? 0 : 0);
+                        var hits = Physics.RaycastAll(wO, wD, 300f, mask); System.Array.Sort(hits, (x, y) => x.distance.CompareTo(y.distance));
+                        float tr = 1;
+                        foreach (var h in hits)
+                        {
+                            int l = h.collider.gameObject.layer;
+                            if (l == LayerLash) { tr *= e.lashT; continue; }
+                            if (!lid && l == LayerHead) continue;
+                            var P = e.eye.InverseTransformPoint(h.point); var n = e.eye.InverseTransformDirection(h.normal).normalized;
+                            if (Vector3.Dot(n, e.eye.InverseTransformDirection(wD)) > 0) n = -n;
+                            float alb = l == LayerShell ? cupAlb : skinAlb;
+                            L = tr * alb / Mathf.PI * ELed(P, n); break;
+                        }
+                        if (L > 0) nAir++; else nDark++;
+                    }
+                    sum += T * L;
+                }
+                Eo[iy * N + ix] = (float)(Mathf.PI * sum / spp);
+            }
+        stats = $"indirect: {nTot} rays, {nAir} to lit surfaces in front, {nScl} into the sclera/limbus, {nDark} dark";
+        return Eo;
     }
 
     public static float[] Blur(float[] m, int N, int r)

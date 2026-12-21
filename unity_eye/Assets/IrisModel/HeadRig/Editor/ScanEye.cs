@@ -228,3 +228,25 @@ public static class ScanEyeCheck
         Debug.Log(msg); File.AppendAllText("D:/Komisaruk_Lab/Iris Study/UNITY_HEAD_SPIKE/logs/scan_eye_check.txt", msg + "\n");
     }
 }
+
+// batch probe (no GPU): load SCAN_EYE_OBJ (env), shoot axial rays at r = 0..6 mm (y up) through the imported cornea,
+// report where they land on the imported iris (depth behind the apex) vs the analytic eye
+public static class ScanEyeProbe
+{
+    public static void Run()
+    {
+        string obj = Environment.GetEnvironmentVariable("SCAN_EYE_OBJ");
+        var eyeGo = new GameObject("EyeProbe"); var e = new ForwardIris.Eye { eye = eyeGo.transform, irisZ = 13.85f - 3.3f, irisRmm = 6f };
+        var iris = new GameObject("IrisProbe"); iris.transform.SetParent(eyeGo.transform, false); iris.transform.localPosition = new Vector3(0, 0, -e.irisZ); iris.transform.localScale = Vector3.one * (e.irisRmm / e.irisRos); e.iris = iris.transform;
+        var s = ScanEye.Build(eyeGo.transform, obj, "apex", false, e.apex, null, null, e);
+        var sb = new System.Text.StringBuilder($"ScanEyeProbe {obj}\nr_entry  scan: iris_y iris_depth  |  analytic: iris_y iris_depth\n");
+        for (float r = 0f; r <= 6.01f; r += 0.5f)
+        {
+            var o = new Vector3(0, r, -40f); var d = Vector3.forward;
+            e.scan = s; bool a = ForwardIris.ToIris(e, o, d, out var pS, out _, out _, out _);
+            e.scan = null; bool b = ForwardIris.ToIris(e, o, d, out var pA, out _, out _, out _);
+            sb.AppendLine($"{r:F1}  {(a ? $"{pS.y:F3} {pS.z + e.apex:F3}" : "miss")}  |  {(b ? $"{pA.y:F3} {pA.z + e.apex:F3}" : "miss")}");
+        }
+        File.WriteAllText("D:/Komisaruk_Lab/Iris Study/UNITY_HEAD_SPIKE/logs/scan_eye_probe.txt", sb.ToString()); Debug.Log(sb.ToString());
+    }
+}

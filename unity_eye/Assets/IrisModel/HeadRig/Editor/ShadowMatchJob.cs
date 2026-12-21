@@ -39,15 +39,23 @@ public class ShadowMatchJob : IIrisJob
         public float lidTargetY = 0f;                               // picture y at the pupil-centre column; 0: from the target JSON; < 0: Gawain's neutral lid
         public float limbusR = 0f, limbusX = 0f, limbusY = 0f;        // overrides (hand measurement checked against the image)
         public string scanEye = "", scanFrame = "apex"; public bool scanFlipX = false;   // imported anterior segment (ScanEye.cs); "" = analytic Le Grand + flat iris
+        public string lidSquintGrid = "0,15,30,45,60";
+        // one-bounce indirect light on the iris (ForwardIris.Indirect): skin/lid/cup surfaces lit by the LEDs and the
+        // sclera glowing from inside (diffuse transmission scleraTrans, Vogel 1991 ~0.45 at 950 nm), lid occlusion included
+        public bool indirectOn = false; public float indirectGain = 1f, scleraTrans = 0.45f; public int indirectGrid = 64, indirectSpp = 64;                // eye_squint_3 weights tried when the target has a lid_line
         public float acdMm = 3.3f;                                  // anterior chamber depth: iris/pupil plane behind the corneal apex
         public float emitterRadiance = 30f;                         // path tracing: LEDs are emissive spheres (refracted light needs BSDF-sampled paths)
         public float lashTiltDeg = 20f, lashLength = 1.0f, lashJitterDeg = 8f, lashAlpha = 0.6f, lashGray = 0.1f;
         public int lashDup = 1;
-        public float irisAlbedo = 0.4f, scleraAlbedo = 0.65f, skinAlbedo = 0.55f, pupilAlbedo = 0.03f;   // NIR ~940 nm (params_derivation.md)
+        public float irisAlbedo = 0.4f, scleraAlbedo = 0.45f,   /* sclera: Vogel 1991 diffuse R > 40 % at 804-1064 nm (was 0.65: saturated) */ skinAlbedo = 0.55f, pupilAlbedo = 0.03f;   // NIR ~940 nm (params_derivation.md)
         public float skinSssMm = 2.0f;
         public float corneaQ = -0.25f, corneaRmm = 7.8f;            // RIT-Eyes: prolate cornea (asphericity Q), apex radius
-        public float tearIor = 1.336f;                              // tear film / meniscus
+        public float tearIor = 1.327f;                              // tear film / meniscus
         public string lashMode = "strands";                         // "cards" (Gawain's, edited) or "strands" (RIT-Eyes-like hair)
+        // lash shape (2026-12-21, measured: 90-160 upper lashes in 5-6 rows, 7-8 mm, longest centrally, curling UP):
+        // "curlup" = each strand leaves the lash line pointing forward, lashTakeoffDeg below horizontal, and bends on a
+        // circular arc to lashTipDeg above horizontal at the tip; "droop" = the old drooping strands (lashDroopDeg, lashCurl)
+        public string lashShape = "curlup"; public float lashTakeoffDeg = 15f, lashTipDeg = 35f, lashRowDepth = 0.8f, lashCentralBoost = 0.3f; public int lashRows = 5;
         public int lashStrands = 130; public float lashStrandLen = 9f, lashStrandWidth = 0.09f, lashDroopDeg = 30f, lashCurl = 0.25f;                              // NIR mean free path in skin, mm (random-walk SSS in the path tracer)
         public float pupilFrac = 0.57f;                             // physical pupil / iris radius (cornea magnifies ~1.13x)
         public string variants = "full,nolash,nolid,flat,occluder";
@@ -76,13 +84,14 @@ public class ShadowMatchJob : IIrisJob
         public string targetJson = "D:/Komisaruk_Lab/Iris Study/UNITY_HEAD_SPIKE/target_BN_f531.json";
         public string liveDir = "";                                 // live.png + live_log.txt after each sweep variant
     }
-    [Serializable] class Out { public string tag; public float fovDeg, lidWeight, lidY; public string lidShape; public Vector3 ledNasal, ledTemporal; public float dNasal, dTemporal, dMaxNasal, dMaxTemporal; public int lashCards, lashCardsAfter; public float seconds; public string files; }
+    [Serializable] class Out { public string tag; public float fovDeg, lidWeight, lidY, lidSquint, lidLineErr; public string lidShape, lidLineResid; public Vector3 ledNasal, ledTemporal; public float dNasal, dTemporal, dMaxNasal, dMaxTemporal; public int lashCards, lashCardsAfter; public float seconds; public string files; }
 
     public string Kind => "shadow_match";
     const int GogglesLayer = 8;
     // target geometry (picture coordinates, mirrored like the SMI video, y down), set from the target JSON in Run()
     static float W0 = 1451f, H0 = 1080f, PupilR = 251.8f, LimbusR = 392f, LidYc = 225f;
     static Vector2 PupilPic = new Vector2(566.04f, 505.91f), LimbusPic = new Vector2(566.04f, 505.91f);
+    static List<Vector2> LidLine = new List<Vector2>();   // target "lid_line": centre of the dark margin line per column (picture px)
     static Vector2[] GlintPic = { new Vector2(772.54f, 520.01f), new Vector2(293.37f, 549.02f) };   // nasal, temporal
     [Serializable] class TJ { public float[] picture_px, pupil_centre_px; public float pupil_radius_px, limbus_radius_px, upper_lid_y_at_pupil_centre_px; public TJLimbus limbus; public TJGlint[] glints; }
     [Serializable] class TJLimbus { public float x, y, y_assumed, R; }
@@ -99,6 +108,15 @@ public class ShadowMatchJob : IIrisJob
         LidYc = a.lidTargetY != 0 ? a.lidTargetY : t.upper_lid_y_at_pupil_centre_px;
         var g2 = t.glints.Take(2).OrderByDescending(g => g.x).ToArray();          // mirrored left eye: nasal = image right
         GlintPic = new[] { new Vector2(g2[0].x, g2[0].y), new Vector2(g2[1].x, g2[1].y) };
+        LidLine = new List<Vector2>();
+        var txt = File.ReadAllText(a.targetJson); int k0 = txt.IndexOf("\"lid_line\"");
+        if (k0 >= 0)
+        {
+            int s0 = txt.IndexOf('[', k0), depth = 0, e0 = s0;
+            for (; e0 < txt.Length; e0++) { if (txt[e0] == '[') depth++; else if (txt[e0] == ']' && --depth == 0) break; }
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(txt.Substring(s0, e0 - s0 + 1), @"\[\s*([-0-9.eE]+)\s*,\s*([-0-9.eE]+)\s*\]"))
+                LidLine.Add(new Vector2(float.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture), float.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture)));
+        }
     }
     static float Rl => LimbusR;
     public static int[] BandColsFor() => new[] { -1.06f, -0.55f, 0f, 0.55f, 1.11f, 1.62f }.Select(k => Mathf.RoundToInt(Mathf.Clamp(PupilPic.x + k * Rl, 20, W0 - 21))).ToArray();
@@ -239,7 +257,32 @@ public class ShadowMatchJob : IIrisJob
         }
         float lo = -100, hi = 100, wgt = 0, ly = 0;
         var pupScr = PicToScreen(PupilPic, a.width, a.height); tgt = pupScr;   // lid measured at the pupil-centre column
-        if (LidYc > 0) for (int it = 0; it < 16; it++) { wgt = (lo + hi) / 2; ly = LidY(wgt); if (ly < 0 || ly > LidYc) hi = wgt; else lo = wgt; }
+        // the occluding lid edge at another picture column (same bake), searched upward from the pupil-centre row
+        float LidYAt(float picX)
+        {
+            var sc = PicToScreen(new Vector2(picX, PupilPic.y), a.width, a.height);
+            for (float y = sc.y; y < a.height; y += 0.5f)
+            {
+                var ray = cam.ScreenPointToRay(new Vector3(sc.x, y, 0));
+                if (Physics.Raycast(ray, out var hit, 500f, ~(1 << ScanEye.Layer)) && hit.collider == headCol) return (a.height - y) * H0 / a.height;
+            }
+            return -1f;
+        }
+        float FitWeight() { float l = -100, h = 100, w = 0; for (int it = 0; it < 16; it++) { w = (l + h) / 2; float yy = LidY(w); if (yy < 0 || yy > LidYc) h = w; else l = w; } return w; }
+        // lid shape: with a measured lid line, the squint blendshape is chosen (grid) so the whole edge matches, the
+        // blink/lid-up weight still puts the pupil-column edge on the target
+        var sqGrid = LidLine.Count >= 5 && LidYc > 0 ? a.lidSquintGrid.Split(',').Select(v => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray() : new[] { st.squintL };
+        float bestErr = float.MaxValue, bestSq = st.squintL, bestW = 0; string bestRes = "";
+        foreach (var sq in sqGrid)
+        {
+            st.squintL = sq; float w = LidYc > 0 ? FitWeight() : 0; LidY(w);
+            if (LidLine.Count < 5) { bestSq = sq; bestW = w; break; }
+            var res = LidLine.Select(q => { float m = LidYAt(q.x); return m < 0 ? float.NaN : m - q.y; }).ToArray();
+            var ok = res.Where(v => !float.IsNaN(v)).ToArray(); float err = ok.Length > 0 ? ok.Select(Mathf.Abs).Average() : float.MaxValue;
+            Debug.Log($"lid fit: squint {sq} -> weight {w:F1}, mean |model - real| over {ok.Length} columns {err:F1} px");
+            if (err < bestErr) { bestErr = err; bestSq = sq; bestW = w; bestRes = string.Join(" ", LidLine.Select((q, i) => $"{q.x:F0}:{(float.IsNaN(res[i]) ? "nan" : res[i].ToString("F0"))}")); }
+        }
+        st.squintL = bestSq; wgt = bestW; o.lidSquint = bestSq; o.lidLineErr = bestErr < float.MaxValue ? bestErr : -1; o.lidLineResid = bestRes;
         o.lidWeight = Mathf.Abs(wgt); o.lidShape = wgt >= 0 ? "eye_blink_2" : "upr_lid_up_1"; o.lidY = LidY(wgt);
         if (st.globeFix && st.FixedHeadMesh != null) { baked = st.FixedHeadMesh; headCol.sharedMesh = null; headCol.sharedMesh = baked; Physics.SyncTransforms(); Debug.Log($"globe fix: {st.GlobeFixMoved} head vertices pushed out of the globe"); }
         ctx.Progress(0.1f, $"lid {o.lidShape} {o.lidWeight:F1} -> y {o.lidY:F1}");
@@ -523,6 +566,21 @@ public class ShadowMatchJob : IIrisJob
         var mask = E0.Select(v => v > 0 ? 1f : 0f).ToArray(); var mb = ForwardIris.Blur(mask, N, 2);
         var Eb = ForwardIris.Blur(E, N, 2); var E0b = ForwardIris.Blur(E0, N, 2);
         for (int i = 0; i < Eb.Length; i++) { float m = mb[i]; if (m > 1e-6f) { Eb[i] /= m; E0b[i] /= m; } }
+        // photon sums -> irradiance (LED intensity units / mm^2): each photon stands for A_disc / photons of cornea area
+        float mmPerUv = 2 * e.uvScale * e.irisRos * (e.iris.lossyScale.x / st.eye.lossyScale.x), aBin = (mmPerUv / N) * (mmPerUv / N);
+        float eDirScale = Mathf.PI * e.hMax * e.hMax / Mathf.Max(1, a.fwPhotons) / aBin;
+        float[] Eind = null; int Ni = a.indirectGrid;
+        if (a.indirectOn)
+        {
+            Eind = ForwardIris.Indirect(e, ledsEye, power, a.beamHalfDeg, a.aimUpMm, Ni, a.indirectSpp, a.skinAlbedo, a.cupAlbedo, a.scleraTrans, lashes, lid, new System.Random(9), out string istats);
+            var Eib = ForwardIris.Blur(Eind, Ni, 1); Eind = Eib;
+            float dirMean = 0, indMean = 0; int cnt = 0;
+            for (int iy = 0; iy < Ni; iy++) for (int ix = 0; ix < Ni; ix++) { float vI = Eind[iy * Ni + ix]; if (vI <= 0) continue; var uvq = new Vector2((ix + 0.5f) / Ni, (iy + 0.5f) / Ni); dirMean += ForwardIris.Sample(Eb, N, uvq) * eDirScale; indMean += vI; cnt++; }
+            istats += $"; mean over the iris: direct {dirMean / Mathf.Max(1, cnt):G4}, indirect {indMean / Mathf.Max(1, cnt):G4} (gain {a.indirectGain})";
+            Debug.Log("ForwardIris " + istats);
+            File.WriteAllText(Path.Combine(a.outDir, $"{a.tag}_fw_{vb}_indirect.txt"), istats + "\n");
+            SaveMap(Eind, Ni, Path.Combine(a.outDir, $"{a.tag}_fw_{vb}_irisEind.png"));
+        }
         // albedo texture (BN's IR iris, linear) sampled at uv
         var alb = irisAlbedoTex; var albPx = alb.GetPixels(0); int aw = alb.width, ah = alb.height;
         float Alb(Vector2 uv) { int x = Mathf.Clamp((int)(uv.x * aw), 0, aw - 1), y = Mathf.Clamp((int)(uv.y * ah), 0, ah - 1); return albPx[y * aw + x].grayscale; }
@@ -541,7 +599,8 @@ public class ShadowMatchJob : IIrisJob
                 var r2 = new Vector2(pI.x, pI.y).magnitude; if (r2 > st.irisR * 1.08f) continue;
                 var uv = ForwardIris.Uv(e, pI);
                 float albedo = ForwardIris.InPupil(e, pI) ? a.pupilAlbedo : Alb(uv);
-                add[y * a.width + x] = occ * T * albedo * ForwardIris.Sample(Eb, N, uv);
+                float Eir = a.indirectOn ? ForwardIris.Sample(Eb, N, uv) * eDirScale + a.indirectGain * ForwardIris.Sample(Eind, Ni, uv) : ForwardIris.Sample(Eb, N, uv);
+                add[y * a.width + x] = occ * T * albedo * Eir;
             }
             if ((y & 31) == 0) yield return 0;
         }
@@ -847,6 +906,28 @@ public class ShadowMatchJob : IIrisJob
             float f = (k + (float)rng.NextDouble()) / a.lashStrands * (roots.Count - 1); int i0 = Mathf.Min((int)f, roots.Count - 2);
             var root = Vector3.Lerp(roots[i0], roots[i0 + 1], f - i0) + new Vector3(0, (float)(rng.NextDouble() - 0.5) * 0.3f, 0);
             float L = a.lashStrandLen * (0.75f + 0.5f * (float)rng.NextDouble());
+            if (a.lashShape == "curlup")
+            {
+                // rows behind the lash line (into the lid, +z), longest centrally, take-off below horizontal, curl up
+                int row = k % Mathf.Max(1, a.lashRows); float xmid = 0.5f * (roots[0].x + roots[roots.Count - 1].x), xh = Mathf.Max(1f, 0.5f * (roots[roots.Count - 1].x - roots[0].x));
+                float xn = (root.x - xmid) / xh; L = a.lashStrandLen * (1f + a.lashCentralBoost * (1f - xn * xn)) / (1f + a.lashCentralBoost * 0.66f) * (0.85f + 0.3f * (float)rng.NextDouble());
+                root += new Vector3(0, -0.15f * row / Mathf.Max(1, a.lashRows - 1), a.lashRowDepth * row / Mathf.Max(1, a.lashRows - 1));
+                float yawC = (float)(rng.NextDouble() * 2 - 1) * 10f * Mathf.Deg2Rad + xn * 25f * Mathf.Deg2Rad;              // fan out toward the canthi
+                float th0 = -(a.lashTakeoffDeg + (float)(rng.NextDouble() * 2 - 1) * 8f), th1 = a.lashTipDeg + (float)(rng.NextDouble() * 2 - 1) * 12f;
+                Vector3 Dir(float thDeg) { float th = thDeg * Mathf.Deg2Rad; return new Vector3(Mathf.Sin(yawC) * Mathf.Cos(th), Mathf.Sin(th), -Mathf.Cos(yawC) * Mathf.Cos(th)); }
+                int b0 = V.Count; var pc = root;
+                for (int sgi = 0; sgi <= segs; sgi++)
+                {
+                    float s0 = (float)sgi / segs; var tan = Dir(Mathf.Lerp(th0, th1, s0));
+                    var s1 = Vector3.Cross(tan, Vector3.up).normalized; var s2 = Vector3.Cross(tan, s1).normalized;   // two crossed ribbons: visible from any view
+                    float w = a.lashStrandWidth * (1f - 0.7f * s0) * 0.5f;
+                    V.Add(pc - s1 * w); V.Add(pc + s1 * w); V.Add(pc - s2 * w); V.Add(pc + s2 * w);
+                    UV.Add(new Vector2(0, s0)); UV.Add(new Vector2(1, s0)); UV.Add(new Vector2(0, s0)); UV.Add(new Vector2(1, s0));
+                    if (sgi < segs) pc += Dir(Mathf.Lerp(th0, th1, (sgi + 0.5f) / segs)) * (L / segs);
+                }
+                for (int sgi = 0; sgi < segs; sgi++) for (int rb = 0; rb < 2; rb++) { int q = b0 + 4 * sgi + 2 * rb; T.AddRange(new[] { q, q + 4, q + 1, q + 1, q + 4, q + 5 }); }
+                continue;
+            }
             float droop = (a.lashDroopDeg + (float)(rng.NextDouble() * 2 - 1) * 12f) * Mathf.Deg2Rad;
             float yaw = (float)(rng.NextDouble() * 2 - 1) * 12f * Mathf.Deg2Rad + root.x * 0.02f;          // fan out toward the canthi
             var d0 = new Vector3(Mathf.Sin(yaw) * Mathf.Cos(droop), -Mathf.Sin(droop), -Mathf.Cos(yaw) * Mathf.Cos(droop));
