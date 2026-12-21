@@ -26,6 +26,38 @@ contour=_ns['contour']; valid=_ns['valid']; lid=_ns['lid']; ransac=_ns['ransac']
 #   1 ROI around the iris  2 1-D horizontal rank filter, L=7, p=2 (lashes)  3 vertical edge, ONE point
 #   per column  4 HISTOGRAM FILTER: shape similarity vs 3 lid models, keep points near the peak
 #   5 least-squares parabola.  Step 4 was missing (RANSAC stood in); now implemented as in the paper.
+def illum_view(gray,mode,sigma=10):
+    """Display-only illumination views of a raw grey frame (never feeds a measurement).
+    mode 1: smoothed brightness, false colour (turbo, 3-97 % stretch); 2: relative gradient arrows (toward brighter,
+    colour = steepness) over the frame; 3: gradient strength heatmap. Pupil (<40) and glare (>235) are masked and filled
+    by normalised convolution so they don't dominate the field."""
+    g=gray.astype(np.float32)
+    w=((cv2.GaussianBlur(g,(0,0),3)>=40)&(g<=235)).astype(np.float32)
+    w=cv2.erode(w,np.ones((7,7),np.uint8))
+    L=cv2.GaussianBlur(g*w,(0,0),sigma)/(cv2.GaussianBlur(w,(0,0),sigma)+1e-6)
+    if mode==1:
+        v=L[w>0.5]; lo,hi=(np.percentile(v,[3,97]) if v.size else (0,255))
+        out=cv2.applyColorMap(np.clip((L-lo)/max(hi-lo,1)*255,0,255).astype(np.uint8),cv2.COLORMAP_TURBO)
+        out[w<0.5]=(out[w<0.5]*0.35).astype(np.uint8)
+        cv2.putText(out,"brightness map: blue dark -> red bright (sigma %d px)"%sigma,(20,30),cv2.FONT_HERSHEY_SIMPLEX,0.8,(255,255,255),2)
+        return out
+    gx=cv2.Sobel(L,cv2.CV_32F,1,0,ksize=5)/(L+1); gy=cv2.Sobel(L,cv2.CV_32F,0,1,ksize=5)/(L+1); mag=np.hypot(gx,gy)
+    valid=cv2.erode(w,np.ones((2*int(sigma)+1,)*2,np.uint8))>0.5
+    top=max(np.percentile(mag[valid],98) if valid.any() else 1.0,1e-6)
+    if mode==3:
+        out=cv2.applyColorMap(np.clip(mag/top*255,0,255).astype(np.uint8),cv2.COLORMAP_MAGMA); out[~valid]=(40,40,40)
+        cv2.putText(out,"gradient strength (bright = steep brightness change)",(20,30),cv2.FONT_HERSHEY_SIMPLEX,0.8,(255,255,255),2)
+        return out
+    out=cv2.cvtColor(gray,cv2.COLOR_GRAY2BGR); step=max(30,int(3*sigma)); ln=0.85*step
+    cm=cv2.applyColorMap(np.arange(256,dtype=np.uint8).reshape(-1,1),cv2.COLORMAP_AUTUMN)[:,0]
+    for y in range(step//2,gray.shape[0],step):
+        for x in range(step//2,gray.shape[1],step):
+            if not valid[y,x] or mag[y,x]<=0: continue
+            u,v=gx[y,x]/mag[y,x],gy[y,x]/mag[y,x]; c=tuple(int(k) for k in cm[255-int(min(mag[y,x]/top,1)*255)])
+            cv2.arrowedLine(out,(int(x-u*ln/2),int(y-v*ln/2)),(int(x+u*ln/2),int(y+v*ln/2)),c,2,tipLength=0.35)
+    cv2.putText(out,"gradient arrows: toward brighter, red = steep, yellow = gentle",(20,30),cv2.FONT_HERSHEY_SIMPLEX,0.8,(255,255,255),2)
+    return out
+
 def _lash_suppress(band,L=7,p=2):
     """He 2009 step 2: 1-D horizontal rank-p filter. Each pixel becomes the p-th BRIGHTEST of the L pixels
     in its row window (Fig. 8a: 104 80 51 5 6 53 121 -> 104). Eyelashes are thin, near-vertical dark
@@ -842,6 +874,12 @@ class Main(W.QMainWindow):
         self.cbDelta=W.QCheckBox("flatten Δ heatmap"); self.cbDelta.setToolTip("red = brightened, blue = darkened by flatten")
         for c in (self.cbMiss,self.cbLid,self.cbCen,self.cbShowCtrs,self.cbShowAlt,self.cbShowLimb,self.cbStuck,self.cbShow3d,self.cbShowSam,self.cbShowGlare,self.cbDelta):
             c.stateChanged.connect(self.redraw); self._add(f6,None,c)
+        self.cbIllum=W.QComboBox(); self.cbIllum.addItems(["image","brightness map (false colour)","gradient arrows (toward brighter)","gradient strength"])
+        self.cbIllum.setToolTip("Illumination views of the raw frame, display only: slow brightness field, its direction and steepness.\n"
+                                "Pupil (<40) and glare (>235) are masked before smoothing.")
+        self.cbIllum.currentIndexChanged.connect(self.redraw); self._add(f6,"illumination view",self.cbIllum)
+        self.spIllumSig=W.QSpinBox(); self.spIllumSig.setRange(2,60); self.spIllumSig.setValue(10); self.spIllumSig.setSuffix(" px smoothing")
+        self.spIllumSig.valueChanged.connect(self.redraw); self._add(f6,"illumination σ",self.spIllumSig)
         sv.addWidget(g6)
         gU=section("UNITY MODEL  (lid shadow + glints; default OFF)"); fU=W.QFormLayout(gU)
         self.cbModelShadow=W.QCheckBox("model shadow overlay (red x = excluded, orange = undone, grey = no model)")
@@ -1884,6 +1922,8 @@ class Main(W.QMainWindow):
             d=a.get('img',self.cur).astype(np.int16)-self.cur.astype(np.int16)
             vis=cv2.applyColorMap(np.clip(d+128,0,255).astype(np.uint8),cv2.COLORMAP_JET)
             cv2.putText(vis,"flatten change: red=brightened  green=none  blue=darkened",(20,30),cv2.FONT_HERSHEY_SIMPLEX,0.7,(255,255,255),2)
+        elif self.cbIllum.currentIndex()>0:            # illumination views (display only): brightness / gradient maps
+            vis=illum_view(self.cur,self.cbIllum.currentIndex(),self.spIllumSig.value())
         else:
             vis=cv2.cvtColor(a.get('img',self.cur),cv2.COLOR_GRAY2BGR)
         if a['ok']:
