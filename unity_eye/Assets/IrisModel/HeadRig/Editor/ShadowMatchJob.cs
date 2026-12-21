@@ -38,7 +38,8 @@ public class ShadowMatchJob : IIrisJob
         public float gazeNasalDeg = 1.5f;                           // Brock-string fixation at 1-2 m: left eye ~1-2 deg nasal (convergence)
         public float lidTargetY = 0f;                               // picture y at the pupil-centre column; 0: from the target JSON; < 0: Gawain's neutral lid
         public float limbusR = 0f, limbusX = 0f, limbusY = 0f;        // overrides (hand measurement checked against the image)
-        public string scanEye = "", scanFrame = "apex"; public bool scanFlipX = false;   // imported anterior segment (ScanEye.cs); "" = analytic Le Grand + flat iris
+        public string scanEye = "", scanFrame = "apex"; public bool scanFlipX = false;
+        public string irisMorph = ""; public float morphPupilR = -1f, morphRefR = -1f;   // morphing OCT iris (IrisMorph): model .irm; pupil radius / texture reference radius (mm; < 0 = this frame's pupil)   // imported anterior segment (ScanEye.cs); "" = analytic Le Grand + flat iris
         public string lidSquintGrid = "0,15,30,45,60";
         // one-bounce indirect light on the iris (ForwardIris.Indirect): skin/lid/cup surfaces lit by the LEDs and the
         // sclera glowing from inside (diffuse transmission scleraTrans, Vogel 1991 ~0.45 at 950 nm), lid occlusion included
@@ -183,7 +184,7 @@ public class ShadowMatchJob : IIrisJob
         // the path tracer's shadow (NEE) rays do not refract: let them pass the cornea (camera rays still refract)
         corR.shadowCastingMode = ShadowCastingMode.Off;
         // swappable anterior segment: imported cornea / iris meshes replace the analytic ones they provide
-        scanS = null;
+        scanS = null; morphGo = null;
         if (!string.IsNullOrEmpty(a.scanEye))
         {
             var eUv = new ForwardIris.Eye { eye = st.eye, iris = irisGeoT, irisZ = 13.85f - a.acdMm, irisRmm = st.irisR };
@@ -193,6 +194,21 @@ public class ShadowMatchJob : IIrisJob
                 if (scanS.front != null || scanS.back != null) corR.enabled = false;
                 if (scanS.iris != null) irisGeo.GetComponent<MeshRenderer>().enabled = false;
             }
+        }
+        // morphing iris (Meta OCT model): a closed iris mesh driven by the pupil radius; its front surface is the ScanEye iris
+        if (!string.IsNullOrEmpty(a.irisMorph))
+        {
+            var old = st.eye.Find("IrisMorph"); if (old != null) UnityEngine.Object.DestroyImmediate(old.gameObject);
+            morphGo = new GameObject("IrisMorph"); morphGo.transform.SetParent(st.eye, false); morphGo.layer = ScanEye.Layer;
+            var im = morphGo.AddComponent<IrisMorph>(); im.modelPath = a.irisMorph; im.flipX = true; im.irisRmm = st.irisR;
+            var pcE = st.eye.InverseTransformPoint(pupT.position); im.centreOffset = new Vector2(pcE.x, pcE.y);
+            float rpF = a.pupilFrac * st.irisR; im.pupilRadius = a.morphPupilR > 0 ? a.morphPupilR : rpF; im.refPupilRadius = a.morphRefR > 0 ? a.morphRefR : rpF;
+            var mcM = morphGo.AddComponent<MeshCollider>(); im.Rebuild(); mcM.sharedMesh = im.colliderMesh;
+            morphGo.GetComponent<MeshRenderer>().sharedMaterial = irisM; morphGo.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+            irisGeo.GetComponent<MeshRenderer>().enabled = false;
+            if (scanS == null) scanS = new ScanEye.Surfaces { root = morphGo, source = a.irisMorph };
+            scanS.iris = mcM; scanS.normals[2] = im.frontNormals; scanS.tris[2] = im.frontTris; Physics.SyncTransforms();
+            Debug.Log($"IrisMorph: {a.irisMorph} at pupil r {im.pupilRadius:F2} mm (texture ref {im.refPupilRadius:F2}), model range {im.rpMin:F2}-{im.rpMax:F2}");
         }
         // tear film: wet (glossy) sclera; Gawain's tearline strip along the lid margin as a clear meniscus (IOR 1.336)
         scl.GetComponent<MeshRenderer>().sharedMaterial.SetFloat("_Smoothness", 0.9f);
@@ -551,7 +567,7 @@ public class ShadowMatchJob : IIrisJob
     static DiffusionProfileSettings skinDp;
     public static Dictionary<string, float[]> LastLum = new Dictionary<string, float[]>();   // per variant, Unity order (for ShadowFitJob)
     public static int LastW, LastH;
-    static GameObject marginGo, meniscusGo; static ScanEye.Surfaces scanS;
+    static GameObject marginGo, meniscusGo, morphGo; static ScanEye.Surfaces scanS;
     public static ScanEye.Surfaces Scan => scanS;
     static Transform irisGeoT, pupT; static Texture2D irisAlbedoTex; static Material irisMatLit, pupMatLit; static float rtIrisBelow = -1;
 

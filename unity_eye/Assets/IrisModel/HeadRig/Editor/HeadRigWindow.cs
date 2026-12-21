@@ -1,6 +1,7 @@
 // HeadRigWindow.cs -- live controls for SMI_Head_Rig.unity (IrisStudy/Head rig/Live controls). Every change is
 // applied at once to the scene (Scene and Game view update in real time, HDRP ray tracing). Path tracing is for
 // final numbers only (RenderHarness / RenderServer).
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
@@ -8,6 +9,23 @@ public class HeadRigWindow : EditorWindow
 {
     HeadRigState st; Vector2 scroll; int ledIndex;
     static double rebuildAt;
+    const string MorphDir = "D:/Komisaruk_Lab/Iris Study/UNITY_HEAD_SPIKE/iris_morph/models";
+    static bool playing; static double playT0; static int selModel;
+    static void PlayStep()
+    {
+        var m = UnityEngine.Object.FindFirstObjectByType<IrisMorph>(); if (m == null) { playing = false; EditorApplication.update -= PlayStep; return; }
+        float ph = (float)((EditorApplication.timeSinceStartup - playT0) / 4.0);   // 4 s per dilate-constrict cycle
+        m.pupilRadius = Mathf.Lerp(m.rpMin, m.rpMax, 0.5f - 0.5f * Mathf.Cos(2 * Mathf.PI * ph)); m.Rebuild(); SceneView.RepaintAll();
+    }
+    static void AddMorph(string model)
+    {
+        var st = UnityEngine.Object.FindFirstObjectByType<HeadRigState>(); if (st == null) return;
+        var go = new GameObject("IrisMorph"); go.transform.SetParent(st.eye, false);
+        var im = go.AddComponent<IrisMorph>(); im.modelPath = model.Replace('\\', '/'); im.irisRmm = st.irisR; im.pupilRadius = st.pupilR / 1.13f; im.refPupilRadius = im.pupilRadius;
+        var ig = st.eye.GetComponentsInChildren<MeshRenderer>(true).FirstOrDefault(r => r.name == "IrisGeo");
+        if (ig != null) { go.AddComponent<MeshRenderer>().sharedMaterial = ig.sharedMaterial; ig.enabled = false; }
+        im.Rebuild(); Selection.activeGameObject = go;
+    }
     // the plane slider rebuilds the section 0.4 s after the last change (a rebuild re-cuts the head mesh)
     static void Debounce() { if (EditorApplication.timeSinceStartup < rebuildAt) return; EditorApplication.update -= Debounce; SectionView.Build(); }
 
@@ -87,6 +105,31 @@ public class HeadRigWindow : EditorWindow
         if (GUILayout.Button("Frame section")) SectionView.Frame();
         EditorGUILayout.EndHorizontal();
         if (!string.IsNullOrEmpty(SectionView.Info)) EditorGUILayout.HelpBox(SectionView.Info, MessageType.None);
+        EditorGUILayout.Space();
+        EditorGUILayout.LabelField("Morphing iris (Meta OCT model)", EditorStyles.boldLabel);
+        var models = System.IO.Directory.Exists(MorphDir) ? System.IO.Directory.GetFiles(MorphDir, "*.irm") : new string[0];
+        var morph = st.eye != null ? st.eye.GetComponentInChildren<IrisMorph>() : null;
+        if (models.Length > 0)
+        {
+            var names = models.Select(System.IO.Path.GetFileNameWithoutExtension).ToArray();
+            if (morph != null) { int cur = System.Array.FindIndex(models, m => m.Replace('\\', '/') == morph.modelPath); if (cur >= 0) selModel = cur; }
+            selModel = Mathf.Clamp(selModel, 0, models.Length - 1);
+            int sel = selModel = EditorGUILayout.Popup("model (person / population)", selModel, names);
+            if (morph == null) { if (GUILayout.Button("Add morphing iris to the rig")) AddMorph(models[sel]); }
+            else
+            {
+                if (morph.modelPath != models[sel].Replace('\\', '/')) { morph.modelPath = models[sel].Replace('\\', '/'); morph.Rebuild(); }
+                EditorGUI.BeginChangeCheck();
+                morph.pupilRadius = EditorGUILayout.Slider("pupil radius (mm)", morph.pupilRadius, morph.rpMin, morph.rpMax);
+                for (int k = 0; k < morph.K; k++) morph.modeWeights[k] = EditorGUILayout.Slider($"shape mode {k + 1} (SD)", morph.modeWeights[k], -3f, 3f);
+                if (EditorGUI.EndChangeCheck()) { morph.Rebuild(); SceneView.RepaintAll(); }
+                EditorGUILayout.BeginHorizontal();
+                if (GUILayout.Button(playing ? "Stop" : "Play (dilate <-> constrict)")) { playing = !playing; EditorApplication.update -= PlayStep; if (playing) { playT0 = EditorApplication.timeSinceStartup; EditorApplication.update += PlayStep; } }
+                if (GUILayout.Button("Remove")) { UnityEngine.Object.DestroyImmediate(morph.gameObject); var ig = st.eye.GetComponentsInChildren<MeshRenderer>(true).FirstOrDefault(r => r.name == "IrisGeo"); if (ig != null) ig.enabled = true; }
+                EditorGUILayout.EndHorizontal();
+            }
+        }
+        else EditorGUILayout.HelpBox("No .irm models in " + MorphDir, MessageType.Info);
         EditorGUILayout.EndScrollView();
         if (changed) { st.Apply(); EditorUtility.SetDirty(st); SceneView.RepaintAll(); UnityEditorInternal.InternalEditorUtility.RepaintAllViews(); }
     }
