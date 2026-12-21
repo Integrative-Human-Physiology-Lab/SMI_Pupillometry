@@ -38,6 +38,7 @@ public class ShadowMatchJob : IIrisJob
         public float gazeNasalDeg = 1.5f;                           // Brock-string fixation at 1-2 m: left eye ~1-2 deg nasal (convergence)
         public float lidTargetY = 0f;                               // picture y at the pupil-centre column; 0: from the target JSON; < 0: Gawain's neutral lid
         public float limbusR = 0f, limbusX = 0f, limbusY = 0f;        // overrides (hand measurement checked against the image)
+        public string scanEye = "", scanFrame = "apex"; public bool scanFlipX = false;   // imported anterior segment (ScanEye.cs); "" = analytic Le Grand + flat iris
         public float acdMm = 3.3f;                                  // anterior chamber depth: iris/pupil plane behind the corneal apex
         public float emitterRadiance = 30f;                         // path tracing: LEDs are emissive spheres (refracted light needs BSDF-sampled paths)
         public float lashTiltDeg = 20f, lashLength = 1.0f, lashJitterDeg = 8f, lashAlpha = 0.6f, lashGray = 0.1f;
@@ -155,6 +156,18 @@ public class ShadowMatchJob : IIrisJob
         var corR = cor.AddComponent<MeshRenderer>(); corR.sharedMaterial = corMat;
         // the path tracer's shadow (NEE) rays do not refract: let them pass the cornea (camera rays still refract)
         corR.shadowCastingMode = ShadowCastingMode.Off;
+        // swappable anterior segment: imported cornea / iris meshes replace the analytic ones they provide
+        scanS = null;
+        if (!string.IsNullOrEmpty(a.scanEye))
+        {
+            var eUv = new ForwardIris.Eye { eye = st.eye, iris = irisGeoT, irisZ = 13.85f - a.acdMm, irisRmm = st.irisR };
+            scanS = ScanEye.Build(st.eye, a.scanEye, a.scanFrame, a.scanFlipX, 13.85f, corMat, irisM, eUv);
+            if (scanS != null)
+            {
+                if (scanS.front != null || scanS.back != null) corR.enabled = false;
+                if (scanS.iris != null) irisGeo.GetComponent<MeshRenderer>().enabled = false;
+            }
+        }
         // tear film: wet (glossy) sclera; Gawain's tearline strip along the lid margin as a clear meniscus (IOR 1.336)
         scl.GetComponent<MeshRenderer>().sharedMaterial.SetFloat("_Smoothness", 0.9f);
         foreach (var r in st.headRoot.GetComponentsInChildren<MeshRenderer>()) if (r.name == "Tearline")
@@ -220,7 +233,7 @@ public class ShadowMatchJob : IIrisJob
             for (float y = tgt.y; y < a.height; y += 0.5f)
             {
                 var ray = cam.ScreenPointToRay(new Vector3(tgt.x, y, 0));
-                if (Physics.Raycast(ray, out var hit, 500f) && hit.collider == headCol) return (a.height - y) * H0 / a.height;
+                if (Physics.Raycast(ray, out var hit, 500f, ~(1 << ScanEye.Layer)) && hit.collider == headCol) return (a.height - y) * H0 / a.height;
             }
             return -1f;
         }
@@ -341,7 +354,7 @@ public class ShadowMatchJob : IIrisJob
                 for (int x = 0; x < a.width; x++)
                 {
                     var ray = cam.ScreenPointToRay(new Vector3(x + 0.5f, y + 0.5f, 0));
-                    float dd = Physics.Raycast(ray, out var hit, 500f) ? hit.distance / 1000f : 1f;
+                    float dd = Physics.Raycast(ray, out var hit, 500f, ~(1 << ScanEye.Layer)) ? hit.distance / 1000f : 1f;
                     BitConverter.GetBytes(dd).CopyTo(buf, (y * a.width + x) * 4);
                 }
                 if (y % 120 == 0) yield return null;
@@ -383,6 +396,7 @@ public class ShadowMatchJob : IIrisJob
             var black = HdrpUtil.Unlit(Color.black);
             irisGeoT.GetComponent<MeshRenderer>().sharedMaterial = isFW ? black : irisMatLit;
             pupT.GetComponent<MeshRenderer>().sharedMaterial = isFW ? black : pupMatLit;
+            if (scanS != null && scanS.iris != null) scanS.iris.GetComponent<MeshRenderer>().sharedMaterial = isFW ? black : irisMatLit;
             if (pt != null) pt.enable.Override(isPT);
             lashMf.GetComponent<MeshRenderer>().enabled = vb != "nolash" && vb != "nolid";
             st.SetHeadVisible(vb != "nolid");
@@ -483,7 +497,8 @@ public class ShadowMatchJob : IIrisJob
     static DiffusionProfileSettings skinDp;
     public static Dictionary<string, float[]> LastLum = new Dictionary<string, float[]>();   // per variant, Unity order (for ShadowFitJob)
     public static int LastW, LastH;
-    static GameObject marginGo, meniscusGo;
+    static GameObject marginGo, meniscusGo; static ScanEye.Surfaces scanS;
+    public static ScanEye.Surfaces Scan => scanS;
     static Transform irisGeoT, pupT; static Texture2D irisAlbedoTex; static Material irisMatLit, pupMatLit; static float rtIrisBelow = -1;
 
     // forward light trace of the LEDs onto the iris + camera-side refraction; adds the iris radiance into lum (Unity order)
@@ -565,7 +580,7 @@ public class ShadowMatchJob : IIrisJob
     public static List<(string, Vector3)> LastLeds = new List<(string, Vector3)>();
     static ForwardIris.Eye MakeEye(In a, HeadRigState st)
     {
-        var e = new ForwardIris.Eye { eye = st.eye, iris = irisGeoT, R = a.corneaRmm, Q = a.corneaQ, irisZ = 13.85f - a.acdMm, irisRmm = st.irisR, lashT = a.lashTransmission };
+        var e = new ForwardIris.Eye { eye = st.eye, iris = irisGeoT, R = a.corneaRmm, Q = a.corneaQ, irisZ = 13.85f - a.acdMm, irisRmm = st.irisR, lashT = a.lashTransmission, scan = scanS };
         var pc = st.eye.InverseTransformPoint(pupT.position); e.pupilC = new Vector2(pc.x, pc.y); e.pupilR = a.pupilFrac * st.irisR; return e;
     }
 

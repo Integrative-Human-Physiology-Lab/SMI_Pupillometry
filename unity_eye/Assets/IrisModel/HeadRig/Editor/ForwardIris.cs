@@ -25,6 +25,7 @@ public static class ForwardIris
         public float nC = 1.376f, nA = 1.336f, irisZ, irisRmm, irisRos = 0.22f, uvScale = 1.2f;   // uv = 0.5 + 0.5 (local / irisRos) / uvScale
         public Vector2 pupilC; public float pupilR;
         public float lashT = 0.4f;
+        public ScanEye.Surfaces scan;   // imported anterior segment (ScanEye): replaces the analytic surfaces it provides
     }
 
     static float Fresnel(float cosi, float n1, float n2)
@@ -41,6 +42,7 @@ public static class ForwardIris
     // anterior conic: (1+Q) s^2 - 2 R s + x^2 + y^2 = 0, s = z + apex (0 at the apex, increasing toward the eye centre)
     public static bool HitAnterior(Eye e, Vector3 o, Vector3 d, out float t, out Vector3 n)
     {
+        if (e.scan != null && e.scan.front != null) return ScanEye.Hit(e, e.scan.front, 0, o, d, out t, out n);
         t = 0; n = Vector3.zero; float so = o.z + e.apex, q1 = 1 + e.Q;
         float A = q1 * d.z * d.z + d.x * d.x + d.y * d.y, B = 2 * (q1 * so * d.z - e.R * d.z + o.x * d.x + o.y * d.y), C = q1 * so * so - 2 * e.R * so + o.x * o.x + o.y * o.y;
         float disc = B * B - 4 * A * C; if (disc < 0 || Mathf.Abs(A) < 1e-9f) return false;
@@ -55,6 +57,7 @@ public static class ForwardIris
     }
     static bool HitPosterior(Eye e, Vector3 o, Vector3 d, out float t, out Vector3 n)
     {
+        if (e.scan != null && e.scan.back != null) return ScanEye.Hit(e, e.scan.back, 1, o, d, out t, out n);
         var c = new Vector3(0, 0, -e.apex + e.thick + e.R2); var oc = o - c; float b = Vector3.Dot(oc, d), cc = oc.sqrMagnitude - e.R2 * e.R2, disc = b * b - cc;
         t = 0; n = Vector3.zero; if (disc < 0) return false;
         float sq = Mathf.Sqrt(disc);
@@ -75,8 +78,9 @@ public static class ForwardIris
         var p2 = p1 + d1 * t2; float cos2 = Mathf.Abs(Vector3.Dot(d1, n2));
         if (!Refract(d1, n2, e.nC, e.nA, out var d2)) return false;
         if (d2.z <= 1e-4f) return false;
-        float t3 = (-e.irisZ - p2.z) / d2.z; if (t3 < 0) return false;
-        pIris = p2 + d2 * t3;
+        float t3;
+        if (e.scan != null && e.scan.iris != null && ScanEye.Hit(e, e.scan.iris, 2, p2, d2, out t3, out _)) pIris = p2 + d2 * t3;
+        else { t3 = (-e.irisZ - p2.z) / d2.z; if (t3 < 0) return false; pIris = p2 + d2 * t3; }   // plane fallback (pupil hole of a scanned iris)
         T = (1 - Fresnel(cosA, n0, e.nC)) * (1 - Fresnel(cos2, e.nC, e.nA));
         return true;
     }
@@ -147,12 +151,12 @@ public static class ForwardIris
                 var S = L + u1 * (ra * Mathf.Cos(aa)) + u2 * (ra * Mathf.Sin(aa));
                 float rh = e.hMax * Mathf.Sqrt((float)rng.NextDouble()), ah = (float)(rng.NextDouble() * 2 * Math.PI);
                 float x = rh * Mathf.Cos(ah), y = rh * Mathf.Sin(ah), s = (e.R - Mathf.Sqrt(Mathf.Max(0, e.R * e.R - (1 + e.Q) * rh * rh))) / (1 + e.Q);
-                var Qp = new Vector3(x, y, -e.apex + s);
+                var Qp = new Vector3(x, y, -e.apex + s); var nQ = new Vector3(2 * x, 2 * y, 2 * (1 + e.Q) * s - 2 * e.R).normalized;
+                if (e.scan != null && e.scan.front != null && !ScanEye.FrontAt(e, x, y, out Qp, out nQ)) continue;
                 var d = Qp - S; float dist2 = d.sqrMagnitude; d /= Mathf.Sqrt(dist2);
                 if (!ToIris(e, S, d, out var pI, out var T, out var cosA, out var tA)) continue;
                 var hitP = S + d * tA; if ((hitP - Qp).sqrMagnitude > 1e-3f) continue;          // Q is not the first surface point seen from S
                 if (InPupil(e, pI)) continue;
-                var nQ = new Vector3(2 * x, 2 * y, 2 * (1 + e.Q) * s - 2 * e.R).normalized;
                 float dA = 1f / Mathf.Max(0.05f, Mathf.Abs(nQ.z));                                // projected-disc sampling -> surface area
                 float beam = Mathf.Pow(Mathf.Max(0, Vector3.Dot(d, axis)), nExp);
                 float w = ledPower[li] * beam * cosA * dA / dist2 * T;

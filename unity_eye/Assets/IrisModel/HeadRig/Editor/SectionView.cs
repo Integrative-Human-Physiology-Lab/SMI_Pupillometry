@@ -125,23 +125,29 @@ public static class SectionView
         float BackZ(float r) => zB0 - Mathf.Sqrt(Mathf.Max(0, R2 * R2 - r * r));
         float rF = 5.9f, rB = Mathf.Sqrt(Mathf.Max(0.01f, R2 * R2 - Mathf.Pow(zB0 + irisZ, 2)));   // the back surface meets the iris plane at rB
         var blueT = Unlit(new Color(.12f, .38f, .55f, .28f), true);
-        AddMesh(root, "cornea_front", Revolve(x0, 0, rF, r => FrontZ(r)), blueT);
-        AddMesh(root, "cornea_back", Revolve(x0, 0, rB, r => BackZ(r)), blueT);
+        // imported anterior segment (ScanEye): its surfaces are cut + drawn instead of the analytic ones
+        var scan = ShadowMatchJob.Scan; bool sF = scan != null && scan.front != null, sB = scan != null && scan.back != null, sI = scan != null && scan.iris != null;
+        if (sF) CutMesh(root, "scan_cornea_front", scan.front.sharedMesh, scan.front.transform, eye, x0, blueT, Unlit(new Color(.12f, .38f, .55f)), Cap.Ribbon, 0.08f, segAll);
+        else AddMesh(root, "cornea_front", Revolve(x0, 0, rF, r => FrontZ(r)), blueT);
+        if (sB) CutMesh(root, "scan_cornea_back", scan.back.sharedMesh, scan.back.transform, eye, x0, blueT, Unlit(new Color(.12f, .38f, .55f)), Cap.Ribbon, 0.08f, segAll);
+        else AddMesh(root, "cornea_back", Revolve(x0, 0, rB, r => BackZ(r)), blueT);
+        if (sI) CutMesh(root, "scan_iris", scan.iris.sharedMesh, scan.iris.transform, eye, x0, irisMatOr(), Unlit(new Color(.43f, .17f, 0f)), Cap.Ribbon, 0.12f, segAll);
+        Material irisMatOr() { var im = ShadowMatchJob.IrisT != null ? ShadowMatchJob.IrisT.GetComponent<MeshRenderer>().sharedMaterial : null; return im != null ? Mat(im) : Unlit(new Color(.43f, .17f, 0f)); }
         float yF = Mathf.Sqrt(Mathf.Max(0, rF * rF - x0 * x0)), yB = Mathf.Sqrt(Mathf.Max(0, rB * rB - x0 * x0));
         var corPoly = new List<Vector2>(); var aqPoly = new List<Vector2>();
         for (int i = 0; i <= 80; i++) { float y = Mathf.Lerp(yF, -yF, i / 80f); corPoly.Add(new Vector2(FrontZ(Mathf.Sqrt(x0 * x0 + y * y)), y)); }
         for (int i = 0; i <= 80; i++) { float y = Mathf.Lerp(-yB, yB, i / 80f); corPoly.Add(new Vector2(BackZ(Mathf.Sqrt(x0 * x0 + y * y)), y)); }
         for (int i = 0; i <= 80; i++) { float y = Mathf.Lerp(yB, -yB, i / 80f); aqPoly.Add(new Vector2(BackZ(Mathf.Sqrt(x0 * x0 + y * y)), y)); }
         aqPoly.Add(new Vector2(-irisZ, -yB)); aqPoly.Add(new Vector2(-irisZ, yB));
-        AddMesh(root, "cap_cornea", CapMesh(x0, new List<List<Vector2>> { corPoly }), Unlit(new Color(.12f, .38f, .55f)));
-        AddMesh(root, "cap_aqueous", CapMesh(x0, new List<List<Vector2>> { aqPoly }), Unlit(new Color(.84f, .92f, .97f, .45f), true));
+        if (!sF && !sB) AddMesh(root, "cap_cornea", CapMesh(x0, new List<List<Vector2>> { corPoly }), Unlit(new Color(.12f, .38f, .55f)));
+        if (!sB && !sI) AddMesh(root, "cap_aqueous", CapMesh(x0, new List<List<Vector2>> { aqPoly }), Unlit(new Color(.84f, .92f, .97f, .45f), true));
         float hw = Mathf.Sqrt(Mathf.Max(0, irisR * irisR - x0 * x0)), dxp = x0 - pc.x, ph = Mathf.Sqrt(Mathf.Max(0, pR * pR - dxp * dxp));
         var irisPolys = new List<List<Vector2>>(); const float irisTh = 0.35f;
         void IrisRect(float y0, float y1) { if (y1 > y0) irisPolys.Add(new List<Vector2> { new Vector2(-irisZ, y0), new Vector2(-irisZ, y1), new Vector2(-irisZ + irisTh, y1), new Vector2(-irisZ + irisTh, y0) }); }
         if (ph > 0) { IrisRect(-hw, pc.y - ph); IrisRect(pc.y + ph, hw); } else IrisRect(-hw, hw);
-        AddMesh(root, "cap_iris", CapMesh(x0, irisPolys), Unlit(new Color(.43f, .17f, 0f)));
+        if (!sI) AddMesh(root, "cap_iris", CapMesh(x0, irisPolys), Unlit(new Color(.43f, .17f, 0f)));
         var irisMat = ShadowMatchJob.IrisT != null ? ShadowMatchJob.IrisT.GetComponent<MeshRenderer>().sharedMaterial : null;
-        AddMesh(root, "iris_disc", Annulus(e, x0, pc, pR, irisR, -irisZ), irisMat != null ? Mat(irisMat) : Unlit(new Color(.43f, .17f, 0f)));
+        if (!sI) AddMesh(root, "iris_disc", Annulus(e, x0, pc, pR, irisR, -irisZ), irisMat != null ? Mat(irisMat) : Unlit(new Color(.43f, .17f, 0f)));
         AddMesh(root, "pupil", Annulus(e, x0, pc, 0, pR, -irisZ + 0.05f), Unlit(Color.black));
 
         // camera lines of sight that land on the upper iris within 0.06 mm of the plane
@@ -234,7 +240,7 @@ public static class SectionView
         Line(dimGo.transform, blk, 0.03f, new Vector3(x0 + 0.05f, -1.2f, -apex), new Vector3(x0 + 0.05f, -1.2f, -irisZ)); L.Add(new Vector3(x0, -1.5f, -apex + 0.3f), $"ACD apex -> iris {F(apex - irisZ)} mm", Color.black);
         L.Add(new Vector3(x0, -2.3f, FrontZ(Mathf.Abs(x0)) - 0.5f), $"cornea {F(th)} mm thick (apex); Le Grand R {F(R)} Q {F(Q)}, back R {F(R2)}", new Color(.12f, .38f, .55f));
         L.Add(new Vector3(x0, 9.5f, -16f), $"{(State == "ML" ? "ML f324" : "BN f531")} - sagittal section at x = {F(x0)} mm ({(Mathf.Abs(Offset) < 1e-3f ? "pupil centre" : F(Offset) + " mm from the pupil centre, - = nasal")})" +
-            $"\nhead x0.935, fitted lid, margin {F(a.marginThick)}/{F(a.marginRound)}, no meniscus, LEDs d {a.dNasal} aim {a.aimUpMm}; globe fix moved {st.GlobeFixMoved} lid vertices", Color.white);
+            $"\nhead x0.935, fitted lid, margin {F(a.marginThick)}/{F(a.marginRound)}, no meniscus, LEDs d {a.dNasal} aim {a.aimUpMm}{(scan != null ? "; SCANNED anterior segment " + System.IO.Path.GetFileName(scan.source) + " (dimension labels use the analytic eye)" : "")}; globe fix moved {st.GlobeFixMoved} lid vertices", Color.white);
         Info = $"{State}: plane x = {F(x0)} mm; {camRays.Count} camera rays, {found} LED photons ({(float.IsNaN(yLit) ? "none lit" : "lit up to y " + F(yLit))}); globe fix moved {st.GlobeFixMoved} vertices";
         Debug.Log("Section view: " + Info);
         EditorSceneManager.MarkSceneDirty(root.scene);
