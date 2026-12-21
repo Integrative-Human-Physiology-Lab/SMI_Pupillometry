@@ -34,6 +34,8 @@ public class ShadowMatchJob : IIrisJob
         public float cdNasal = 45f, cdTemporal = 150f;              // LED intensity, candela (nasal ~0.3x: BN glint fit)
         public float cupAlbedo = 0.08f;                             // foam eye cup NIR reflectance (bounce light)
         public string ledSource = "rig";                            // "rig": the committed rig's rim LEDs (LedBuilder, glint-checked); "glints": my sphere solve
+        public Vector2 aimNasal = new Vector2(0, -999f), aimTemporal = new Vector2(0, -999f);   // per-LED beam aim point (Eye-frame x, y mm on the apex plane); y -999 = aimUpMm
+        public float beamSkirtFrac = 0f, beamSkirtHalfDeg = 60f, tubeDepth = 0f, tubeRadius = 2f;   // two-component beam + LED recess (ForwardIris.BeamProfile / TubeFraction; raster: spot cookie)
         public float beamHalfDeg = 25f;                             // 3 mm IR LED, half-power half-angle (dome lens), aimed at the corneal apex
         public float gazeNasalDeg = 1.5f;                           // Brock-string fixation at 1-2 m: left eye ~1-2 deg nasal (convergence)
         public float lidTargetY = 0f;                               // picture y at the pupil-centre column; 0: from the target JSON; < 0: Gawain's neutral lid
@@ -41,6 +43,7 @@ public class ShadowMatchJob : IIrisJob
         public string scanEye = "", scanFrame = "apex"; public bool scanFlipX = false;
         public string irisMorph = ""; public float morphPupilR = -1f, morphRefR = -1f;   // morphing OCT iris (IrisMorph): model .irm; pupil radius / texture reference radius (mm; < 0 = this frame's pupil)   // imported anterior segment (ScanEye.cs); "" = analytic Le Grand + flat iris
         public string lidSquintGrid = "0,15,30,45,60";
+        public string headScaleXGrid = "1";                           // fissure shape: horizontal head scale about the eye centre, tried with every squint value (lid_line fit)
         // one-bounce indirect light on the iris (ForwardIris.Indirect): skin/lid/cup surfaces lit by the LEDs and the
         // sclera glowing from inside (diffuse transmission scleraTrans, Vogel 1991 ~0.45 at 950 nm), lid occlusion included
         public bool indirectOn = false; public float indirectGain = 1f, scleraTrans = 0.45f; public int indirectGrid = 64, indirectSpp = 64;                // eye_squint_3 weights tried when the target has a lid_line
@@ -75,7 +78,7 @@ public class ShadowMatchJob : IIrisJob
         public bool menOn = false; public float marginTilt = 0f;   // meniscus default OFF (fails the 2D brightness-map test, 2026-12-21)
         public float marginAlbedo = -1f, marginSmooth = 0.5f;
         public bool roomOn = true;
-        public bool hideTearline = true; public bool hideCaruncle = false;   // test switch: Gawain's lacrima/caruncle mesh (flat low-poly wedge at the nasal canthus)   // Gawain's "Eye_left_blur" tearline strip is a real-time blur trick (flat planes over the corners), not anatomy: hidden (showed as a flat triangle + dark wedge at the nasal canthus)
+        public bool hideTearline = true; public bool hideCaruncle = true;   // Gawain lacrima/caruncle mesh = the flat low-poly wedge at the nasal canthus: hidden by default (2026-12-21 test: smooth canthus without it)   // Gawain's "Eye_left_blur" tearline strip is a real-time blur trick (flat planes over the corners), not anatomy: hidden (showed as a flat triangle + dark wedge at the nasal canthus)
         public bool lashInTrace = true, lashInCamera = true;
         public float limbusSoftMm = 0.4f;                             // soft limbus half-width (real limbus: ~0.5-1 mm transition)          // separate the two lash effects: shadowing LED light (forward trace) / occluding the camera (raster + camera rays)                                   // the room (RoomBuilder): shaded incandescent lamp in the corner left of the door, ON by default (Valentin 2026-12-21)       // lid-margin face material: < 0 = the skin material; else a wet, darker margin (NIR albedo, smoothness)                                    // tear meniscus (Valentin 2026-12-21: dropped -> false)
         public bool glints = true;                                   // analytic LED glints (cornea + meniscus) on every raster frame
@@ -94,7 +97,7 @@ public class ShadowMatchJob : IIrisJob
         public string targetJson = "D:/Komisaruk_Lab/Iris Study/UNITY_HEAD_SPIKE/target_BN_f531.json";
         public string liveDir = "";                                 // live.png + live_log.txt after each sweep variant
     }
-    [Serializable] class Out { public string tag; public float fovDeg, lidWeight, lidY, lidSquint, lidLineErr; public string lidShape, lidLineResid; public Vector3 ledNasal, ledTemporal; public float dNasal, dTemporal, dMaxNasal, dMaxTemporal; public int lashCards, lashCardsAfter; public float seconds; public string files; }
+    [Serializable] class Out { public string tag; public float fovDeg, lidWeight, lidY, lidSquint, lidLineErr, headScaleX = 1f; public string lidShape, lidLineResid; public Vector3 ledNasal, ledTemporal; public float dNasal, dTemporal, dMaxNasal, dMaxTemporal; public int lashCards, lashCardsAfter; public float seconds; public string files; }
 
     public string Kind => "shadow_match";
     const int GogglesLayer = 8;
@@ -297,17 +300,21 @@ public class ShadowMatchJob : IIrisJob
         // lid shape: with a measured lid line, the squint blendshape is chosen (grid) so the whole edge matches, the
         // blink/lid-up weight still puts the pupil-column edge on the target
         var sqGrid = LidLine.Count >= 5 && LidYc > 0 ? a.lidSquintGrid.Split(',').Select(v => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray() : new[] { st.squintL };
-        float bestErr = float.MaxValue, bestSq = st.squintL, bestW = 0; string bestRes = "";
+        float bestErr = float.MaxValue, bestSq = st.squintL, bestW = 0, bestSx = 1f; string bestRes = "";
+        var hr = st.headRoot; var hrS0 = hr.localScale; var hrP0 = hr.localPosition; var eyeL = hr.parent != null ? hr.parent.InverseTransformPoint(st.eye.position) : st.eye.position;
+        void SetSx(float sx) { hr.localScale = new Vector3(hrS0.x * sx, hrS0.y, hrS0.z); hr.localPosition = new Vector3(eyeL.x + sx * (hrP0.x - eyeL.x), hrP0.y, hrP0.z); st.HeadRootBase = hr.localPosition - st.headOffset; Physics.SyncTransforms(); }
+        var sxGrid = LidLine.Count >= 5 ? a.headScaleXGrid.Split(',').Select(v => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray() : new[] { 1f };
+        foreach (var sx in sxGrid)
         foreach (var sq in sqGrid)
         {
-            st.squintL = sq; float w = LidYc > 0 ? FitWeight() : 0; LidY(w);
+            SetSx(sx); st.squintL = sq; float w = LidYc > 0 ? FitWeight() : 0; LidY(w);
             if (LidLine.Count < 5) { bestSq = sq; bestW = w; break; }
             var res = LidLine.Select(q => { float m = LidYAt(q.x); return m < 0 ? float.NaN : m - q.y; }).ToArray();
             var ok = res.Where(v => !float.IsNaN(v)).ToArray(); float err = ok.Length > 0 ? ok.Select(Mathf.Abs).Average() : float.MaxValue;
-            Debug.Log($"lid fit: squint {sq} -> weight {w:F1}, mean |model - real| over {ok.Length} columns {err:F1} px");
-            if (err < bestErr) { bestErr = err; bestSq = sq; bestW = w; bestRes = string.Join(" ", LidLine.Select((q, i) => $"{q.x:F0}:{(float.IsNaN(res[i]) ? "nan" : res[i].ToString("F0"))}")); }
+            Debug.Log($"lid fit: head x-scale {sx}, squint {sq} -> weight {w:F1}, mean |model - real| over {ok.Length} columns {err:F1} px");
+            if (err < bestErr) { bestErr = err; bestSq = sq; bestW = w; bestSx = sx; bestRes = string.Join(" ", LidLine.Select((q, i) => $"{q.x:F0}:{(float.IsNaN(res[i]) ? "nan" : res[i].ToString("F0"))}")); }
         }
-        st.squintL = bestSq; wgt = bestW; o.lidSquint = bestSq; o.lidLineErr = bestErr < float.MaxValue ? bestErr : -1; o.lidLineResid = bestRes;
+        SetSx(bestSx); st.squintL = bestSq; wgt = bestW; o.headScaleX = bestSx; o.lidSquint = bestSq; o.lidLineErr = bestErr < float.MaxValue ? bestErr : -1; o.lidLineResid = bestRes;
         o.lidWeight = Mathf.Abs(wgt); o.lidShape = wgt >= 0 ? "eye_blink_2" : "upr_lid_up_1"; o.lidY = LidY(wgt);
         if (st.globeFix && st.FixedHeadMesh != null) { baked = st.FixedHeadMesh; headCol.sharedMesh = null; headCol.sharedMesh = baked; Physics.SyncTransforms(); Debug.Log($"globe fix: {st.GlobeFixMoved} head vertices pushed out of the globe"); }
         ctx.Progress(0.1f, $"lid {o.lidShape} {o.lidWeight:F1} -> y {o.lidY:F1}");
@@ -411,8 +418,20 @@ public class ShadowMatchJob : IIrisJob
                 var L = HdrpUtil.PointLight("LED_" + leds[i].Item1, leds[i].Item2, i == 0 ? a.cdNasal : a.cdTemporal, a.ledR, true, root);
                 if (beam)
                 {
-                    L.type = LightType.Spot; L.transform.localRotation = Quaternion.LookRotation(new Vector3(0, a.aimUpMm, -13.85f) - leds[i].Item2);
-                    L.spotAngle = 2 * a.beamHalfDeg * 1.6f; L.innerSpotAngle = 2 * a.beamHalfDeg * 0.4f;
+                    L.type = LightType.Spot; L.transform.localRotation = Quaternion.LookRotation(AimPoint(a, i) - leds[i].Item2);
+                    if (a.beamSkirtFrac > 0 || a.tubeDepth > 0)
+                    {   // the full angular profile (core + skirt + recess) as a cookie over a wide cone (no built-in falloff)
+                        const float A = 80f; L.spotAngle = 2 * A; L.innerSpotAngle = 2 * A - 0.5f; int Nc = 128; var ck = new Texture2D(Nc, Nc, TextureFormat.RGBA32, false, true) { wrapMode = TextureWrapMode.Clamp };
+                        float tA = Mathf.Tan(A * Mathf.Deg2Rad), mx = 0; var px = new float[Nc * Nc];
+                        for (int yy = 0; yy < Nc; yy++) for (int xx = 0; xx < Nc; xx++)
+                            {
+                                var dl = new Vector3(((xx + 0.5f) / Nc * 2 - 1) * tA, ((yy + 0.5f) / Nc * 2 - 1) * tA, 1f).normalized; float th = Mathf.Acos(dl.z);
+                                float v = ForwardIris.BeamProfile(dl.z, a.beamHalfDeg) * ForwardIris.TubeFraction(th, a.ledR); px[yy * Nc + xx] = v; mx = Mathf.Max(mx, v);
+                            }
+                        var cols = new Color[Nc * Nc]; for (int k = 0; k < cols.Length; k++) { float g = px[k] / Mathf.Max(1e-9f, mx); cols[k] = new Color(g, g, g, 1); }   // linear texture
+                        ck.SetPixels(cols); ck.Apply(); L.cookie = ck; L.intensity *= mx;
+                    }
+                    else { L.spotAngle = 2 * a.beamHalfDeg * 1.6f; L.innerSpotAngle = 2 * a.beamHalfDeg * 0.4f; }
                 }
                 ls[i] = L;
             }
@@ -603,7 +622,9 @@ public class ShadowMatchJob : IIrisJob
         bool lashes = vb != "nolash" && vb != "nolid", lid = vb != "nolid";
         bool lashTr = lashes && a.lashInTrace, lashCam = lashes && a.lashInCamera;
         int it = 0;
-        foreach (var k in ForwardIris.Trace(e, ledsEye, power, a.ledR, a.beamHalfDeg, a.fwPhotons, N, lashTr, lid, E, E0, new System.Random(5), a.aimUpMm))
+        ForwardIris.BeamSkirtFrac = a.beamSkirtFrac; ForwardIris.BeamSkirtHalfDeg = a.beamSkirtHalfDeg; ForwardIris.TubeDepth = a.tubeDepth; ForwardIris.TubeRadius = a.tubeRadius;
+        var aimE = new[] { st.eye.InverseTransformPoint(root.TransformPoint(AimPoint(a, 0))), st.eye.InverseTransformPoint(root.TransformPoint(AimPoint(a, 1))) };
+        foreach (var k in ForwardIris.Trace(e, ledsEye, power, a.ledR, a.beamHalfDeg, a.fwPhotons, N, lashTr, lid, E, E0, new System.Random(5), a.aimUpMm, aimE))
         { if ((it++ & 7) == 0) ctx.Progress(0.5f, $"forward trace {vb}: {k}"); yield return 0; }
         // the room lamp: the same photon map, ~isotropic shade (radius = shade radius), intensity in temporal-LED units
         // from the measured 10 lux at the forehead (RoomParams.LampTraceIntensity, hot-mirror NIR transmission included)
@@ -1007,6 +1028,8 @@ public class ShadowMatchJob : IIrisJob
     }
     [Serializable] class BuildInfo { public float irisZ, irisR, apexR; }
     static Color Gray(float v) => new Color(v, v, v, 1);
+    // per-LED beam aim point (rig frame, mm): default the corneal apex raised by aimUpMm
+    static Vector3 AimPoint(In a, int i) { var v = i == 0 ? a.aimNasal : a.aimTemporal; return new Vector3(v.x, v.y < -900f ? a.aimUpMm : v.y, -13.85f); }
     static Mesh DoubleSided(Mesh m)
     {
         var d = new Mesh { indexFormat = IndexFormat.UInt32, name = m.name + "_2sided" }; d.SetVertices(m.vertices); var t = m.triangles; var t2 = new List<int>(t);

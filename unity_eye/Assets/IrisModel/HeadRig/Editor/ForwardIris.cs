@@ -137,14 +137,35 @@ public static class ForwardIris
     }
 
     // photon map on the iris (uv grid N x N): returns E (with occluders as requested) and E0 (none)
+    // LED emission model (2026-12-21): two-component beam, I(theta) = (1 - skirtFrac) cos^n1 + skirtFrac cos^n2 (half power at
+    // beamHalfDeg / skirtHalfDeg), and an optional recess: the emitter disc sits tubeDepth mm deep in a sleeve of radius
+    // tubeRadius (a ray from emitter point e leaves only if its lateral position at the sleeve mouth is inside the radius)
+    public static float BeamSkirtFrac = 0f, BeamSkirtHalfDeg = 60f, TubeDepth = 0f, TubeRadius = 2f;
+    public static float BeamProfile(float cosT, float coreHalfDeg)
+    {
+        if (cosT <= 0) return 0;
+        float n1 = Mathf.Log(0.5f) / Mathf.Log(Mathf.Cos(coreHalfDeg * Mathf.Deg2Rad)), n2 = Mathf.Log(0.5f) / Mathf.Log(Mathf.Cos(BeamSkirtHalfDeg * Mathf.Deg2Rad));
+        return (1 - BeamSkirtFrac) * Mathf.Pow(cosT, n1) + BeamSkirtFrac * Mathf.Pow(cosT, n2);
+    }
+    // fraction of an emitter disc (radius rE) seen through the sleeve mouth (radius rT) at depth D, for direction angle theta
+    public static float TubeFraction(float theta, float rE)
+    {
+        if (TubeDepth <= 0) return 1f;
+        float sft = TubeDepth * Mathf.Tan(Mathf.Min(theta, 1.5f)), r1 = rE, r2 = TubeRadius;
+        if (sft >= r1 + r2) return 0f; if (sft <= Mathf.Abs(r2 - r1)) return r2 >= r1 ? 1f : (r2 * r2) / (r1 * r1);
+        float a1 = r1 * r1 * Mathf.Acos(Mathf.Clamp((sft * sft + r1 * r1 - r2 * r2) / (2 * sft * r1), -1, 1));
+        float a2 = r2 * r2 * Mathf.Acos(Mathf.Clamp((sft * sft + r2 * r2 - r1 * r1) / (2 * sft * r2), -1, 1));
+        float a3 = 0.5f * Mathf.Sqrt(Mathf.Max(0, (-sft + r1 + r2) * (sft + r1 - r2) * (sft - r1 + r2) * (sft + r1 + r2)));
+        return Mathf.Clamp01((a1 + a2 - a3) / (Mathf.PI * r1 * r1));
+    }
     public static IEnumerable<int> Trace(Eye e, Vector3[] ledsEye, float[] ledPower, float ledR, float beamHalfDeg, int photonsPerLed, int N,
-                                         bool lashes, bool lid, float[] E, float[] E0, System.Random rng, float aimUp = 0f)
+                                         bool lashes, bool lid, float[] E, float[] E0, System.Random rng, float aimUp = 0f, Vector3[] aimPts = null)
     {
         float nExp = Mathf.Log(0.5f) / Mathf.Log(Mathf.Cos(beamHalfDeg * Mathf.Deg2Rad));
         var apexP = new Vector3(0, aimUp, -e.apex);
         for (int li = 0; li < ledsEye.Length; li++)
         {
-            var L = ledsEye[li]; var axis = (apexP - L).normalized; apexP.y = aimUp;
+            var L = ledsEye[li]; var axis = ((aimPts != null && li < aimPts.Length ? aimPts[li] : apexP) - L).normalized; apexP.y = aimUp;   // per-LED beam axis (default: the apex + aimUp)
             var u1 = Vector3.Cross(axis, Vector3.up).normalized; var u2 = Vector3.Cross(axis, u1);
             for (int k = 0; k < photonsPerLed; k++)
             {
@@ -160,7 +181,13 @@ public static class ForwardIris
                 var hitP = S + d * tA; if ((hitP - Qp).sqrMagnitude > 1e-3f) continue;          // Q is not the first surface point seen from S
                 if (InPupil(e, pI)) continue;
                 float dA = 1f / Mathf.Max(0.05f, Mathf.Abs(nQ.z));                                // projected-disc sampling -> surface area
-                float beam = Mathf.Pow(Mathf.Max(0, Vector3.Dot(d, axis)), nExp);
+                float beam = BeamProfile(Vector3.Dot(d, axis), beamHalfDeg);
+                if (TubeDepth > 0)
+                {   // recess: the ray must clear the sleeve mouth at depth TubeDepth along the axis
+                    float ca = Vector3.Dot(d, axis); if (ca <= 1e-3f) continue;
+                    var lat = (S - L) + d * (TubeDepth / ca); lat -= axis * Vector3.Dot(lat, axis);
+                    if (lat.magnitude > TubeRadius) continue;
+                }
                 float w = ledPower[li] * beam * cosA * dA / dist2 * T;
                 var uv = Uv(e, pI); int ix = (int)(uv.x * N), iy = (int)(uv.y * N); if (ix < 0 || iy < 0 || ix >= N || iy >= N) continue;
                 E0[iy * N + ix] += w;
