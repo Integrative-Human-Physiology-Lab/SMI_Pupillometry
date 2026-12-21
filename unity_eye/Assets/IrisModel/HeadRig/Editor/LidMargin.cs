@@ -74,11 +74,11 @@ public static class LidMargin
         var C = new Vector2(c, -c); var mp = new List<Vector2> { new Vector2(0, 0), new Vector2(h, 0) };
         float a0 = Mathf.Atan2(0 - C.y, h - C.x), a1 = Mathf.Atan2(-h - C.y, 0 - C.x);
         if (a1 > a0) a1 -= 2 * Mathf.PI;                                                     // short way, through the corner side
-        for (int k = 1; k < 10; k++) { float a = Mathf.Lerp(a0, a1, k / 10f); mp.Add(C + rm * new Vector2(Mathf.Cos(a), Mathf.Sin(a))); }
+        for (int k = 1; k < 24; k++) { float a = Mathf.Lerp(a0, a1, k / 24f); mp.Add(C + rm * new Vector2(Mathf.Cos(a), Mathf.Sin(a))); }
         mp.Add(new Vector2(0, -h));
         var water = new Material(Shader.Find("HDRP/Lit")) { name = "TearMeniscus" };
         water.SetColor("_BaseColor", new Color(1, 1, 1, 0)); water.SetFloat("_Smoothness", 0.98f);
-        HDMaterial.SetSurfaceType(water, true); water.SetFloat("_RefractionModel", 3f); water.SetFloat("_Ior", 1.336f); water.SetFloat("_DoubleSidedEnable", 1f);
+        HDMaterial.SetSurfaceType(water, true); water.SetFloat("_RefractionModel", 3f); water.SetFloat("_Ior", 1.327f); water.SetFloat("_DoubleSidedEnable", 1f);
         HDMaterial.ValidateMaterial(water);
         var men = Extrude("TearMeniscus", cols, mp, eye, parent, water, false);
         men.layer = LayerWater; men.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;

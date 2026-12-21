@@ -131,9 +131,9 @@ public static class ForwardIris
         var nW = e.eye.InverseTransformDirection(wh.normal).normalized; var d = e.eye.InverseTransformDirection(dWorld).normalized;
         entryEye = e.eye.InverseTransformPoint(wh.point);
         float ci = Mathf.Abs(Vector3.Dot(d, nW));
-        if (!Refract(d, nW, 1f, e.nA, out var dw)) return false;
-        if (!ToIris(e, entryEye + dw * 1e-3f, dw, e.nA, out pIris, out var T2, out _, out _)) return false;
-        T = (1 - Fresnel(ci, 1f, e.nA)) * T2; return true;
+        if (!Refract(d, nW, 1f, e.nTear, out var dw)) return false;                                     // tear water n 1.327 (950 nm)
+        if (!ToIris(e, entryEye + dw * 1e-3f, dw, e.nTear, out pIris, out var T2, out _, out _)) return false;
+        T = (1 - Fresnel(ci, 1f, e.nTear)) * T2; return true;
     }
 
     // photon map on the iris (uv grid N x N): returns E (with occluders as requested) and E0 (none)

@@ -56,6 +56,10 @@ public class ShadowMatchJob : IIrisJob
         // "curlup" = each strand leaves the lash line pointing forward, lashTakeoffDeg below horizontal, and bends on a
         // circular arc to lashTipDeg above horizontal at the tip; "droop" = the old drooping strands (lashDroopDeg, lashCurl)
         public string lashShape = "curlup"; public float lashTakeoffDeg = 15f, lashTipDeg = 35f, lashRowDepth = 0.8f, lashCentralBoost = 0.3f; public int lashRows = 5;
+        // lash direction along the lid (2026-12-21, BN f531: nasal lashes hang down across the fissure, measured lash-line
+        // orientation -70 deg in the image vs +15..+30 centrally): towards the nasal end the take-off/tip angles and an
+        // extra nasal yaw blend in (smoothstep over the nasal part of the lid, |xn| from lashNasalFrom to 1)
+        public float lashNasalTakeoffDeg = 15f, lashNasalTipDeg = 35f, lashNasalYawDeg = 0f, lashNasalFrom = 0.2f;
         public int lashStrands = 130; public float lashStrandLen = 9f, lashStrandWidth = 0.09f, lashDroopDeg = 30f, lashCurl = 0.25f;                              // NIR mean free path in skin, mm (random-walk SSS in the path tracer)
         public float pupilFrac = 0.57f;                             // physical pupil / iris radius (cornea magnifies ~1.13x)
         public string variants = "full,nolash,nolid,flat,occluder";
@@ -67,9 +71,11 @@ public class ShadowMatchJob : IIrisJob
         public float gazeDownDeg = 0f;                               // per-frame gaze (holdout f924: looking down)
         public bool marginOn = false;                                // upper lid margin block + tear meniscus (LidMargin)
         public float marginThick = 1.75f, marginRound = 0.3f, menH = 0.25f, menR = 0.32f;
-        public bool menOn = true; public float marginTilt = 0f;
+        public bool menOn = false; public float marginTilt = 0f;   // meniscus default OFF (fails the 2D brightness-map test, 2026-12-21)
         public float marginAlbedo = -1f, marginSmooth = 0.5f;
-        public bool roomOn = true;                                   // the room (RoomBuilder): shaded incandescent lamp in the corner left of the door, ON by default (Valentin 2026-12-21)       // lid-margin face material: < 0 = the skin material; else a wet, darker margin (NIR albedo, smoothness)                                    // tear meniscus (Valentin 2026-12-21: dropped -> false)
+        public bool roomOn = true;
+        public bool lashInTrace = true, lashInCamera = true;
+        public float limbusSoftMm = 0.4f;                             // soft limbus half-width (real limbus: ~0.5-1 mm transition)          // separate the two lash effects: shadowing LED light (forward trace) / occluding the camera (raster + camera rays)                                   // the room (RoomBuilder): shaded incandescent lamp in the corner left of the door, ON by default (Valentin 2026-12-21)       // lid-margin face material: < 0 = the skin material; else a wet, darker margin (NIR albedo, smoothness)                                    // tear meniscus (Valentin 2026-12-21: dropped -> false)
         public bool glints = true;                                   // analytic LED glints (cornea + meniscus) on every raster frame
         // in-process sweep (ray-traced quick pass, metrics in C#): LED distance along the glint rays x variants; then stop
         public bool sweep = false;
@@ -446,7 +452,7 @@ public class ShadowMatchJob : IIrisJob
             pupT.GetComponent<MeshRenderer>().sharedMaterial = isFW ? black : pupMatLit;
             if (scanS != null && scanS.iris != null) scanS.iris.GetComponent<MeshRenderer>().sharedMaterial = isFW ? black : irisMatLit;
             if (pt != null) pt.enable.Override(isPT);
-            lashMf.GetComponent<MeshRenderer>().enabled = vb != "nolash" && vb != "nolid";
+            lashMf.GetComponent<MeshRenderer>().enabled = vb != "nolash" && vb != "nolid" && a.lashInCamera;
             st.SetHeadVisible(vb != "nolid");
             foreach (var r in st.headRoot.GetComponentsInChildren<MeshRenderer>()) if (r != lashMf.GetComponent<MeshRenderer>()) r.enabled = vb != "nolid";
             if (marginGo != null) marginGo.SetActive(vb != "nolid");
@@ -554,7 +560,7 @@ public class ShadowMatchJob : IIrisJob
     {
         // occluder layers: head (opaque), lashes (partial), goggle shell (opaque)
         var headCol = st.head.GetComponent<MeshCollider>(); headCol.gameObject.layer = ForwardIris.LayerHead;
-        var lc = lashMf.GetComponent<MeshCollider>(); if (lc == null) lc = lashMf.gameObject.AddComponent<MeshCollider>(); lc.sharedMesh = lashMf.sharedMesh; lashMf.gameObject.layer = ForwardIris.LayerLash;
+        var lc = lashMf.GetComponent<MeshCollider>(); if (lc == null) lc = lashMf.gameObject.AddComponent<MeshCollider>(); lc.sharedMesh = DoubleSided(lashMf.sharedMesh); lashMf.gameObject.layer = ForwardIris.LayerLash;   // double-sided: thin strands are hit from both sides (was single-sided: lashes missed by most rays)
         var gog = root.Find("Goggles");
         if (gog != null) foreach (var r in gog.GetComponentsInChildren<MeshRenderer>()) if (r.enabled && r.GetComponent<MeshFilter>() != null)
                 { var mc = r.GetComponent<MeshCollider>(); if (mc == null) mc = r.gameObject.AddComponent<MeshCollider>(); mc.sharedMesh = r.GetComponent<MeshFilter>().sharedMesh; r.gameObject.layer = ForwardIris.LayerShell; }
@@ -564,8 +570,9 @@ public class ShadowMatchJob : IIrisJob
         float[] power = { a.cdNasal / a.cdTemporal, 1f };
         int N = a.fwGrid; var E = new float[N * N]; var E0 = new float[N * N];
         bool lashes = vb != "nolash" && vb != "nolid", lid = vb != "nolid";
+        bool lashTr = lashes && a.lashInTrace, lashCam = lashes && a.lashInCamera;
         int it = 0;
-        foreach (var k in ForwardIris.Trace(e, ledsEye, power, a.ledR, a.beamHalfDeg, a.fwPhotons, N, lashes, lid, E, E0, new System.Random(5), a.aimUpMm))
+        foreach (var k in ForwardIris.Trace(e, ledsEye, power, a.ledR, a.beamHalfDeg, a.fwPhotons, N, lashTr, lid, E, E0, new System.Random(5), a.aimUpMm))
         { if ((it++ & 7) == 0) ctx.Progress(0.5f, $"forward trace {vb}: {k}"); yield return 0; }
         // the room lamp: the same photon map, ~isotropic shade (radius = shade radius), intensity in temporal-LED units
         // from the measured 10 lux at the forehead (RoomParams.LampTraceIntensity, hot-mirror NIR transmission included)
@@ -574,7 +581,7 @@ public class ShadowMatchJob : IIrisJob
         {
             var lampEye = st.eye.InverseTransformPoint(room.transform.TransformPoint(room.lampPosition));
             float Ilamp = room.LampTraceIntensity(lampEye.magnitude);
-            foreach (var k in ForwardIris.Trace(e, new[] { lampEye }, new[] { Ilamp }, room.shadeDiameter / 2, 89.5f, a.fwPhotons, N, lashes, lid, E, E0, new System.Random(6), a.aimUpMm))
+            foreach (var k in ForwardIris.Trace(e, new[] { lampEye }, new[] { Ilamp }, room.shadeDiameter / 2, 89.5f, a.fwPhotons, N, lashTr, lid, E, E0, new System.Random(6), a.aimUpMm))
             { if ((it++ & 7) == 0) ctx.Progress(0.55f, $"forward trace lamp {vb}: {k}"); yield return 0; }
             Debug.Log($"ForwardIris: room lamp at {lampEye} mm (Eye frame), intensity {Ilamp:G4} temporal-LED units ({room.bulb})");
         }
@@ -610,11 +617,13 @@ public class ShadowMatchJob : IIrisJob
                 var o = st.eye.InverseTransformPoint(ray.origin); var d = st.eye.InverseTransformDirection(ray.direction).normalized;
                 if (!ForwardIris.ToIris(e, o, d, out var pI, out var T, out var cosA, out var tA)) continue;
                 var pA = st.eye.TransformPoint(o + d * tA);
-                float occ = ForwardIris.PathTo(ray.origin, pA, lashes, lid, e.lashT, out bool water, out var wh); if (occ <= 0) continue;
+                float occ = ForwardIris.PathTo(ray.origin, pA, lashCam, lid, e.lashT, out bool water, out var wh); if (occ <= 0) continue;
                 if (water && !ForwardIris.ThroughWater(e, wh, ray.direction, out pI, out T, out _)) continue;
-                var r2 = new Vector2(pI.x, pI.y).magnitude; if (r2 > st.irisR * 1.08f) continue;
+                var r2 = new Vector2(pI.x, pI.y).magnitude; if (r2 > st.irisR * a.irisDiscScale) continue;
                 var uv = ForwardIris.Uv(e, pI);
                 float albedo = ForwardIris.InPupil(e, pI) ? a.pupilAlbedo : Alb(uv);
+                // soft limbus: the iris albedo blends into the sclera's over +-limbusSoftMm around the limbus radius
+                if (a.limbusSoftMm > 0 && !ForwardIris.InPupil(e, pI)) albedo = Mathf.Lerp(albedo, a.scleraAlbedo, Mathf.SmoothStep(0, 1, Mathf.InverseLerp(st.irisR - a.limbusSoftMm, st.irisR + a.limbusSoftMm, r2)));
                 float Eir = a.indirectOn ? ForwardIris.Sample(Eb, N, uv) * eDirScale + a.indirectGain * ForwardIris.Sample(Eind, Ni, uv) : ForwardIris.Sample(Eb, N, uv);
                 add[y * a.width + x] = occ * T * albedo * Eir;
             }
@@ -929,7 +938,10 @@ public class ShadowMatchJob : IIrisJob
                 float xn = (root.x - xmid) / xh; L = a.lashStrandLen * (1f + a.lashCentralBoost * (1f - xn * xn)) / (1f + a.lashCentralBoost * 0.66f) * (0.85f + 0.3f * (float)rng.NextDouble());
                 root += new Vector3(0, -0.15f * row / Mathf.Max(1, a.lashRows - 1), a.lashRowDepth * row / Mathf.Max(1, a.lashRows - 1));
                 float yawC = (float)(rng.NextDouble() * 2 - 1) * 10f * Mathf.Deg2Rad + xn * 25f * Mathf.Deg2Rad;              // fan out toward the canthi
-                float th0 = -(a.lashTakeoffDeg + (float)(rng.NextDouble() * 2 - 1) * 8f), th1 = a.lashTipDeg + (float)(rng.NextDouble() * 2 - 1) * 12f;
+                float wN = xn < 0 ? Mathf.SmoothStep(0, 1, Mathf.InverseLerp(a.lashNasalFrom, 1f, -xn)) : 0f;   // nasal = -x (left eye)
+                float tk = Mathf.Lerp(a.lashTakeoffDeg, a.lashNasalTakeoffDeg, wN), tp = Mathf.Lerp(a.lashTipDeg, a.lashNasalTipDeg, wN);
+                yawC -= wN * a.lashNasalYawDeg * Mathf.Deg2Rad;
+                float th0 = -(tk + (float)(rng.NextDouble() * 2 - 1) * 8f), th1 = tp + (float)(rng.NextDouble() * 2 - 1) * 12f;
                 Vector3 Dir(float thDeg) { float th = thDeg * Mathf.Deg2Rad; return new Vector3(Mathf.Sin(yawC) * Mathf.Cos(th), Mathf.Sin(th), -Mathf.Cos(yawC) * Mathf.Cos(th)); }
                 int b0 = V.Count; var pc = root;
                 for (int sgi = 0; sgi <= segs; sgi++)
@@ -963,6 +975,12 @@ public class ShadowMatchJob : IIrisJob
     }
     [Serializable] class BuildInfo { public float irisZ, irisR, apexR; }
     static Color Gray(float v) => new Color(v, v, v, 1);
+    static Mesh DoubleSided(Mesh m)
+    {
+        var d = new Mesh { indexFormat = IndexFormat.UInt32, name = m.name + "_2sided" }; d.SetVertices(m.vertices); var t = m.triangles; var t2 = new List<int>(t);
+        for (int i = 0; i < t.Length; i += 3) t2.AddRange(new[] { t[i], t[i + 2], t[i + 1] });
+        d.SetTriangles(t2, 0); d.RecalculateBounds(); return d;
+    }
 
     // lash cards = connected components of the lash mesh. Upper-lid cards (root above the eye centre): rotated toward
     // -y (down) about the axis cross(dir, down) by tiltDeg, scaled by lashLength about the root, duplicated lashDup
