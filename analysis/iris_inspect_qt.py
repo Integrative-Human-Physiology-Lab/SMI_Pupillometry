@@ -58,6 +58,47 @@ def illum_view(gray,mode,sigma=10):
     cv2.putText(out,"gradient arrows: toward brighter, red = steep, yellow = gentle",(20,30),cv2.FONT_HERSHEY_SIMPLEX,0.8,(255,255,255),2)
     return out
 
+EV_DARK=40     # pixels darker than this in BOTH frames (pupil interior) carry only sensor/compression noise
+EV_ABS=6.0    # minimum absolute grey-level change for an event (dark/compression noise floor)
+LOG_OFS=12.0  # grey-level offset before log (keeps the dark pupil / shadow noise from exploding)
+
+def log_events(g,gprev,thr):
+    """Event-camera emulation (Afshar et al., IEEE Sens J 2020; arXiv 2001.02060): ON/OFF where log brightness changed by > thr."""
+    d=np.log(g.astype(np.float32)+LOG_OFS)-np.log(gprev.astype(np.float32)+LOG_OFS)
+    d=cv2.GaussianBlur(d,(0,0),1.0)                  # 1 px blur against H.264 block/ringing noise
+    a=cv2.GaussianBlur(g.astype(np.float32)-gprev.astype(np.float32),(0,0),1.0)
+    big=np.abs(a)>=EV_ABS                            # dark-noise floor: also require an absolute change (grey levels)
+    big&=np.maximum(cv2.GaussianBlur(g,(0,0),2),cv2.GaussianBlur(gprev,(0,0),2))>=EV_DARK   # inside the pupil in both frames: no events
+    return (d>thr)&big, (d<-thr)&big
+
+def event_view(g,gprev,thr,k):
+    out=(cv2.cvtColor(g,cv2.COLOR_GRAY2BGR)*0.35).astype(np.uint8)
+    if gprev is None or gprev.shape!=g.shape:
+        cv2.putText(out,"delta events: frame -%d not in memory; step/play forward a few frames"%k,(20,30),cv2.FONT_HERSHEY_SIMPLEX,0.8,(255,255,255),2); return out
+    on,off=log_events(g,gprev,thr); out[on]=(0,230,0); out[off]=(0,0,255)
+    cv2.putText(out,"delta events vs %d frame(s) back, |dlog I|>%.2f & |dI|>=6: ON (brighter) green, OFF (darker) red; static lighting cancels; %d ON / %d OFF"
+                %(k,thr,int(on.sum()),int(off.sum())),(20,30),cv2.FONT_HERSHEY_SIMPLEX,0.6,(255,255,255),2)
+    return out
+
+def timesurf_view(ts,pol,i,tau,g):
+    """Exponentially decaying time surface (Afshar et al., Front Neurosci 2019; arXiv 1603.04223), signed by polarity."""
+    out=(cv2.cvtColor(g,cv2.COLOR_GRAY2BGR)*0.25).astype(np.uint8)
+    if ts is None or ts.shape!=g.shape:
+        cv2.putText(out,"time surface: play forward to build it",(20,30),cv2.FONT_HERSHEY_SIMPLEX,0.8,(255,255,255),2); return out
+    v=np.exp(-(i-ts)/float(tau)); v[ts<0]=0
+    out[...,1]=np.maximum(out[...,1],(255*v*(pol>0)).astype(np.uint8)); out[...,2]=np.maximum(out[...,2],(255*v*(pol<0)).astype(np.uint8))
+    cv2.putText(out,"time surface: brightness = how recently a pixel changed (decay %d frames); green brighter, red darker"%tau,(20,30),cv2.FONT_HERSHEY_SIMPLEX,0.6,(255,255,255),2)
+    return out
+
+def loggrad_view(g,sigma):
+    """Spatial gradient of log brightness: an illumination field multiplies the image, so in log it adds and its slow
+    gradient is small; reflectance edges (pupil margin) keep their RELATIVE contrast even inside the lid shadow."""
+    L=np.log(cv2.GaussianBlur(g.astype(np.float32),(0,0),max(1.0,sigma/5.0))+LOG_OFS)
+    gx=cv2.Sobel(L,cv2.CV_32F,1,0,ksize=3); gy=cv2.Sobel(L,cv2.CV_32F,0,1,ksize=3); m=np.hypot(gx,gy)
+    out=cv2.applyColorMap(np.clip(m/np.percentile(m,99.5)*255,0,255).astype(np.uint8),cv2.COLORMAP_INFERNO)
+    cv2.putText(out,"log-gradient: edge strength relative to local brightness (shadowed edges count as much as lit ones)",(20,30),cv2.FONT_HERSHEY_SIMPLEX,0.6,(255,255,255),2)
+    return out
+
 def _lash_suppress(band,L=7,p=2):
     """He 2009 step 2: 1-D horizontal rank-p filter. Each pixel becomes the p-th BRIGHTEST of the L pixels
     in its row window (Fig. 8a: 104 80 51 5 6 53 121 -> 104). Eyelashes are thin, near-vertical dark
@@ -874,12 +915,20 @@ class Main(W.QMainWindow):
         self.cbDelta=W.QCheckBox("flatten Δ heatmap"); self.cbDelta.setToolTip("red = brightened, blue = darkened by flatten")
         for c in (self.cbMiss,self.cbLid,self.cbCen,self.cbShowCtrs,self.cbShowAlt,self.cbShowLimb,self.cbStuck,self.cbShow3d,self.cbShowSam,self.cbShowGlare,self.cbDelta):
             c.stateChanged.connect(self.redraw); self._add(f6,None,c)
-        self.cbIllum=W.QComboBox(); self.cbIllum.addItems(["image","brightness map (false colour)","gradient arrows (toward brighter)","gradient strength"])
+        self.cbIllum=W.QComboBox(); self.cbIllum.addItems(["image","brightness map (false colour)","gradient arrows (toward brighter)","gradient strength",
+                                                            "Δ events: log change vs k frames back (ON green / OFF red)",
+                                                            "time surface (recent events, fading)","log-gradient (lighting-normalised edges)"])
         self.cbIllum.setToolTip("Illumination views of the raw frame, display only: slow brightness field, its direction and steepness.\n"
                                 "Pupil (<40) and glare (>235) are masked before smoothing.")
         self.cbIllum.currentIndexChanged.connect(self.redraw); self._add(f6,"illumination view",self.cbIllum)
         self.spIllumSig=W.QSpinBox(); self.spIllumSig.setRange(2,60); self.spIllumSig.setValue(10); self.spIllumSig.setSuffix(" px smoothing")
         self.spIllumSig.valueChanged.connect(self.redraw); self._add(f6,"illumination σ",self.spIllumSig)
+        self.spEvGap=W.QSpinBox(); self.spEvGap.setRange(1,8); self.spEvGap.setValue(1); self.spEvGap.setSuffix(" frames back")
+        self.spEvThr=W.QDoubleSpinBox(); self.spEvThr.setRange(0.02,1.0); self.spEvThr.setSingleStep(0.02); self.spEvThr.setValue(0.15)
+        self.spEvThr.setToolTip("event threshold on |Δ log brightness| (0.15 ≈ 16 % change); raise it above the H.264 flicker")
+        self.spEvTau=W.QSpinBox(); self.spEvTau.setRange(1,120); self.spEvTau.setValue(15); self.spEvTau.setSuffix(" frames decay")
+        for lab,w_ in (("Δ events: gap",self.spEvGap),("Δ events: threshold",self.spEvThr),("time surface: decay",self.spEvTau)):
+            w_.valueChanged.connect(self.redraw); self._add(f6,lab,w_)
         sv.addWidget(g6)
         gU=section("UNITY MODEL  (lid shadow + glints; default OFF)"); fU=W.QFormLayout(gU)
         self.cbModelShadow=W.QCheckBox("model shadow overlay (red x = excluded, orange = undone, grey = no model)")
@@ -1875,7 +1924,18 @@ class Main(W.QMainWindow):
         for j in range(max(0,i-n),i):
             gj=self.frame(j)
             if gj is not None:
+                self._remember(j,gj)
                 self.det.detect(cv2.resize(gj,None,fx=SCALE,fy=SCALE,interpolation=cv2.INTER_AREA))
+    def _remember(self,i,g):
+        """Short frame history for the temporal (event / time-surface) views; also keeps the time surface current."""
+        h=self.__dict__.setdefault('_hist',{}); h[i]=g
+        for k in [k for k in h if k<i-12 or k>i+12]: del h[k]
+        thr=self.spEvThr.value() if hasattr(self,'spEvThr') else 0.15
+        if getattr(self,'_tsLast',None)==i-1 and getattr(self,'_ts',None) is not None and (i-1) in h and h[i-1].shape==g.shape:
+            on,off=log_events(g,h[i-1],thr); self._ts[on|off]=i; self._tsPol[on]=1; self._tsPol[off]=-1
+        elif getattr(self,'_tsLast',None)!=i:
+            self._ts=np.full(g.shape,-1e9,np.float32); self._tsPol=np.zeros(g.shape,np.int8)
+        self._tsLast=i
     def goto(self,i):
         if self.cap is None: return
         if self.playing and i>self.n-1:                # playing past the last frame: stop (2026-12-20)
@@ -1889,6 +1949,7 @@ class Main(W.QMainWindow):
             if self.playing: self.togglePlay()
             self.lblStat.setText("frame %d cannot be decoded: staying on frame %d (end of the readable video)"%(i,prev)); return
         self._followTimeline(i)                        # the settings in effect at this frame
+        self._remember(i,g)
         self.cur=g; self.redraw()
         self.slFrame.blockSignals(True); self.slFrame.setValue(i); self.slFrame.blockSignals(False)
         self.lblFrame.setText("frame %d / last %d"%(i,self.n-1)); self._drawTimeline()   # both 0-based
@@ -1922,6 +1983,11 @@ class Main(W.QMainWindow):
             d=a.get('img',self.cur).astype(np.int16)-self.cur.astype(np.int16)
             vis=cv2.applyColorMap(np.clip(d+128,0,255).astype(np.uint8),cv2.COLORMAP_JET)
             cv2.putText(vis,"flatten change: red=brightened  green=none  blue=darkened",(20,30),cv2.FONT_HERSHEY_SIMPLEX,0.7,(255,255,255),2)
+        elif self.cbIllum.currentIndex()>=4:           # Afshar-style temporal / log views (display only)
+            m=self.cbIllum.currentIndex(); h=getattr(self,'_hist',{}); k=self.spEvGap.value()
+            if m==4: vis=event_view(self.cur,h.get(self.fi-k),self.spEvThr.value(),k)
+            elif m==5: vis=timesurf_view(getattr(self,'_ts',None),getattr(self,'_tsPol',None),self.fi,self.spEvTau.value(),self.cur)
+            else: vis=loggrad_view(self.cur,self.spIllumSig.value())
         elif self.cbIllum.currentIndex()>0:            # illumination views (display only): brightness / gradient maps
             vis=illum_view(self.cur,self.cbIllum.currentIndex(),self.spIllumSig.value())
         else:
