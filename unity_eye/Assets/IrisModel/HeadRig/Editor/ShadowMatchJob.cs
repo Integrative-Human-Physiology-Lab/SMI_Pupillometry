@@ -317,6 +317,20 @@ public class ShadowMatchJob : IIrisJob
         var lashMf = st.lashes; var lashMesh = UnityEngine.Object.Instantiate(lashMf.sharedMesh);
         st.lashRest = null;                                             // freeze the lid-followed lashes
         if (a.lashMode == "strands") Strands(lashMesh, a, out o.lashCards, out o.lashCardsAfter);
+        // the model's lash ROOT line in picture px (for lash_matcher --root-line): the upper-lash roots, projected
+        if (LastLashRoots.Count > 1)
+        {
+            var rtR = new RenderTexture(a.width, a.height, 24); var prevR = cam.targetTexture; cam.targetTexture = rtR;
+            var inv2 = System.Globalization.CultureInfo.InvariantCulture; var pts = new List<string>();
+            foreach (var rl in LastLashRoots)
+            {
+                var sp = cam.WorldToScreenPoint(lashMf.transform.TransformPoint(rl)); if (sp.z <= 0) continue;
+                float xp = (W0 - 1) - sp.x * W0 / a.width, yp = H0 - sp.y * H0 / a.height;   // mirrored picture coordinates
+                pts.Add($"[{xp.ToString("F1", inv2)},{yp.ToString("F1", inv2)}]");
+            }
+            cam.targetTexture = prevR; rtR.Release();
+            File.WriteAllText(Path.Combine(a.outDir, a.tag + "_lashroots.json"), "[" + string.Join(",", pts) + "]");
+        }
         else LashEdit(lashMesh, a, out o.lashCards, out o.lashCardsAfter);
         lashMf.sharedMesh = lashMesh;
         var lm = new Material(lashMf.GetComponent<MeshRenderer>().sharedMaterial);
@@ -927,6 +941,7 @@ public class ShadowMatchJob : IIrisJob
     // upper lashes as hair strands (RIT-Eyes uses strands): roots along the upper lid margin (from Gawain's upper card
     // roots, interpolated in x), each a thin camera-facing ribbon tapering to the tip, leaving forward (-z) and drooping
     // down by lashDroopDeg, with a slight curl; lower cards kept.
+    public static List<Vector3> LastLashRoots = new List<Vector3>();   // upper-lash root points of the last Strands (lash-mesh local)
     static void Strands(Mesh m, In a, out int nCardsIn, out int nOut)
     {
         var v = m.vertices; var t = m.triangles; var uvIn = m.uv;
@@ -939,7 +954,7 @@ public class ShadowMatchJob : IIrisJob
         var rootOf = groups.ToDictionary(kv => kv.Key, kv => v[kv.Value.OrderBy(i => v[i].magnitude).First()]);
         for (int i = 0; i < t.Length; i += 3) { var r = rootOf[Find(t[i])]; if (r.y <= 1.0f) keepTris.AddRange(new[] { t[i], t[i + 1], t[i + 2] }); }
         foreach (var kv in rootOf) if (kv.Value.y > 1.0f) roots.Add(kv.Value);
-        roots = roots.OrderBy(r => r.x).ToList();
+        roots = roots.OrderBy(r => r.x).ToList(); LastLashRoots = new List<Vector3>(roots);
         var V = new List<Vector3>(v); var UV = new List<Vector2>(uvIn.Length == v.Length ? uvIn : new Vector2[v.Length]); var T = new List<int>(keepTris);
         var rng = new System.Random(11);
         int segs = 10;

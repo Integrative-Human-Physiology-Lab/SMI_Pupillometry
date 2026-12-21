@@ -161,7 +161,9 @@ def ridge_maps(sub, px_mm):
 
 
 # ----------------------------------------------------------------------------------------------- main measurement
-def measure(g, T, out=None, title=""):
+def measure(g, T, out=None, title="", root_line=None, black_level=6):
+    """root_line: optional [[x, y], ...] picture px (e.g. the KNOWN lash line of a rendered model frame) used instead
+    of the detected one; black_level: grey at or below which a pixel counts as outside the picture (default 6)."""
     H, W = g.shape
     cx, cy = map(float, T['pupil_centre_px'])
     Rl = float(T['limbus_radius_px']); px_mm = Rl / LIMBUS_MM
@@ -169,10 +171,14 @@ def measure(g, T, out=None, title=""):
     nasal_right = bool(T.get('nasal_is_image_right', True))
     lid_line = T.get('lid_line')
     if isinstance(lid_line, str): lid_line = json.loads(lid_line)
-    cols = np.where(g.mean(0) > 6)[0]
+    cols = np.where(g.mean(0) > black_level)[0]
     x_lim = (int(cols[0]), int(cols[-1])) if len(cols) else (0, W - 1)
 
-    xs, ys, strength = detect_root_line(g, cx, cy, rp, Rl, px_mm, lid_line, x_lim)
+    if root_line is not None:
+        rl = np.asarray(root_line, float); rl = rl[np.argsort(rl[:, 0])]
+        xs = np.arange(int(max(x_lim[0], rl[0, 0])), int(min(x_lim[1], rl[-1, 0])) + 1).astype(float); ys = np.interp(xs, rl[:, 0], rl[:, 1])
+    else:
+        xs, ys, strength = detect_root_line(g, cx, cy, rp, Rl, px_mm, lid_line, x_lim)
     P = resample_line(xs, ys, 1.0)
     Ps = ndi.gaussian_filter1d(P, 1.2 * px_mm, axis=0, mode='nearest')                    # normals from a ~1 mm-smoothed line
     tg = np.gradient(Ps, axis=0); tg /= np.linalg.norm(tg, axis=1, keepdims=True) + 1e-9   # toward +x
@@ -217,7 +223,7 @@ def measure(g, T, out=None, title=""):
         c_ = ii[len(ii) // 2]; room = 0.0
         while room < LMAX_MM * px_mm:
             q_ = P[c_] + (room + 2) * nrm[c_]
-            if not (0 <= q_[0] < W and 0 <= q_[1] < H) or g[int(q_[1]), int(q_[0])] <= 6: break
+            if not (0 <= q_[0] < W and 0 <= q_[1] < H) or g[int(q_[1]), int(q_[0])] <= black_level: break
             room += 2
         seg['room_above_mm'] = round(room / px_mm, 2)
         if room < 1.0 * px_mm:
@@ -418,10 +424,13 @@ def summarize(segs):
                 hanging_dir_nasal_deg=f(nas, 'hanging_dir_deg'))
 
 
-def main(frame_p, target_p, out):
+def main(frame_p, target_p, out, root_line=None, black_level=6):
     g = cv2.imread(frame_p, 0)
     T = json.load(open(target_p))
-    res, _ = measure(g, T, out, title=os.path.basename(out))
+    rl = None
+    if root_line:   # a JSON file: [[x, y], ...] or {"root_line_px": [...]} (e.g. a previous lash_matcher output)
+        J = json.load(open(root_line)); rl = J["root_line_px"] if isinstance(J, dict) else J
+    res, _ = measure(g, T, out, title=os.path.basename(out), root_line=rl, black_level=black_level)
     res['frame'] = frame_p; json.dump(res, open(out + '.json', 'w'), indent=1)
     for s in res['segments']: print(s)
     print(res['summary'])
@@ -432,4 +441,9 @@ if __name__ == '__main__':
         from lash_batch import run_batch
         run_batch(sys.argv[2])
     else:
-        main(sys.argv[1], sys.argv[2], sys.argv[3])
+        import argparse
+        ap = argparse.ArgumentParser(description="lash matcher: frame.png target.json out_prefix")
+        ap.add_argument("frame"); ap.add_argument("target"); ap.add_argument("out")
+        ap.add_argument("--root-line", default=None, help="JSON with the known root (lash) line [[x,y],...] or a lash_matcher output (root_line_px)")
+        ap.add_argument("--black-level", type=float, default=6, help="grey <= this counts as outside the picture (default 6)")
+        A = ap.parse_args(); main(A.frame, A.target, A.out, A.root_line, A.black_level)
