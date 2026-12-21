@@ -47,7 +47,7 @@ public class IrisMorph : MonoBehaviour
     public float[] fourierA = new float[7] { 2f, 0, 0, 0, 0, 0, 0 };
     public float[] fourierPhaseDeg = new float[7];
     public float[] profile360 = new float[0];
-    [Tooltip("display gain on the profile's deviation from its mean (1 = physical)")] public float profileGain = 1f;
+    [Tooltip("EXAGGERATION of the profile's deviation from its mean: 1 = the measured (physical) shape; > 1 is NOT physical and must be labelled as such wherever shown")] public float profileGain = 1f;
     public int sectors = 12; public float[] sphincter = new float[12], dilator = new float[12];
     public float sectorKappa = 6f, sphincterGain = 0.45f, dilatorGain = 0.6f, sphincterReachMm = 1.0f;
     [Tooltip("max |r - mean| as a fraction of the mean (tissue continuity: no extreme lobes)")] public float maxLobe = 0.35f;
@@ -202,6 +202,49 @@ public class IrisProfileSeries
             for (int i = 0; i < nF; i++) { s.R[i] = new float[nA]; for (int a = 0; a < nA; a++) s.R[i][a] = br.ReadSingle(); }
             return s;
         }
+    }
+    // Physiological sanity check (keep in sync with scripts/py/prf_check.py): 1 margin within the iris (0.5 mm .. limbus - 0.5);
+    // 2 smooth in angle (residual after a Fourier fit to k = 8: RMS <= 2 %, max <= 5 % of mean r; <= 5 % of frames may fail);
+    // 3 no jumps (frame-to-frame SHAPE change > 5 x its noise floor, or mean-radius change > 3 mm/s and > 5 x its floor);
+    // 4 <= 20 % held (unmeasured, filled) frames. Noise floors = medians over non-held frames.
+    public bool Check(out string report, float limbusMm = 5.85f)
+    {
+        int nF = R.Length, nA = R[0].Length; float rmin = float.MaxValue, rmax = float.MinValue; int rough = 0;
+        var m = new float[nF]; const int K = 8;
+        for (int i = 0; i < nF; i++)
+        {
+            float s = 0; foreach (var v in R[i]) { s += v; rmin = Mathf.Min(rmin, v); rmax = Mathf.Max(rmax, v); if (float.IsNaN(v)) rmin = -1; }
+            m[i] = s / nA;
+            // Fourier fit up to K
+            var fit = new float[nA];
+            for (int k = 0; k <= K; k++)
+            {
+                float c = 0, sn = 0; for (int a = 0; a < nA; a++) { float ph = 2 * Mathf.PI * k * a / nA; c += R[i][a] * Mathf.Cos(ph); sn += R[i][a] * Mathf.Sin(ph); }
+                float w = (k == 0 ? 1f : 2f) / nA; for (int a = 0; a < nA; a++) { float ph = 2 * Mathf.PI * k * a / nA; fit[a] += w * (c * Mathf.Cos(ph) + sn * Mathf.Sin(ph)); }
+            }
+            float e2 = 0, emax = 0; for (int a = 0; a < nA; a++) { float e = R[i][a] - fit[a]; e2 += e * e; emax = Mathf.Max(emax, Mathf.Abs(e)); }
+            if (Mathf.Sqrt(e2 / nA) > 0.02f * m[i] || emax > 0.05f * m[i]) rough++;
+        }
+        var ds = new float[nF - 1]; var dm = new float[nF - 1]; var held = new bool[nF - 1]; var dl = new List<float>(); var dml = new List<float>();
+        for (int i = 0; i + 1 < nF; i++)
+        {
+            float s2 = 0; for (int a = 0; a < nA; a++) { float d = (R[i + 1][a] - m[i + 1]) - (R[i][a] - m[i]); s2 += d * d; }
+            ds[i] = Mathf.Sqrt(s2 / nA); dm[i] = Mathf.Abs(m[i + 1] - m[i]); held[i] = ds[i] < 1e-6f;
+            if (!held[i]) { dl.Add(ds[i]); dml.Add(dm[i]); }
+        }
+        float Med(List<float> l) { if (l.Count == 0) return 0; l.Sort(); return l[l.Count / 2]; }
+        float nf = Med(dl), nfm = Med(dml); int jumps = 0, nHeld = 0; var jt = new List<string>();
+        for (int i = 0; i + 1 < nF; i++)
+        {
+            if (held[i]) { nHeld++; continue; }
+            float dt = Mathf.Max(1e-3f, t[i + 1] - t[i]);
+            if (ds[i] > 5 * nf || (dm[i] / dt > 3f && dm[i] > 5 * nfm)) { jumps++; if (jt.Count < 5) jt.Add(t[i + 1].ToString("F1")); }
+        }
+        bool within = rmin >= 0.5f && rmax <= limbusMm - 0.5f, smooth = rough <= 0.05f * nF, heldOk = nHeld <= 0.2f * (nF - 1);
+        bool ok = within && smooth && jumps == 0 && heldOk;
+        report = $"{(ok ? "PASS" : "FAIL")}: r {rmin:F2}..{rmax:F2} mm {(within ? "ok" : "OUTSIDE IRIS")}; angle-rough frames {rough}/{nF} {(smooth ? "ok" : "FAIL")}; " +
+                 $"jumps {jumps}{(jumps > 0 ? " at t=" + string.Join(",", jt) + " s" : "")} (shape noise floor {nf:F4} mm); held frames {nHeld}/{nF - 1} {(heldOk ? "ok" : "FAIL")}";
+        return ok;
     }
     public float[] At(float time)
     {

@@ -13,7 +13,7 @@ using UnityEngine.Rendering.HighDefinition;
 public class IrisMorphMovieJob : IIrisJob
 {
     [Serializable] class In { public string model = ""; public string outDir = ""; public int frames = 120, framesFront = 60, width = 1280, height = 720;
-        public string profile = ""; public float tStart = -5f, tEnd = 20f, profileGain = 1f; }   // measured margin profile (.prf) drives the morph (asymmetric)
+        public string profile = ""; public float tStart = -5f, tEnd = 20f, profileGain = 1f; public bool allowExaggeration = false, allowUnchecked = false; }   // gain > 1 is NOT physical: refused unless allowExaggeration (and then labelled); profiles must pass IrisProfileSeries.Check unless allowUnchecked   // measured margin profile (.prf) drives the morph (asymmetric)
     public string Kind => "iris_morph_movie";
 
     public IEnumerator Run(JobContext ctx)
@@ -31,6 +31,10 @@ public class IrisMorphMovieJob : IIrisJob
         fill.transform.position = st.eye.TransformPoint(new Vector3(0, 15, -40));
         int n = 0;
         IrisProfileSeries ser = string.IsNullOrEmpty(a.profile) ? null : IrisProfileSeries.Load(a.profile);
+        if (a.profileGain > 1f && !a.allowExaggeration) { UnityEngine.Object.DestroyImmediate(fill); ctx.Result("{\"error\":\"profileGain > 1 is an exaggeration (not physical); set allowExaggeration and label the output\"}"); yield break; }
+        string chk = "";
+        if (ser != null && !ser.Check(out chk) && !a.allowUnchecked) { UnityEngine.Object.DestroyImmediate(fill); ctx.Result("{\"error\":\"profile fails the physiological sanity check: " + chk.Replace("\"", "'") + "\"}"); yield break; }
+        if (ser != null) File.WriteAllText(Path.Combine(a.outDir, "profile_check.txt"), chk + (a.profileGain > 1f ? $"\nEXAGGERATED x{a.profileGain:g} (not physical)" : "\ndeviation x1 (measured)"));
         var times = new System.Collections.Generic.List<float>();
         void Drive(float u, bool loop2)   // u in [0,1): radius loop, or the measured profile time series
         {

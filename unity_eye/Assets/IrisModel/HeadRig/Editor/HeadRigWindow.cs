@@ -11,6 +11,7 @@ public class HeadRigWindow : EditorWindow
     static double rebuildAt;
     const string MorphDir = "D:/Komisaruk_Lab/Iris Study/UNITY_HEAD_SPIKE/iris_morph/models";
     static bool playing; static double playT0; static int selModel;
+    bool seriesOk; string seriesChk = "";
     const string ProfDir = "D:/Komisaruk_Lab/Iris Study/UNITY_HEAD_SPIKE/iris_morph/profiles";
     static int selPrf; static IrisProfileSeries series; static string seriesPath; static float profT, profSpeed = 1f; static bool profPlaying; static double profLast;
     static void ProfStep()
@@ -164,12 +165,14 @@ public class HeadRigWindow : EditorWindow
                     if (prfs.Length > 0)
                     {
                         selPrf = EditorGUILayout.Popup("measured profile (subject__condition)", Mathf.Clamp(selPrf, 0, prfs.Length - 1), prfs.Select(System.IO.Path.GetFileNameWithoutExtension).ToArray());
-                        if (series == null || seriesPath != prfs[selPrf]) { series = IrisProfileSeries.Load(prfs[selPrf]); seriesPath = prfs[selPrf]; profT = series != null ? series.t[0] : 0; }
+                        if (series == null || seriesPath != prfs[selPrf]) { series = IrisProfileSeries.Load(prfs[selPrf]); seriesPath = prfs[selPrf]; profT = series != null ? series.t[0] : 0; seriesOk = series != null && series.Check(out seriesChk); morph.profileGain = 1f; }
+                        if (series != null) EditorGUILayout.HelpBox("Sanity check " + seriesChk, seriesOk ? MessageType.Info : MessageType.Warning);
                         if (series != null)
                         {
                             profT = EditorGUILayout.Slider($"time from stimulus onset (s; off at {series.stimOff:F1})", profT, series.t[0], series.t[series.t.Length - 1]);
                             profSpeed = EditorGUILayout.Slider("playback speed (x real time)", profSpeed, 0.1f, 8f);
-                            morph.profileGain = EditorGUILayout.Slider("deviation display gain (1 = physical)", morph.profileGain, 1f, 20f);
+                            morph.profileGain = EditorGUILayout.Slider("EXAGGERATION of deviation (1 = measured; >1 NOT physical)", morph.profileGain, 1f, 20f);
+                            if (morph.profileGain > 1f) EditorGUILayout.HelpBox($"Shape deviation exaggerated x{morph.profileGain:g}: NOT physical - do not use for figures/movies without this label.", MessageType.Warning);
                             morph.profile360 = series.At(profT);
                             if (GUILayout.Button(profPlaying ? "Stop measured profile" : "Play measured profile")) { profPlaying = !profPlaying; EditorApplication.update -= ProfStep; if (profPlaying) { profLast = EditorApplication.timeSinceStartup; EditorApplication.update += ProfStep; } }
                         }
