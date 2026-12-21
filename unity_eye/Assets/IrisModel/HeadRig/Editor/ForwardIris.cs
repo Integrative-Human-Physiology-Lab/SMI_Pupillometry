@@ -22,7 +22,7 @@ public static class ForwardIris
     public const int LayerHead = 11, LayerLash = 12, LayerShell = 13;
     public class Eye
     {
-        public Transform eye, iris; public float R = 7.8f, Q = -0.25f, apex = 13.85f, R2 = 6.5f, thick = 0.55f, hMax = 5.6f;
+        public Transform eye, iris; public float R = 7.8f, Q = -0.25f, apex = 13.85f, R2 = 6.5f, thick = 0.55f, hMax = 6.2f;   /* cornea out to the limbus (was 5.6: photons and camera rays missed the outer ~0.4 mm of the iris -> dark band inside the limbus) */
         public float nC = 1.369f, nA = 1.329f, nTear = 1.327f,   // 950 nm (Navarro 2014 dispersion; tear film 1.327)
                       irisZ, irisRmm, irisRos = 0.22f, uvScale = 1.2f;   // uv = 0.5 + 0.5 (local / irisRos) / uvScale
         public Vector2 pupilC; public float pupilR;

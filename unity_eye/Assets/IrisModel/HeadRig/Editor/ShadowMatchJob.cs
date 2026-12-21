@@ -51,7 +51,7 @@ public class ShadowMatchJob : IIrisJob
         public float emitterRadiance = 30f;                         // path tracing: LEDs are emissive spheres (refracted light needs BSDF-sampled paths)
         public float lashTiltDeg = 20f, lashLength = 1.0f, lashJitterDeg = 8f, lashAlpha = 0.6f, lashGray = 0.1f;
         public int lashDup = 1;
-        public float irisAlbedo = 0.4f, scleraAlbedo = 0.45f,   /* sclera: Vogel 1991 diffuse R > 40 % at 804-1064 nm (was 0.65: saturated) */ skinAlbedo = 0.55f, pupilAlbedo = 0.03f;   // NIR ~940 nm (params_derivation.md)
+        public float irisAlbedo = 0.4f, scleraAlbedo = 0.45f,   /* sclera: Vogel 1991 diffuse R > 40 % at 804-1064 nm (was 0.65: saturated) */ skinAlbedo = 0.55f, pupilAlbedo = 0.015f;   /* fundus return relative to the mean iris irradiance (BN f531: (pupil 13 - black 3)/(iris 83 - 3) x iris albedo 0.12) */   // NIR ~940 nm (params_derivation.md)
         public float skinSssMm = 2.0f;
         public float corneaQ = -0.25f, corneaRmm = 7.8f;            // RIT-Eyes: prolate cornea (asphericity Q), apex radius
         public float tearIor = 1.327f;                              // tear film / meniscus
@@ -59,6 +59,7 @@ public class ShadowMatchJob : IIrisJob
         // lash shape (2026-12-21, measured: 90-160 upper lashes in 5-6 rows, 7-8 mm, longest centrally, curling UP):
         // "curlup" = each strand leaves the lash line pointing forward, lashTakeoffDeg below horizontal, and bends on a
         // circular arc to lashTipDeg above horizontal at the tip; "droop" = the old drooping strands (lashDroopDeg, lashCurl)
+        public int lashSeed = 0;   // strand randomisation (jittered renders for the lash matcher)
         public string lashShape = "curlup"; public float lashTakeoffDeg = 15f, lashTipDeg = 35f, lashRowDepth = 0.8f, lashCentralBoost = 0.3f; public int lashRows = 5;
         // lash direction along the lid (2026-12-21, BN f531: nasal lashes hang down across the fissure, measured lash-line
         // orientation -70 deg in the image vs +15..+30 centrally): towards the nasal end the take-off/tip angles and an
@@ -80,7 +81,8 @@ public class ShadowMatchJob : IIrisJob
         public bool roomOn = true;
         public bool hideTearline = true; public bool hideCaruncle = true;   // Gawain lacrima/caruncle mesh = the flat low-poly wedge at the nasal canthus: hidden by default (2026-12-21 test: smooth canthus without it)   // Gawain's "Eye_left_blur" tearline strip is a real-time blur trick (flat planes over the corners), not anatomy: hidden (showed as a flat triangle + dark wedge at the nasal canthus)
         public bool lashInTrace = true, lashInCamera = true;
-        public float limbusSoftMm = 0.4f;                             // soft limbus half-width (real limbus: ~0.5-1 mm transition)          // separate the two lash effects: shadowing LED light (forward trace) / occluding the camera (raster + camera rays)                                   // the room (RoomBuilder): shaded incandescent lamp in the corner left of the door, ON by default (Valentin 2026-12-21)       // lid-margin face material: < 0 = the skin material; else a wet, darker margin (NIR albedo, smoothness)                                    // tear meniscus (Valentin 2026-12-21: dropped -> false)
+        public float limbusSoftMm = 0.5f, limbusSoftCentreMm = 0.3f;   // iris -> sclera albedo blend: centre outside the limbus radius, half-width (BN f531: flat iris level to +0.2 mm, sclera reached by +0.8 mm)
+                                    // soft limbus half-width (real limbus: ~0.5-1 mm transition)          // separate the two lash effects: shadowing LED light (forward trace) / occluding the camera (raster + camera rays)                                   // the room (RoomBuilder): shaded incandescent lamp in the corner left of the door, ON by default (Valentin 2026-12-21)       // lid-margin face material: < 0 = the skin material; else a wet, darker margin (NIR albedo, smoothness)                                    // tear meniscus (Valentin 2026-12-21: dropped -> false)
         public bool glints = true;                                   // analytic LED glints (cornea + meniscus) on every raster frame
         // in-process sweep (ray-traced quick pass, metrics in C#): LED distance along the glint rays x variants; then stop
         public bool sweep = false;
@@ -642,6 +644,7 @@ public class ShadowMatchJob : IIrisJob
         var Eb = ForwardIris.Blur(E, N, 2); var E0b = ForwardIris.Blur(E0, N, 2);
         for (int i = 0; i < Eb.Length; i++) { float m = mb[i]; if (m > 1e-6f) { Eb[i] /= m; E0b[i] /= m; } }
         // photon sums -> irradiance (LED intensity units / mm^2): each photon stands for A_disc / photons of cornea area
+        float eIrisMean = 0; { int cnt = 0; for (int i = 0; i < Eb.Length; i++) if (Eb[i] > 0) { eIrisMean += Eb[i]; cnt++; } eIrisMean /= Mathf.Max(1, cnt); }
         float mmPerUv = 2 * e.uvScale * e.irisRos * (e.iris.lossyScale.x / st.eye.lossyScale.x), aBin = (mmPerUv / N) * (mmPerUv / N);
         float eDirScale = Mathf.PI * e.hMax * e.hMax / Mathf.Max(1, a.fwPhotons) / aBin;
         float[] Eind = null; int Ni = a.indirectGrid;
@@ -675,8 +678,11 @@ public class ShadowMatchJob : IIrisJob
                 var uv = ForwardIris.Uv(e, pI);
                 float albedo = ForwardIris.InPupil(e, pI) ? a.pupilAlbedo : Alb(uv);
                 // soft limbus: the iris albedo blends into the sclera's over +-limbusSoftMm around the limbus radius
-                if (a.limbusSoftMm > 0 && !ForwardIris.InPupil(e, pI)) albedo = Mathf.Lerp(albedo, a.scleraAlbedo, Mathf.SmoothStep(0, 1, Mathf.InverseLerp(st.irisR - a.limbusSoftMm, st.irisR + a.limbusSoftMm, r2)));
+                if (a.limbusSoftMm > 0 && !ForwardIris.InPupil(e, pI)) albedo = Mathf.Lerp(albedo, a.scleraAlbedo, Mathf.SmoothStep(0, 1, Mathf.InverseLerp(st.irisR + a.limbusSoftCentreMm - a.limbusSoftMm, st.irisR + a.limbusSoftCentreMm + a.limbusSoftMm, r2)));
                 float Eir = a.indirectOn ? ForwardIris.Sample(Eb, N, uv) * eDirScale + a.indirectGain * ForwardIris.Sample(Eind, Ni, uv) : ForwardIris.Sample(Eb, N, uv);
+                // pupil: diffuse fundus return ~ the light entering the pupil ~ the mean iris irradiance (not 0: the photon map has
+                // no samples inside the pupil); pupilAlbedo is then the fundus return relative to that (BN: ~0.015)
+                if (ForwardIris.InPupil(e, pI)) Eir = (a.indirectOn ? eDirScale : 1f) * eIrisMean;
                 add[y * a.width + x] = occ * T * albedo * Eir;
             }
             if ((y & 31) == 0) yield return 0;
@@ -977,7 +983,7 @@ public class ShadowMatchJob : IIrisJob
         foreach (var kv in rootOf) if (kv.Value.y > 1.0f) roots.Add(kv.Value);
         roots = roots.OrderBy(r => r.x).ToList(); LastLashRoots = new List<Vector3>(roots);
         var V = new List<Vector3>(v); var UV = new List<Vector2>(uvIn.Length == v.Length ? uvIn : new Vector2[v.Length]); var T = new List<int>(keepTris);
-        var rng = new System.Random(11);
+        var rng = new System.Random(11 + a.lashSeed);
         int segs = 10;
         for (int k = 0; k < a.lashStrands && roots.Count > 1; k++)
         {
