@@ -110,10 +110,14 @@ public class RoomCheckJob : IIrisJob
         RoomBuilder.Build(true);
         var st = Object.FindFirstObjectByType<HeadRigState>(); var room = Object.FindFirstObjectByType<RoomParams>();
         var go = new GameObject("RoomSnap"); var cam = go.AddComponent<Camera>(); var hd = go.AddComponent<HDAdditionalCameraData>();
-        cam.transform.position = room.transform.TransformPoint(new Vector3(-1500, 1000, 2300)); cam.transform.LookAt(room.transform.TransformPoint(new Vector3(900, -400, -1500)), room.transform.up);
+        cam.transform.position = room.transform.TransformPoint(new Vector3(-1100, 700, 1700)); cam.transform.LookAt(room.transform.TransformPoint(new Vector3(500, -350, -1500)), room.transform.up);
         cam.fieldOfView = 60; cam.nearClipPlane = 10; cam.farClipPlane = 20000;
         hd.clearColorMode = HDAdditionalCameraData.ClearColorMode.Color; hd.backgroundColorHDR = Color.black;
         // daylight-ish fill so the geometry is visible in the check (not part of the room)
+        // DISPLAY-ONLY: glowing shade, all goggle parts shown (the rig hides the plate/housing for the eye renders)
+        foreach (var mr in room.GetComponentsInChildren<MeshRenderer>()) if (mr.name.StartsWith("Shade"))
+            { var m = new Material(mr.sharedMaterial); m.SetColor("_EmissiveColor", new Color(1f, 0.85f, 0.6f) * 4000f); HDMaterial.ValidateMaterial(m); mr.sharedMaterial = m; }
+        var gogP = st.transform.Find("Goggles"); if (gogP != null) foreach (var gr in gogP.GetComponentsInChildren<Renderer>(true)) gr.enabled = true;
         // DISPLAY-ONLY fill so Valentin can see the room layout: a bright point light under the ceiling (removed after)
         var fill = new GameObject("CheckFill"); fill.transform.SetParent(room.transform, false); fill.transform.localPosition = new Vector3(0, -room.eyeHeight + room.roomHeight - 300, (room.backDistance - room.doorDistance) / 2);
         var fl = fill.AddComponent<Light>(); fill.AddComponent<HDAdditionalLightData>(); fl.type = LightType.Point; fl.range = 50000; fl.intensity = room.LampIntensity(st) * 40f; fl.shadows = LightShadows.Soft;
