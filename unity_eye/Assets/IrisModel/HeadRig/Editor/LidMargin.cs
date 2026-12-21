@@ -18,6 +18,7 @@ using UnityEngine.Rendering.HighDefinition;
 public static class LidMargin
 {
     public const int LayerWater = 14;
+    public static List<(Vector3 P, Vector3 n, Vector3 u)> LastCols = new List<(Vector3 P, Vector3 n, Vector3 u)>();   // contact line (Eye frame) of the last Build
     public class Params { public float thick = 1.75f, round = 0.3f, menH = 0.25f, menR = 0.32f, blockH = 1.5f, tiltDeg = 0f; public float corneaR = 7.8f, corneaQ = -0.25f, apex = 13.85f, globeR = 12f; }
 
     // globe/cornea surface point with Eye-frame (x, y) in front (-z), and its outward normal
@@ -56,6 +57,7 @@ public static class LidMargin
         for (int it = 0; it < 2; it++) for (int i = 1; i < cols.Count - 1; i++)
             { var cc = cols[i]; cc.P = (cols[i - 1].P + 2 * cc.P + cols[i + 1].P) / 4; cols[i] = cc; }
 
+        LastCols = new List<(Vector3 P, Vector3 n, Vector3 u)>(cols);
         // margin profile in (n, u) coordinates: A (contact, posterior lower) -> rounded anterior-lower corner -> top
         var prof = new List<Vector2> { new Vector2(0, 0) };
         int nr = 6; float t = p.thick, rr = Mathf.Clamp(p.round, 0.01f, t * 0.9f);

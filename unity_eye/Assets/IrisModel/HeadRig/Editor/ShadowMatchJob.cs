@@ -67,7 +67,9 @@ public class ShadowMatchJob : IIrisJob
         public float gazeDownDeg = 0f;                               // per-frame gaze (holdout f924: looking down)
         public bool marginOn = false;                                // upper lid margin block + tear meniscus (LidMargin)
         public float marginThick = 1.75f, marginRound = 0.3f, menH = 0.25f, menR = 0.32f;
-        public bool menOn = true; public float marginTilt = 0f;                                    // tear meniscus (Valentin 2026-12-21: dropped -> false)
+        public bool menOn = true; public float marginTilt = 0f;
+        public float marginAlbedo = -1f, marginSmooth = 0.5f;
+        public bool roomOn = true;                                   // the room (RoomBuilder): shaded incandescent lamp in the corner left of the door, ON by default (Valentin 2026-12-21)       // lid-margin face material: < 0 = the skin material; else a wet, darker margin (NIR albedo, smoothness)                                    // tear meniscus (Valentin 2026-12-21: dropped -> false)
         public bool glints = true;                                   // analytic LED glints (cornea + meniscus) on every raster frame
         // in-process sweep (ray-traced quick pass, metrics in C#): LED distance along the glint rays x variants; then stop
         public bool sweep = false;
@@ -311,8 +313,11 @@ public class ShadowMatchJob : IIrisJob
             marginGo = built.margin; meniscusGo = built.meniscus;
             if (!a.menOn && meniscusGo != null) { UnityEngine.Object.DestroyImmediate(meniscusGo); meniscusGo = null; }
             if (marginGo != null) marginGo.layer = ForwardIris.LayerHead;
+            if (marginGo != null && a.marginAlbedo >= 0) marginGo.GetComponent<MeshRenderer>().sharedMaterial = HdrpUtil.Lit(Gray(a.marginAlbedo), a.marginSmooth);
             Debug.Log($"LidMargin: {built.columns} contact columns, thick {a.marginThick} round {a.marginRound} meniscus {a.menH}/{a.menR}");
         }
+        // ---- 4c. the room around the rig (lamp ON): the raster passes see its light; the forward trace adds it below ----
+        if (a.roomOn) RoomBuilder.Build(false);
         // ---- 5. LEDs: emitters on the glint reflection rays ----
         foreach (var L in st.ledRoot.GetComponentsInChildren<Light>()) L.gameObject.SetActive(false);
         var leds = new List<(string, Vector3)>();
@@ -562,6 +567,17 @@ public class ShadowMatchJob : IIrisJob
         int it = 0;
         foreach (var k in ForwardIris.Trace(e, ledsEye, power, a.ledR, a.beamHalfDeg, a.fwPhotons, N, lashes, lid, E, E0, new System.Random(5), a.aimUpMm))
         { if ((it++ & 7) == 0) ctx.Progress(0.5f, $"forward trace {vb}: {k}"); yield return 0; }
+        // the room lamp: the same photon map, ~isotropic shade (radius = shade radius), intensity in temporal-LED units
+        // from the measured 10 lux at the forehead (RoomParams.LampTraceIntensity, hot-mirror NIR transmission included)
+        var room = UnityEngine.Object.FindFirstObjectByType<RoomParams>();
+        if (a.roomOn && room != null && room.lampOn)
+        {
+            var lampEye = st.eye.InverseTransformPoint(room.transform.TransformPoint(room.lampPosition));
+            float Ilamp = room.LampTraceIntensity(lampEye.magnitude);
+            foreach (var k in ForwardIris.Trace(e, new[] { lampEye }, new[] { Ilamp }, room.shadeDiameter / 2, 89.5f, a.fwPhotons, N, lashes, lid, E, E0, new System.Random(6), a.aimUpMm))
+            { if ((it++ & 7) == 0) ctx.Progress(0.55f, $"forward trace lamp {vb}: {k}"); yield return 0; }
+            Debug.Log($"ForwardIris: room lamp at {lampEye} mm (Eye frame), intensity {Ilamp:G4} temporal-LED units ({room.bulb})");
+        }
         // normalised blur: bins without photons (the pupil hole, outside the iris) do not darken their neighbours
         var mask = E0.Select(v => v > 0 ? 1f : 0f).ToArray(); var mb = ForwardIris.Blur(mask, N, 2);
         var Eb = ForwardIris.Blur(E, N, 2); var E0b = ForwardIris.Blur(E0, N, 2);
