@@ -136,6 +136,13 @@ public static class ScanEye
             var m = new Mesh { name = "Scan_" + roles[r], indexFormat = IndexFormat.UInt32 }; m.SetVertices(v);
             var tri = src.triangles; if (flipX) for (int i = 0; i < tri.Length; i += 3) { int t = tri[i + 1]; tri[i + 1] = tri[i + 2]; tri[i + 2] = t; }
             m.SetTriangles(tri, 0); m.RecalculateNormals(); m.RecalculateBounds();
+            // render side: every surface faces the camera (-z); a mesh wound the other way would be back-face culled in
+            // the raster passes (dark iris, wrong K scaling of the forward-traced iris)
+            if (m.normals.Average(nn => nn.z) > 0)
+            {
+                for (int i = 0; i < tri.Length; i += 3) { int t = tri[i + 1]; tri[i + 1] = tri[i + 2]; tri[i + 2] = t; }
+                m.SetTriangles(tri, 0); m.RecalculateNormals();
+            }
             if (r == 2 && eForUv != null) m.SetUVs(0, v.Select(p => ForwardIris.Uv(eForUv, p)).ToList());
             var go = new GameObject(roles[r]); go.transform.SetParent(root.transform, false); go.layer = Layer;
             go.AddComponent<MeshFilter>().sharedMesh = m;
