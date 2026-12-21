@@ -29,6 +29,8 @@ public class IrisMorph : MonoBehaviour
     public float refPupilRadius = 2.0f;              // pupil radius of the state the texture was made from
     public float stretchExp = 1.47f;
     public float irisRmm = 5.9f, uvScale = 1.2f;     // ForwardIris.Uv mapping: uv = 0.5 + 0.5 (x / irisRmm) / uvScale
+    [Tooltip("visible outer radius (mm): the iris is clipped at the limbus (<= 0: irisRmm); beyond it the root is hidden by the sclera")]
+    public float clipRadius = 0f;
     [NonSerialized] public int NA, NS, DEG, K; [NonSerialized] public float RROOT = 6f, rpMin = 1f, rpMax = 3.5f;
     float[] cF, cB, cC, modes, sd; string loaded = "";
     [NonSerialized] public Mesh mesh, colliderMesh; [NonSerialized] public Vector3[] frontNormals; [NonSerialized] public int[] frontTris;
@@ -78,13 +80,15 @@ public class IrisMorph : MonoBehaviour
                 float th = (i + 0.5f) / NA * 2 * Mathf.PI; var dir = new Vector2(Mathf.Cos(th), Mathf.Sin(th)); if (flipX) dir.x = -dir.x;
                 for (int r = 0; r < ring; r++)
                 {
-                    float s = SAt(r), rho = rp + s * (RROOT - rp); int j = JAt(r);
-                    float dep = Depth(b, i, j, rp);
+                    float rEnd = Mathf.Min(RROOT, clipRadius > 0 ? clipRadius : irisRmm);
+                    float s = SAt(r), rho = rp + s * (rEnd - rp);
+                    float sm = Mathf.Clamp01((rho - rp) / (RROOT - rp)) * NS - 0.5f; int j0 = Mathf.Clamp(Mathf.FloorToInt(sm), 0, NS - 1), j1 = Mathf.Min(NS - 1, j0 + 1); float fj = Mathf.Clamp01(sm - j0);
+                    float dep = Mathf.Lerp(Depth(b, i, j0, rp), Depth(b, i, j1, rp), fj);
                     if (r == 0) dep = 0.5f * (Depth(0, i, 0, rp) + Depth(1, i, 0, rp));          // margin: front and back meet
                     var xy = centreOffset + (flipX ? new Vector2(-c.x, c.y) : c) + dir * rho;
                     V.Add(new Vector3(xy.x, xy.y, -apexMm + dep));
                     // tissue (material) radius in the reference state -> planar uv
-                    float t = s; for (int it = 0; it < 12; it++) { float f = rp0 + (RROOT - rp0) * t + (rp - rp0) * Mathf.Pow(1 - t, stretchExp) - rho; float df = (RROOT - rp0) - (rp - rp0) * stretchExp * Mathf.Pow(Mathf.Max(1e-4f, 1 - t), stretchExp - 1); t = Mathf.Clamp01(t - f / df); }
+                    float t = Mathf.Clamp01((rho - rp) / (RROOT - rp)); for (int it = 0; it < 12; it++) { float f = rp0 + (RROOT - rp0) * t + (rp - rp0) * Mathf.Pow(1 - t, stretchExp) - rho; float df = (RROOT - rp0) - (rp - rp0) * stretchExp * Mathf.Pow(Mathf.Max(1e-4f, 1 - t), stretchExp - 1); t = Mathf.Clamp01(t - f / df); }
                     var pref = centreOffset + dir * (rp0 + (RROOT - rp0) * t);
                     U.Add(new Vector2(0.5f + 0.5f * (pref.x / irisRmm) / uvScale, 0.5f + 0.5f * (pref.y / irisRmm) / uvScale));
                 }

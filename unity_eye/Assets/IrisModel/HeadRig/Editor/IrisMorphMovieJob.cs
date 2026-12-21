@@ -26,17 +26,29 @@ public class IrisMorphMovieJob : IIrisJob
         var vol = st.transform.GetComponentsInChildren<Volume>().FirstOrDefault(v => v.name == "GlobalVolume");
         if (vol != null && vol.profile.TryGet<PathTracing>(out var pt)) pt.enable.Override(false);
         // display fill
-        var fill = new GameObject("MovieFill"); var fl = fill.AddComponent<Light>(); fill.AddComponent<HDAdditionalLightData>(); fl.type = LightType.Point; fl.intensity = 4000; fl.range = 1000;
+        var fill = new GameObject("MovieFill"); var fl = fill.AddComponent<Light>(); fill.AddComponent<HDAdditionalLightData>(); fl.type = LightType.Point; fl.intensity = 300; fl.range = 1000;
         fill.transform.position = st.eye.TransformPoint(new Vector3(0, 15, -40));
         int n = 0;
         // segment 1: iris only, turntable
-        var hidden = st.GetComponentsInChildren<Renderer>().Where(x => x.enabled && x.GetComponent<IrisMorph>() == null && x.name != "PupilGeo").ToList();
+        var hidden = st.GetComponentsInChildren<Renderer>().Where(x => x.enabled && x.GetComponent<IrisMorph>() == null).ToList();   // incl. the rig's fixed pupil disc
+        var pupT = st.eye.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == "PupilGeo"); var pupS0 = pupT != null ? pupT.localScale : Vector3.one; float rp00 = im.pupilRadius;
         foreach (var x in hidden) x.enabled = false;
         var go = new GameObject("MovieCam"); var cam = go.AddComponent<Camera>(); var hd = go.AddComponent<HDAdditionalCameraData>();
         hd.clearColorMode = HDAdditionalCameraData.ClearColorMode.Color; hd.backgroundColorHDR = new Color(0.05f, 0.05f, 0.06f); cam.fieldOfView = 30; cam.nearClipPlane = 1; cam.farClipPlane = 500;
-        var rt = new RenderTexture(a.width, a.height, 24, RenderTextureFormat.ARGB32); cam.targetTexture = rt; var tex = new Texture2D(a.width, a.height, TextureFormat.RGB24, false);
+        var rt = new RenderTexture(a.width, a.height, 24, RenderTextureFormat.ARGBHalf); cam.targetTexture = rt; var tex = new Texture2D(a.width, a.height, TextureFormat.RGB24, false);
+        var ft = new Texture2D(a.width, a.height, TextureFormat.RGBAHalf, false); float kExp = -1;
+        // HDR readback -> fixed display exposure per segment (first frame's 99th percentile -> 0.9), gamma 2.2; optional mirror
+        void Grab(RenderTexture src, bool mirror)
+        {
+            RenderTexture.active = src; ft.ReadPixels(new Rect(0, 0, a.width, a.height), 0, 0); ft.Apply(); RenderTexture.active = null;
+            var px = ft.GetPixels();
+            if (kExp < 0) { var l = px.Select(c => c.grayscale).OrderBy(v => v).ToArray(); kExp = 0.9f / Mathf.Max(1e-9f, l[(int)(l.Length * 0.99)]); }
+            var o = new Color[px.Length];
+            for (int y = 0; y < a.height; y++) for (int x = 0; x < a.width; x++) { var c = px[y * a.width + (mirror ? a.width - 1 - x : x)]; o[y * a.width + x] = new Color(Mathf.Pow(Mathf.Clamp01(c.r * kExp), 1 / 2.2f), Mathf.Pow(Mathf.Clamp01(c.g * kExp), 1 / 2.2f), Mathf.Pow(Mathf.Clamp01(c.b * kExp), 1 / 2.2f)); }
+            tex.SetPixels(o); tex.Apply(); File.WriteAllBytes(Path.Combine(a.outDir, $"f{n++:D4}.png"), tex.EncodeToPNG());
+        }
         var centre = st.eye.TransformPoint(new Vector3(im.centreOffset.x, im.centreOffset.y, -10.4f));
-        void Save() { RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, a.width, a.height), 0, 0); tex.Apply(); RenderTexture.active = null; File.WriteAllBytes(Path.Combine(a.outDir, $"f{n++:D4}.png"), tex.EncodeToPNG()); }
+        void Save() => Grab(rt, false);
         for (int i = 0; i < a.frames; i++)
         {
             float u = i / (float)a.frames; im.pupilRadius = Mathf.Lerp(im.rpMin, im.rpMax, 0.5f - 0.5f * Mathf.Cos(2 * Mathf.PI * 2 * u)); im.Rebuild();
@@ -46,17 +58,14 @@ public class IrisMorphMovieJob : IIrisJob
             for (int k = 0; k < 2; k++) cam.Render(); Save(); if ((i & 7) == 0) yield return null;
         }
         // segment 2: the SMI camera view (VirtualCam), everything visible
-        foreach (var x in hidden) x.enabled = true; UnityEngine.Object.DestroyImmediate(fill);
-        var vc = st.virtualCam; var prev = vc.targetTexture; var rt2 = new RenderTexture(a.width, a.height, 24, RenderTextureFormat.ARGB32); vc.targetTexture = rt2;
+        foreach (var x in hidden) x.enabled = true; UnityEngine.Object.DestroyImmediate(fill); kExp = -1;
+        var vc = st.virtualCam; var prev = vc.targetTexture; var rt2 = new RenderTexture(a.width, a.height, 24, RenderTextureFormat.ARGBHalf); vc.targetTexture = rt2;
         for (int i = 0; i < a.framesFront; i++)
         {
             float u = i / (float)a.framesFront; im.pupilRadius = Mathf.Lerp(im.rpMin, im.rpMax, 0.5f - 0.5f * Mathf.Cos(2 * Mathf.PI * u)); im.Rebuild();
+            if (pupT != null) pupT.localScale = pupS0 * (im.pupilRadius / rp00);          // the rig's pupil disc follows the morph
             for (int k = 0; k < 2; k++) vc.Render();
-            RenderTexture.active = rt2; tex.ReadPixels(new Rect(0, 0, a.width, a.height), 0, 0); tex.Apply(); RenderTexture.active = null;
-            // mirror like the SMI picture
-            var px = tex.GetPixels(); var m = new Color[px.Length];
-            for (int y = 0; y < a.height; y++) for (int x = 0; x < a.width; x++) m[y * a.width + x] = px[y * a.width + (a.width - 1 - x)];
-            tex.SetPixels(m); tex.Apply(); File.WriteAllBytes(Path.Combine(a.outDir, $"f{n++:D4}.png"), tex.EncodeToPNG()); if ((i & 7) == 0) yield return null;
+            Grab(rt2, true); if ((i & 7) == 0) yield return null;                         // mirrored like the SMI picture
         }
         vc.targetTexture = prev; rt.Release(); rt2.Release(); UnityEngine.Object.DestroyImmediate(go);
         ctx.Result("{\"frames\":" + n + ",\"dir\":\"" + a.outDir.Replace("\\", "/") + "\",\"rpMin\":" + im.rpMin.ToString(System.Globalization.CultureInfo.InvariantCulture) + ",\"rpMax\":" + im.rpMax.ToString(System.Globalization.CultureInfo.InvariantCulture) + "}");

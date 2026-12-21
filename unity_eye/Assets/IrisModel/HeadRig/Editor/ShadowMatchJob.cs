@@ -75,6 +75,7 @@ public class ShadowMatchJob : IIrisJob
         public bool menOn = false; public float marginTilt = 0f;   // meniscus default OFF (fails the 2D brightness-map test, 2026-12-21)
         public float marginAlbedo = -1f, marginSmooth = 0.5f;
         public bool roomOn = true;
+        public bool hideTearline = true;   // Gawain's "Eye_left_blur" tearline strip is a real-time blur trick (flat planes over the corners), not anatomy: hidden (showed as a flat triangle + dark wedge at the nasal canthus)
         public bool lashInTrace = true, lashInCamera = true;
         public float limbusSoftMm = 0.4f;                             // soft limbus half-width (real limbus: ~0.5-1 mm transition)          // separate the two lash effects: shadowing LED light (forward trace) / occluding the camera (raster + camera rays)                                   // the room (RoomBuilder): shaded incandescent lamp in the corner left of the door, ON by default (Valentin 2026-12-21)       // lid-margin face material: < 0 = the skin material; else a wet, darker margin (NIR albedo, smoothness)                                    // tear meniscus (Valentin 2026-12-21: dropped -> false)
         public bool glints = true;                                   // analytic LED glints (cornea + meniscus) on every raster frame
@@ -216,7 +217,7 @@ public class ShadowMatchJob : IIrisJob
         {
             var tm = new Material(Shader.Find("HDRP/Lit")); tm.SetColor("_BaseColor", new Color(1, 1, 1, 0)); tm.SetFloat("_Smoothness", 0.98f);
             HDMaterial.SetSurfaceType(tm, true); tm.SetFloat("_RefractionModel", 3f); tm.SetFloat("_Ior", a.tearIor); tm.SetFloat("_DoubleSidedEnable", 1f);
-            HDMaterial.ValidateMaterial(tm); r.sharedMaterial = tm; r.shadowCastingMode = ShadowCastingMode.Off;
+            HDMaterial.ValidateMaterial(tm); r.sharedMaterial = tm; r.shadowCastingMode = ShadowCastingMode.Off; r.enabled = !a.hideTearline;
         }
         // goggles: keep the foam eye cup (bounce light, its aperture frames the view), drop the plate and housing
         // (VirtualCam is the unfolded optical path through the hot mirror)
@@ -470,7 +471,7 @@ public class ShadowMatchJob : IIrisJob
             if (pt != null) pt.enable.Override(isPT);
             lashMf.GetComponent<MeshRenderer>().enabled = vb != "nolash" && vb != "nolid" && a.lashInCamera;
             st.SetHeadVisible(vb != "nolid");
-            foreach (var r in st.headRoot.GetComponentsInChildren<MeshRenderer>()) if (r != lashMf.GetComponent<MeshRenderer>()) r.enabled = vb != "nolid";
+            foreach (var r in st.headRoot.GetComponentsInChildren<MeshRenderer>()) if (r != lashMf.GetComponent<MeshRenderer>()) r.enabled = vb != "nolid" && !(a.hideTearline && r.name == "Tearline");
             if (marginGo != null) marginGo.SetActive(vb != "nolid");
             if (meniscusGo != null) meniscusGo.SetActive(vb != "nolid");
             // path tracing: LEDs are emissive spheres (r ledR) so the light reaching the iris is refracted by the cornea
@@ -695,7 +696,7 @@ public class ShadowMatchJob : IIrisJob
     {
         lashMf.GetComponent<MeshRenderer>().enabled = v != "nolash" && v != "nolid";
         st.SetHeadVisible(v != "nolid");
-        foreach (var r in st.headRoot.GetComponentsInChildren<MeshRenderer>()) if (r != lashMf.GetComponent<MeshRenderer>()) r.enabled = v != "nolid";
+        foreach (var r in st.headRoot.GetComponentsInChildren<MeshRenderer>()) if (r != lashMf.GetComponent<MeshRenderer>()) r.enabled = v != "nolid" && r.name != "Tearline";   // (sweep path: tearline always hidden)
     }
 
     // an LED on its glint ray at distance d from the corneal reflection point, but never inside the skin: if the ray
