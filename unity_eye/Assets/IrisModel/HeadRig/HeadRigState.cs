@@ -70,6 +70,7 @@ public class HeadRigState : MonoBehaviour
                 if (bi >= 0) head.SetBlendShapeWeight(bi, w[i]);
             }
             UpdateLashes(m, w);
+            GlobeFix();
         }
         if (headRoot != null) headRoot.localPosition = HeadRootBase + headOffset;
         if (eye != null) eye.localRotation = Quaternion.Euler(gazeY, -gazeX, 0);
@@ -101,6 +102,52 @@ public class HeadRigState : MonoBehaviour
     }
 
     [HideInInspector] public Vector3 HeadRootBase;
+
+    // ---- globe fix (2026-12-21): Gawain's draped upper lid has its back (conjunctival) surface INSIDE our globe /
+    // cornea (seen in the sagittal sections). After every Apply the skinned head is baked and every vertex in front of
+    // the eye centre that lies inside the globe/cornea surface is pushed out along the view axis to 0.05 mm in front
+    // of it; that mesh is what renders (child "HeadGlobeFixed", skinned renderer off) and what jobs use as the collider.
+    [Header("Globe fix: lid back surface pushed out of the globe")]
+    public bool globeFix = true;
+    [NonSerialized] public Mesh FixedHeadMesh; [NonSerialized] public int GlobeFixMoved;
+    public const float GlobeR = 12f, CorneaR = 7.8f, CorneaQ = -0.25f, CorneaApex = 13.85f;
+    // front surface z (Eye frame, mm; negative = toward the camera) of the globe/cornea at (x, y)
+    public static bool FrontZ(float x, float y, out float z)
+    {
+        z = 0; float r2 = x * x + y * y; if (r2 >= GlobeR * GlobeR) return false;
+        z = -Mathf.Sqrt(GlobeR * GlobeR - r2); float h = Mathf.Sqrt(r2), q1 = 1 + CorneaQ, disc = CorneaR * CorneaR - q1 * h * h;
+        if (disc > 0 && h < 6f) { float zc = -CorneaApex + (CorneaR - Mathf.Sqrt(disc)) / q1; if (zc < z) z = zc; }
+        return true;
+    }
+    public void SetHeadVisible(bool v)
+    {
+        var fx = head != null ? head.transform.Find("HeadGlobeFixed") : null;
+        if (fx != null && globeFix) { head.enabled = false; fx.GetComponent<MeshRenderer>().enabled = v; } else if (head != null) head.enabled = v;
+    }
+    void GlobeFix()
+    {
+        if (head == null) return;
+        var fx = head.transform.Find("HeadGlobeFixed");
+        if (!globeFix || eye == null) { if (fx != null) DestroyImmediate(fx.gameObject); head.enabled = true; FixedHeadMesh = null; return; }
+        if (FixedHeadMesh == null) FixedHeadMesh = new Mesh { name = "Head_globefix", indexFormat = IndexFormat.UInt32, hideFlags = HideFlags.DontSave };
+        head.BakeMesh(FixedHeadMesh, false);
+        var v = FixedHeadMesh.vertices; var ht = head.transform; int n = 0;
+        for (int i = 0; i < v.Length; i++)
+        {
+            var p = eye.InverseTransformPoint(ht.TransformPoint(v[i]));
+            if (p.z >= 0 || !FrontZ(p.x, p.y, out float zs) || p.z <= zs - 0.05f) continue;
+            p.z = zs - 0.05f; v[i] = ht.InverseTransformPoint(eye.TransformPoint(p)); n++;
+        }
+        FixedHeadMesh.vertices = v; FixedHeadMesh.RecalculateBounds(); GlobeFixMoved = n;
+        if (fx == null)
+        {
+            var go = new GameObject("HeadGlobeFixed") { hideFlags = HideFlags.DontSave }; go.transform.SetParent(ht, false);
+            go.layer = head.gameObject.layer; go.AddComponent<MeshFilter>(); go.AddComponent<MeshRenderer>(); fx = go.transform;
+        }
+        fx.GetComponent<MeshFilter>().sharedMesh = FixedHeadMesh;
+        var mr = fx.GetComponent<MeshRenderer>(); mr.sharedMaterials = head.sharedMaterials; mr.shadowCastingMode = head.shadowCastingMode;
+        if (head.enabled) { head.enabled = false; mr.enabled = true; }
+    }
 
     // HDRP's physical DOF assumes metres; the rig is in mm. Map the thin lens onto HDRP's manual ranges instead:
     // blur-circle diameter on the sensor c(z) = f^2/(N(s-f)) * |z-s|/z, in pixels of a 1080-row frame (3.6 mm sensor).

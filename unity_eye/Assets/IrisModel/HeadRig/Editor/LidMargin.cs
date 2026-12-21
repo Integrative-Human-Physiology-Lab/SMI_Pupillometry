@@ -18,7 +18,7 @@ using UnityEngine.Rendering.HighDefinition;
 public static class LidMargin
 {
     public const int LayerWater = 14;
-    public class Params { public float thick = 1.75f, round = 0.3f, menH = 0.25f, menR = 0.32f, blockH = 1.5f; public float corneaR = 7.8f, corneaQ = -0.25f, apex = 13.85f, globeR = 12f; }
+    public class Params { public float thick = 1.75f, round = 0.3f, menH = 0.25f, menR = 0.32f, blockH = 1.5f, tiltDeg = 0f; public float corneaR = 7.8f, corneaQ = -0.25f, apex = 13.85f, globeR = 12f; }
 
     // globe/cornea surface point with Eye-frame (x, y) in front (-z), and its outward normal
     static bool Surface(Params p, float x, float y, out Vector3 P, out Vector3 n)
@@ -61,7 +61,11 @@ public static class LidMargin
         int nr = 6; float t = p.thick, rr = Mathf.Clamp(p.round, 0.01f, t * 0.9f);
         prof.Add(new Vector2(t - rr, 0));
         for (int k = 1; k < nr; k++) { float a = -Mathf.PI / 2 + k * (Mathf.PI / 2) / nr; prof.Add(new Vector2(t - rr + rr * Mathf.Cos(a), rr + rr * Mathf.Sin(a))); }
-        prof.Add(new Vector2(t, rr)); prof.Add(new Vector2(t, p.blockH)); prof.Add(new Vector2(0, p.blockH));
+        prof.Add(new Vector2(t, rr));
+        // tilt (2026-12-21): the lower face rises toward the front by tiltDeg (front edge tucked back/up toward the eye, so
+        // the camera sees a thin edge instead of the face); the top of the block stays put
+        float tt = Mathf.Tan(p.tiltDeg * Mathf.Deg2Rad); for (int i = 1; i < prof.Count; i++) prof[i] = new Vector2(prof[i].x, prof[i].y + prof[i].x * tt);
+        float top = Mathf.Max(p.blockH, t * tt + rr + 0.3f); prof.Add(new Vector2(t, top)); prof.Add(new Vector2(0, top));
         var margin = Extrude("LidMargin", cols, prof, eye, parent, skin, true);
         // meniscus: A'' = (menH, 0) on the margin face, A' = (0, -menH) down the globe; concave arc radius menR
         float h = p.menH, rm = Mathf.Max(p.menR, h / Mathf.Sqrt(2) + 1e-3f), c = (h + Mathf.Sqrt(2 * rm * rm - h * h)) / 2;

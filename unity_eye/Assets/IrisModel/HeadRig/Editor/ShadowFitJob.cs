@@ -30,7 +30,7 @@ public class ShadowFitJob : IIrisJob
         public string fixedLash = "";
         public string mode = "full";                                           // "full": LED + lash fit; "margin": lid margin + meniscus fit (LEDs, lashes frozen)
         public float lashTOverride = -1f;                                      // e.g. 0.9: lashes nearly transparent so the margin effect is isolated
-        public float thick0 = 1.75f, round0 = 0.3f, menH0 = 0.25f, menR0 = 0.32f;                                          // "BN:7,42,180,0.18;ML:10,36,130,0.63" (with passes = 0: evaluate only)
+        public float thick0 = 1.75f, round0 = 0.3f, menH0 = 0.25f, menR0 = 0.32f; public bool menOn = true; public float tilt0 = 0f, acd0 = 3.3f;                                          // "BN:7,42,180,0.18;ML:10,36,130,0.63" (with passes = 0: evaluate only)
     }
     class P { public float d, aim, ledR, thick, round, menH, menR; public bool margin; public Dictionary<string, float[]> lash = new Dictionary<string, float[]>(); }   // lash: len, droop, strands, trans
     public string Kind => "shadow_fit";
@@ -57,7 +57,7 @@ public class ShadowFitJob : IIrisJob
                 tag = tag, outDir = a.outDir, width = a.width, height = a.height, variants = "rt_full,fw_full,rt_amb", depth = false, skinSssMm = 0,
                 ledSource = "glints", clampToCup = false, dNasal = p.d, dTemporal = p.d, ledR = p.ledR, aimUpMm = p.aim,
                 lashStrandLen = lash[0], lashDroopDeg = lash[1], lashStrands = Mathf.RoundToInt(lash[2]), lashTransmission = a.lashTOverride >= 0 ? a.lashTOverride : lash[3],
-                marginOn = p.margin, marginThick = p.thick, marginRound = p.round, menH = p.menH, menR = p.menR,
+                marginOn = p.margin, marginThick = p.thick, marginRound = p.round, menH = p.menH, menR = p.menR, menOn = a.menOn, marginTilt = a.tilt0, acdMm = a.acd0,
                 targetJson = f.targetJson, targetPng = f.targetPng, irisTexture = f.irisTexture, limbusR = f.limbusR, limbusX = f.limbusX, limbusY = f.limbusY,
                 lidTargetY = f.lidY, gazeDownDeg = f.gazeDownDeg, pupilFrac = f.pupilFrac, fwPhotons = a.photons, rebuild = false
             };

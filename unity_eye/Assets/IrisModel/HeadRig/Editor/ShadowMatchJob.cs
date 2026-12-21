@@ -58,6 +58,7 @@ public class ShadowMatchJob : IIrisJob
         public float gazeDownDeg = 0f;                               // per-frame gaze (holdout f924: looking down)
         public bool marginOn = false;                                // upper lid margin block + tear meniscus (LidMargin)
         public float marginThick = 1.75f, marginRound = 0.3f, menH = 0.25f, menR = 0.32f;
+        public bool menOn = true; public float marginTilt = 0f;                                    // tear meniscus (Valentin 2026-12-21: dropped -> false)
         public bool glints = true;                                   // analytic LED glints (cornea + meniscus) on every raster frame
         // in-process sweep (ray-traced quick pass, metrics in C#): LED distance along the glint rays x variants; then stop
         public bool sweep = false;
@@ -227,6 +228,7 @@ public class ShadowMatchJob : IIrisJob
         var pupScr = PicToScreen(PupilPic, a.width, a.height); tgt = pupScr;   // lid measured at the pupil-centre column
         if (LidYc > 0) for (int it = 0; it < 16; it++) { wgt = (lo + hi) / 2; ly = LidY(wgt); if (ly < 0 || ly > LidYc) hi = wgt; else lo = wgt; }
         o.lidWeight = Mathf.Abs(wgt); o.lidShape = wgt >= 0 ? "eye_blink_2" : "upr_lid_up_1"; o.lidY = LidY(wgt);
+        if (st.globeFix && st.FixedHeadMesh != null) { baked = st.FixedHeadMesh; headCol.sharedMesh = null; headCol.sharedMesh = baked; Physics.SyncTransforms(); Debug.Log($"globe fix: {st.GlobeFixMoved} head vertices pushed out of the globe"); }
         ctx.Progress(0.1f, $"lid {o.lidShape} {o.lidWeight:F1} -> y {o.lidY:F1}");
         yield return null;
 
@@ -248,9 +250,10 @@ public class ShadowMatchJob : IIrisJob
         marginGo = meniscusGo = null;
         if (a.marginOn)
         {
-            var lp = new LidMargin.Params { thick = a.marginThick, round = a.marginRound, menH = a.menH, menR = a.menR, corneaR = a.corneaRmm, corneaQ = a.corneaQ };
+            var lp = new LidMargin.Params { tiltDeg = a.marginTilt, thick = a.marginThick, round = a.marginRound, menH = a.menH, menR = a.menR, corneaR = a.corneaRmm, corneaQ = a.corneaQ };
             var built = LidMargin.Build(lp, st.eye, headCol, st.head.sharedMaterial, root);
             marginGo = built.margin; meniscusGo = built.meniscus;
+            if (!a.menOn && meniscusGo != null) { UnityEngine.Object.DestroyImmediate(meniscusGo); meniscusGo = null; }
             if (marginGo != null) marginGo.layer = ForwardIris.LayerHead;
             Debug.Log($"LidMargin: {built.columns} contact columns, thick {a.marginThick} round {a.marginRound} meniscus {a.menH}/{a.menR}");
         }
@@ -317,7 +320,7 @@ public class ShadowMatchJob : IIrisJob
             }
             return ls;
         }
-        o.ledNasal = leds[0].Item2; o.ledTemporal = leds[1].Item2;
+        o.ledNasal = leds[0].Item2; o.ledTemporal = leds[1].Item2; LastLeds = new List<(string, Vector3)>(leds);
 
         // ---- geometry + depth for the post-render optics ----
         cam.targetTexture = null; rtFit.Release();
@@ -382,9 +385,10 @@ public class ShadowMatchJob : IIrisJob
             pupT.GetComponent<MeshRenderer>().sharedMaterial = isFW ? black : pupMatLit;
             if (pt != null) pt.enable.Override(isPT);
             lashMf.GetComponent<MeshRenderer>().enabled = vb != "nolash" && vb != "nolid";
-            st.head.enabled = vb != "nolid";
+            st.SetHeadVisible(vb != "nolid");
             foreach (var r in st.headRoot.GetComponentsInChildren<MeshRenderer>()) if (r != lashMf.GetComponent<MeshRenderer>()) r.enabled = vb != "nolid";
-            if (marginGo != null) { marginGo.SetActive(vb != "nolid"); meniscusGo.SetActive(vb != "nolid"); }
+            if (marginGo != null) marginGo.SetActive(vb != "nolid");
+            if (meniscusGo != null) meniscusGo.SetActive(vb != "nolid");
             // path tracing: LEDs are emissive spheres (r ledR) so the light reaching the iris is refracted by the cornea
             // (the path tracer's next-event rays toward light components do not refract); raster: spherical lights
             Light[] lights = new Light[0]; var emitters = new List<GameObject>();
@@ -555,6 +559,10 @@ public class ShadowMatchJob : IIrisJob
         Debug.Log($"ForwardIris {vb}: K {K:G4}, maps + pupil-edge shadow factor -> {pre}_*");
     }
 
+    public static ForwardIris.Eye MakeEyePublic(In a, HeadRigState st) => MakeEye(a, st);
+    public static GameObject MarginGo => marginGo;
+    public static Transform IrisT => irisGeoT; public static Transform PupilT => pupT;
+    public static List<(string, Vector3)> LastLeds = new List<(string, Vector3)>();
     static ForwardIris.Eye MakeEye(In a, HeadRigState st)
     {
         var e = new ForwardIris.Eye { eye = st.eye, iris = irisGeoT, R = a.corneaRmm, Q = a.corneaQ, irisZ = 13.85f - a.acdMm, irisRmm = st.irisR, lashT = a.lashTransmission };
@@ -571,7 +579,7 @@ public class ShadowMatchJob : IIrisJob
     static void SetVariant(string v, HeadRigState st, MeshFilter lashMf)
     {
         lashMf.GetComponent<MeshRenderer>().enabled = v != "nolash" && v != "nolid";
-        st.head.enabled = v != "nolid";
+        st.SetHeadVisible(v != "nolid");
         foreach (var r in st.headRoot.GetComponentsInChildren<MeshRenderer>()) if (r != lashMf.GetComponent<MeshRenderer>()) r.enabled = v != "nolid";
     }
 

@@ -7,6 +7,9 @@ using UnityEngine;
 public class HeadRigWindow : EditorWindow
 {
     HeadRigState st; Vector2 scroll; int ledIndex;
+    static double rebuildAt;
+    // the plane slider rebuilds the section 0.4 s after the last change (a rebuild re-cuts the head mesh)
+    static void Debounce() { if (EditorApplication.timeSinceStartup < rebuildAt) return; EditorApplication.update -= Debounce; SectionView.Build(); }
 
     [MenuItem("IrisStudy/Head rig/Live controls")]
     public static void Open() => GetWindow<HeadRigWindow>("SMI head rig");
@@ -69,6 +72,21 @@ public class HeadRigWindow : EditorWindow
             if (GUILayout.Button("Aim at the corneal apex")) t.rotation = Quaternion.LookRotation(st.eye.TransformPoint(new Vector3(0, 0, -13.8f)) - t.position);
             if (EditorGUI.EndChangeCheck()) SceneView.RepaintAll();
         }
+        EditorGUILayout.Space();
+        EditorGUILayout.LabelField("Section view (sagittal cut, IrisStudy/Section view)", EditorStyles.boldLabel);
+        int si = SectionView.State == "ML" ? 1 : 0;
+        int ns = EditorGUILayout.Popup("lid state", si, new[] { "BN f531", "ML f324" });
+        float off = EditorGUILayout.Slider("plane x - pupil centre (mm, - = nasal)", SectionView.Offset, -6f, 6f);
+        if (ns != si) { SectionView.State = ns == 1 ? "ML" : "BN"; if (ns == 1) SectionView.StateML(); else SectionView.StateBN(); }
+        else if (Mathf.Abs(off - SectionView.Offset) > 1e-4f) { SectionView.Offset = off; if (SectionView.IsOn) { rebuildAt = EditorApplication.timeSinceStartup + 0.4; EditorApplication.update -= Debounce; EditorApplication.update += Debounce; } }
+        EditorGUILayout.BeginHorizontal();
+        if (GUILayout.Button(SectionView.IsOn ? "Rebuild" : "On")) SectionView.On();
+        if (GUILayout.Button("Off")) SectionView.Off();
+        if (GUILayout.Button("pupil centre")) SectionView.PlaneCentre();
+        if (GUILayout.Button("nasal 2 mm")) SectionView.PlaneNasal2();
+        if (GUILayout.Button("Frame section")) SectionView.Frame();
+        EditorGUILayout.EndHorizontal();
+        if (!string.IsNullOrEmpty(SectionView.Info)) EditorGUILayout.HelpBox(SectionView.Info, MessageType.None);
         EditorGUILayout.EndScrollView();
         if (changed) { st.Apply(); EditorUtility.SetDirty(st); SceneView.RepaintAll(); UnityEditorInternal.InternalEditorUtility.RepaintAllViews(); }
     }
