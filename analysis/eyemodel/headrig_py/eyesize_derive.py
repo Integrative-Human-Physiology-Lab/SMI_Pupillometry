@@ -9,7 +9,7 @@ f200's pupil (255.2 px) at its picture size. usage: eyesize_derive.py out.json""
 import sys, json, struct, numpy as np
 from scipy.optimize import brentq
 G = json.load(open("D:/Komisaruk_Lab/Iris Study/UNITY_RENDERS/cross_section/editor/lash_multiframe_geom.json"))
-fpx = G["H"] / 2 / np.tan(np.radians(G["vfov"] / 2)); CAM = 86.0; APEX = 13.85; L = CAM - APEX
+fpx = 1080 / 2 / np.tan(np.radians(G["vfov"] / 2)); CAM = 86.0; APEX = 13.85; L = CAM - APEX   # fpx in PICTURE px (1451 x 1080): the geom json W/H are the last render size
 R, Q, R2, Q2, TH, B0, TL = 7.89, -0.23, 6.18, -0.31, 0.55, 3.0, 0.70; nC, nA = 1.369, 1.329
 def front(r): return (R - np.sqrt(max(0, R * R - (1 + Q) * r * r))) / (1 + Q)
 def back(r):

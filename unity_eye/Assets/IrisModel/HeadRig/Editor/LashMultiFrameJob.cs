@@ -36,6 +36,10 @@ public class LashMultiFrameJob : IIrisJob
                        curl = { 35f, 35f, 35f, 30f, 20f }, yaw = { -25f, -10f, 0f, 10f, 25f }, lashWidth = { 0.08f, 0.09f, 0.09f, 0.09f, 0.08f };
         public float[] hangFrac = { 0.05f, 0f, 0f, 0.1f, 0.15f };   // measured: segments 1, 4, 5 strands point DOWN in the image (BN, event-gated maps)   // fraction of lashes hanging (take-off drawn ~ -40 deg) per segment
         public float[] squintGrid = { 20f, 40f, 60f, 80f, 100f };
+        public float[] marginFourierA = new float[0], marginFourierPhaseDeg = new float[0];   // GROUND TRUTH asymmetry (step 4): IrisMorph Fourier drive, k = 1..6 amplitudes (mm, TRUE margin) and phases (deg, Eye-frame angle: 0 = +x = subject's left, ccw, +y up); k = 0 = the frame's pupilRmm
+        public int ptSpp = 0, ptBounces = 4;   // > 0: the FULL render is HDRP PATH-TRACED (spp samples, ptBounces bounces: inter-reflected light computed, no indirect share to tune); nolash / mask stay raster
+        public float lowerLidY = -1f;   // > 0: MEASURED lower-lid border (picture px) at the pupil column; lwr_lid_dn/up blendshape bisected so the model's lower lid edge lands there (the head's default lower lid covered BN's lower iris)
+        public float goggleShiftMm = 0f;   // PER-PERSON EYE POSE in the SHARED goggle rig: camera + LEDs (one rigid goggle frame for everyone) moved this far toward the eye along the camera axis (person-specific magnification comes from eye distance, not from camera intrinsics)
         public bool refractIris = true; public float aimPupilX = -1f, aimPupilY = -1f;   // > 0: camera re-aimed ONCE (first frame) so the model's virtual pupil centre lands on this real pupil-blob centre (picture px)
          public float camMag = 1f, irisBase = 0.5f; public bool anatomicalEye = true; public string irisTexture = ""; public string hideRenderers = ""; public string irisModel = ""; public float eyeScale = 1f; public bool goggleDark = false; public SeedLash[] seedLashes = new SeedLash[0]; public float seedWidthMm = 0.09f, seedTakeoffDeg = 20f; public bool reflections = true; public bool marginStrip = true, stripShadows = true, stripPullUp = true; public bool marginCorrect = false; public float marginMaxMm = 4f, marginFalloffMm = 4f;   // per-column lid-margin correction (see MarginCorrect)
         public bool ledShadows = true, ledRtShadows = true; public string noShadowFrom = "";   // diagnostics: comma list of object-name substrings whose renderers stop casting shadows   // diagnostics: LED shadows off / shadow maps instead of ray tracing
@@ -47,7 +51,7 @@ public class LashMultiFrameJob : IIrisJob
 
     public IEnumerator Run(JobContext ctx)
     {
-        var a = JsonUtility.FromJson<In>(ctx.InputJson); Directory.CreateDirectory(a.outDir);
+        var a = JsonUtility.FromJson<In>(ctx.InputJson); Directory.CreateDirectory(a.outDir); ptOn = null;
         // 1. rig once: BN, anatomical eye, no Gawain upper lashes
         var mj = SectionView.MatchIn("BN"); mj.tag = "lash_multiframe"; mj.lashStrands = 0; mj.fwPhotons = 20000; mj.width = a.width; mj.height = a.height;
         var r = new JobRunner(new ShadowMatchJob().Run(new JobContext { Id = ctx.Id, InputJson = JsonUtility.ToJson(mj), JobsDir = ctx.JobsDir }));
@@ -57,6 +61,15 @@ public class LashMultiFrameJob : IIrisJob
             foreach (var prof in new[] { vol.sharedProfile, vol.HasInstantiatedProfile() ? vol.profile : null })
                 if (prof != null && prof.TryGet<PathTracing>(out var pt)) { pt.enable.Override(false); pt.active = false; }
         st.dofOn = a.dof; st.fNumber = a.fNumber; st.focusMm = a.focusMm; st.Apply();
+        PathTracing ptO = null;
+        if (a.ptSpp > 0)
+        {
+            var volG = UnityEngine.Object.FindObjectsByType<Volume>(FindObjectsSortMode.None).FirstOrDefault(v => v.isGlobal) ?? UnityEngine.Object.FindObjectsByType<Volume>(FindObjectsSortMode.None).First();
+            volG.sharedProfile = UnityEngine.Object.Instantiate(volG.sharedProfile);
+            if (!volG.sharedProfile.TryGet<PathTracing>(out ptO)) ptO = volG.sharedProfile.Add<PathTracing>(true);
+            ptO.active = true; ptO.enable.Override(true); ptO.maximumSamples.Override(a.ptSpp); ptO.maximumDepth.Override(a.ptBounces); ptO.maximumIntensity.Override(50f); ptO.seedMode.Override(SeedMode.Custom);
+            HdrpUtil.SetCameraRayTracing(cam, true); ptOn = ptO; ptSppS = a.ptSpp;
+        }
         // CAMERA MAGNIFICATION (2026-12-22): the rig camera magnified ~13 % too little vs BN (population limbus 6.0 +- 0.25 mm prior
         // -> 65.1 px/mm; thin-lens f 12 mm at 60-70 mm -> 68.3, agrees within 4.9 %). camMag narrows the field of view by that
         // factor and re-aims the camera so the eye apex keeps its picture position. Restored at the end.
@@ -128,6 +141,15 @@ public class LashMultiFrameJob : IIrisJob
             L.type = LightType.Spot; L.spotAngle = 150f; L.innerSpotAngle = 40f; L.transform.localRotation = Quaternion.LookRotation(st.transform.InverseTransformPoint(st.eye.TransformPoint(new Vector3(0, 0, -13.85f))) - pos);
             if (!a.ledShadows) L.shadows = LightShadows.None;
         }
+        // GOGGLE vs EYE (Valentin 2026-12-22): camera, lens and LEDs are one rigid goggle frame shared by all subjects; each person
+        // wears it differently, so the per-person magnification is the EYE's distance in that frame. goggleShiftMm moves the
+        // camera AND the LEDs together toward the eye (restored at the end); camMag (intrinsics) stays 1 for that reason.
+        var camPos0 = cam.transform.position; Vector3 gShift = Vector3.zero;
+        if (Mathf.Abs(a.goggleShiftMm) > 1e-4f)
+        {
+            gShift = cam.transform.forward * a.goggleShiftMm * st.eye.lossyScale.x; cam.transform.position += gShift;
+            foreach (var g in ledGos) { g.transform.position += gShift; g.transform.rotation = Quaternion.LookRotation(st.eye.TransformPoint(new Vector3(0, 0, -13.85f)) - g.transform.position); }
+        }
         var shadowLog = new System.Text.StringBuilder();
         if (!string.IsNullOrEmpty(a.noShadowFrom))
             foreach (var rd in UnityEngine.Object.FindObjectsByType<Renderer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
@@ -172,7 +194,14 @@ public class LashMultiFrameJob : IIrisJob
                 eyeDbg = string.Join(" | ", UnityEngine.Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None).Where(r => r.enabled && r.gameObject.activeInHierarchy && r.bounds.SqrDistance(st.eye.position) < 16f * 16f)
                     .Select(r => $"{Path_(r.transform)} [{r.GetType().Name}] s{r.transform.lossyScale.x:F2}").Take(30)).Replace("\"", "'");
             }
-            if (fr.pupilRmm > 0f) { var imP = st.eye.GetComponentInChildren<IrisMorph>(true); if (imP != null) { imP.pupilRadius = fr.pupilRmm; imP.Rebuild(); pupInfo = $"{imP.pupilRadius:F2}mm (model {imP.rpMin:F2}-{imP.rpMax:F2})"; } }
+            if (fr.pupilRmm > 0f) { var imP = st.eye.GetComponentInChildren<IrisMorph>(true); if (imP != null) { imP.pupilRadius = fr.pupilRmm;
+                    if (a.marginFourierA != null && a.marginFourierA.Length > 1)
+                    {   // injected asymmetry: r(phi) = pupilRmm + sum_k A_k cos(k (phi - phase_k))
+                        imP.drive = IrisMorph.Drive.Fourier; imP.fourierA = new float[7]; imP.fourierPhaseDeg = new float[7]; imP.fourierA[0] = fr.pupilRmm;
+                        for (int k = 1; k < 7 && k < a.marginFourierA.Length; k++) { imP.fourierA[k] = a.marginFourierA[k]; imP.fourierPhaseDeg[k] = k < a.marginFourierPhaseDeg.Length ? a.marginFourierPhaseDeg[k] : 0f; }
+                    }
+                    else imP.drive = IrisMorph.Drive.Radius;
+                    imP.Rebuild(); pupInfo = $"{imP.pupilRadius:F2}mm (model {imP.rpMin:F2}-{imP.rpMax:F2}) drive {imP.drive}" + (imP.lastR != null ? $" margin r {imP.lastR.Min():F3}..{imP.lastR.Max():F3}" : ""); } }
             // 2a' AIM (once, first frame): the absolute camera aim is not measured (no checkerboard); rotate the camera so the model's
             // virtual pupil centre (refracted, camera-exact) lands on the real pupil-blob centre, then keep it for all frames
             if (a.aimPupilX > 0f && !aimed)
@@ -230,6 +259,22 @@ public class LashMultiFrameJob : IIrisJob
                 if (ne >= 6 && err / ne < bestErrSh) { bestErrSh = err / ne; bestSq = sq; bestW = w2; }
             }
             st.squintL = bestSq; wgt = bestW; prevW = wgt; Pose(wgt);
+            }
+            string lowInfo = "";
+            if (a.lowerLidY > 0f)
+            {   // LOWER LID: first head hit scanning DOWN from the pupil row at the pupil column; signed weight w > 0 = lwr_lid_dn, < 0 = lwr_lid_up
+                float LowY(float w)
+                {
+                    st.lowerLidDownL = Mathf.Max(0, w); st.lowerLidUpL = Mathf.Max(0, -w); Pose(wgt);
+                    var c0 = PicToScreen(new Vector2(colX, float.IsNaN(fr.pupilY) ? a.refPupilY : fr.pupilY), a.width, a.height);
+                    for (float y = c0.y; y > 0; y -= 0.5f) { var ry = cam.ScreenPointToRay(new Vector3(c0.x, y, 0)); if (headCol.Raycast(ry, out _, 500f)) return (a.height - y) * H0 / a.height; }
+                    return -1f;
+                }
+                float lo = -100f, hi = 100f, ylo = LowY(lo), yhi = LowY(hi), wl = 0f;
+                if (ylo > 0 && yhi > 0 && (ylo - a.lowerLidY) * (yhi - a.lowerLidY) < 0)
+                    for (int it = 0; it < 16; it++) { wl = 0.5f * (lo + hi); float yy = LowY(wl); if ((yy - a.lowerLidY) * (ylo - a.lowerLidY) > 0) { lo = wl; ylo = yy; } else hi = wl; }
+                else wl = Mathf.Abs(ylo - a.lowerLidY) < Mathf.Abs(yhi - a.lowerLidY) ? lo : hi;
+                float yl = LowY(wl); lowInfo = $"w {wl:F1} edge {yl:F1} target {a.lowerLidY:F1} (range {ylo:F0}..{yhi:F0})";
             }
             float yFit = EdgeAt(colX, out _);
             // a NEW mesh object every frame: rewriting the proxy's vertices in place left HDRP's ray-traced shadow structure on an
@@ -361,6 +406,9 @@ public class LashMultiFrameJob : IIrisJob
             // 2c' REFRACTED ANTERIOR CHAMBER (refractIris): the raster cornea is a specular-only surface (HDRP screen-space refraction
             // darkens and distorts), so the iris, pupil backdrop and limbal wall are drawn at their VIRTUAL IMAGE through the cornea
             string refrInfo = a.refractIris ? RefractInterior(st, cam) : "off";
+            if (ptOn != null)   // meshes rebuilt every frame (lashes, strip, head proxy, virtual iris): dynamic geometry in the path tracer's acceleration structure (the first PT run drew almost no lashes)
+                foreach (var rr in new Renderer[] { lmr, pmr, strip != null && strip.go != null ? strip.go.GetComponent<MeshRenderer>() : null, st.eye.GetComponentInChildren<IrisMorph>(true)?.GetComponent<MeshRenderer>() })
+                    if (rr != null) rr.rayTracingMode = UnityEngine.Experimental.Rendering.RayTracingMode.DynamicGeometry;
             string eyeProj = "";
             {   // picture px of the model's (virtual) pupil centre and of the visible limbus centre (axis point at the sclera opening's depth)
                 Vector2 Pic(Vector3 w) { var sp = cam.WorldToScreenPoint(w); return new Vector2(W0 - 1 - sp.x * W0 / a.width, H0 - sp.y * H0 / a.height); }
@@ -368,9 +416,11 @@ public class LashMultiFrameJob : IIrisJob
                 if (imQ != null && imQ.mesh != null) { var pc = Pic(st.eye.TransformPoint(a.refractIris ? new Virt(st, cam).Map(PupilCentreEye(st, imQ)) : PupilCentreEye(st, imQ))); var lc = Pic(st.eye.TransformPoint(new Vector3(0, 0, -13.85f + ShadowMatchJob.DefaultLimbusDepth))); eyeProj = $"pupil {pc.x:F1},{pc.y:F1} limbus {lc.x:F1},{lc.y:F1}"; }
             }
             // 2d renders: full (lashes) | no lashes | mask
-            cam.cullingMask = mainMask; lmr.enabled = true; kmr.enabled = false; Shot(cam, $"{a.outDir}/f{fr.frame:D5}_full.png", a.width, a.height, false);
+            cam.cullingMask = mainMask; lmr.enabled = true; kmr.enabled = false; if (ptOn != null) ShotPT(cam, $"{a.outDir}/f{fr.frame:D5}_full.png", a.width, a.height); else Shot(cam, $"{a.outDir}/f{fr.frame:D5}_full.png", a.width, a.height, false);
+            if (ptOn != null) { ptOn.enable.Override(false); }   // nolash / mask: raster
             lmr.enabled = false; Shot(cam, $"{a.outDir}/f{fr.frame:D5}_nolash.png", a.width, a.height, false);
             lmr.enabled = false; kmr.enabled = true; int cm = cam.cullingMask; cam.cullingMask = 1 << MaskLayer; Shot(cam, $"{a.outDir}/f{fr.frame:D5}_mask.png", a.width, a.height, true); cam.cullingMask = mainMask; kmr.enabled = false; lmr.enabled = true;
+            if (ptOn != null) ptOn.enable.Override(true);
             // 2e corneal REFLECTION of lashes / lid (tear-film mirror, exact Fresnel): camera ray -> cornea front -> reflected
             // ray -> lash collider / head; map value = Fresnel R x (1 for lash hits = dark streak marker; lid/skin hits stored
             // separately) on a coarse grid over the cornea
@@ -386,7 +436,7 @@ public class LashMultiFrameJob : IIrisJob
                 float dep = Mathf.Min((eh2.point - st.eye.position).magnitude / st.eye.lossyScale.x - LidMarginStrip.ScleraR, (eh2.point - st.eye.TransformPoint(new Vector3(0, 0, LidMarginStrip.CorneaZ))).magnitude / st.eye.lossyScale.x - LidMarginStrip.CorneaR), fac = Vector3.Dot(eh2.normal, (cam.transform.position - eh2.point).normalized);
                 edgeD.Add($"[{x:F1},{ym:F1},{Interp(fr.lidX, fr.lidY, x):F1},{dep:F3},{fac:F2},{(stripCol != null && eh2.collider == stripCol ? 1 : 0)}]");   // last: 1 = the strip was hit
             }
-            log.Append((log.Length > 1 ? "," : "") + $"{{\"seed\":{seed},\"squint\":{st.squintL:F0},\"marginResidual\":\"{corrLog}\",\"seeded\":\"{seedInfo}\",\"pupil\":\"{pupInfo}\",\"refract\":\"{refrInfo}\",\"eyeProj\":\"{eyeProj}\",\"eyeRenderers\":\"{eyeDbg}\",\"eyeParts\":\"{eyeLog}\",\"camMag\":\"{magInfo}\",\"strip\":\"{stripDbg}\",\"edge\":[{string.Join(",", edgeD)}],\"shapeErr\":{bestErrSh:F1},\"frame\":{fr.frame},\"lidWeight\":{wgt:F2},\"lidTarget\":{yT:F1},\"lidFit\":{yFit:F1},\"gazeX\":{st.gazeX:F2},\"gazeY\":{st.gazeY:F2},\"lashes\":{lashes.Count},\"roots\":[{string.Join(",", rootsPic)}]}}");
+            log.Append((log.Length > 1 ? "," : "") + $"{{\"seed\":{seed},\"squint\":{st.squintL:F0},\"marginResidual\":\"{corrLog}\",\"seeded\":\"{seedInfo}\",\"pupil\":\"{pupInfo}\",\"refract\":\"{refrInfo}\",\"eyeProj\":\"{eyeProj}\",\"lowerLid\":\"{lowInfo}\",\"eyeRenderers\":\"{eyeDbg}\",\"eyeParts\":\"{eyeLog}\",\"camMag\":\"{magInfo}\",\"strip\":\"{stripDbg}\",\"edge\":[{string.Join(",", edgeD)}],\"shapeErr\":{bestErrSh:F1},\"frame\":{fr.frame},\"lidWeight\":{wgt:F2},\"lidTarget\":{yT:F1},\"lidFit\":{yFit:F1},\"gazeX\":{st.gazeX:F2},\"gazeY\":{st.gazeY:F2},\"lashes\":{lashes.Count},\"roots\":[{string.Join(",", rootsPic)}]}}");
             yield return null;
         }
         a.outDir = outRoot; File.WriteAllText($"{a.outDir}/frames.json", log + "]");
@@ -396,8 +446,9 @@ public class LashMultiFrameJob : IIrisJob
         // restore the job-level overrides (until 2026-12-22 this block sat INSIDE the frame loop - from 08e873d on, camMag, eyeScale,
         // irisModel and goggleDark were undone before every frame was rendered: the raw scan's static 3.27 mm pupil was drawn
         // whatever pupilRmm said, and the sky lit the pupil)
-        st.eye.localScale = eyeScale0; if (cam.usePhysicalProperties) cam.focalLength = fl0; else cam.fieldOfView = fov0; cam.transform.rotation = camRot0; if (imM != null && !string.IsNullOrEmpty(a.irisModel)) { imM.modelPath = irisModel0; imM.Load(); imM.Rebuild(); }
+        st.eye.localScale = eyeScale0; cam.transform.position = camPos0; if (cam.usePhysicalProperties) cam.focalLength = fl0; else cam.fieldOfView = fov0; cam.transform.rotation = camRot0; if (imM != null && !string.IsNullOrEmpty(a.irisModel)) { imM.modelPath = irisModel0; imM.Load(); imM.Rebuild(); }
         foreach (var (ve, v) in veSaved) ve.skyType.Override(v);
+        if (ptOn != null) { ptOn.enable.Override(false); ptOn = null; }
         if (imM != null && imM.mesh != null) { var mfI = imM.GetComponent<MeshFilter>(); if (mfI != null) mfI.sharedMesh = imM.mesh; }   // un-refracted iris back
         ctx.Result($"{{\"dir\":\"{a.outDir}\",\"frames\":{a.frames.Length},\"noShadow\":\"{shadowLog}\",\"casters\":\"{string.Join(" ", UnityEngine.Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None).Where(r => r.enabled && r.shadowCastingMode != ShadowCastingMode.Off).Select(r => r.name).Distinct().Take(40))}\"}}");
     }
@@ -592,6 +643,29 @@ public class LashMultiFrameJob : IIrisJob
         var m = new Mesh { indexFormat = IndexFormat.UInt32 }; m.SetVertices(V.Select(v => lit.transform.InverseTransformPoint(v)).ToList()); m.SetTriangles(T, 0); m.RecalculateNormals(); m.RecalculateBounds();
         lit.sharedMesh = m; mask.sharedMesh = m;
         return $"{made}/{seeds.Count} lashes, mean 3D length {(made > 0 ? lenSum / made : 0):F2} mm";
+    }
+    static PathTracing ptOn; static int ptSppS;
+    // path-traced shot: ptSppS samples accumulated (chunks of 32 with different seeds, as ShadowMatchJob), tonemapped to the
+    // same 8-bit output as the raster Shot (ARGB32 target)
+    static void ShotPT(Camera cam, string path, int w, int h)
+    {
+        var hdrp = RenderPipelineManager.currentPipeline as HDRenderPipeline; int chunk = Mathf.Min(32, ptSppS), n = Mathf.Max(1, ptSppS / chunk);
+        var rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGBFloat); rt.Create(); var old = cam.targetTexture; cam.targetTexture = rt; cam.Render();
+        var acc = new Color[w * h];
+        for (int c = 0; c < n; c++)
+        {
+            ptOn.customSeed.Override(1000 + 7919 * c); hdrp.ResetPathTracing(); hdrp.BeginRecording(chunk, 1f, 0f, 1f);
+            for (int i = 0; i < chunk + 1; i++) { hdrp.PrepareNewSubFrame(); cam.Render(); }
+            hdrp.EndRecording();
+            RenderTexture.active = rt; var tc = new Texture2D(w, h, TextureFormat.RGBAFloat, false, true); tc.ReadPixels(new Rect(0, 0, w, h), 0, 0); tc.Apply(); RenderTexture.active = null;
+            var px = tc.GetPixels(); UnityEngine.Object.DestroyImmediate(tc); for (int i = 0; i < px.Length; i++) acc[i] += px[i];
+        }
+        cam.targetTexture = old; rt.Release();
+        // the ARGB32 raster target stores sRGB-encoded values; encode the averaged linear radiance the same way
+        var o = new Texture2D(w, h, TextureFormat.RGB24, false); var op = new Color32[w * h];
+        for (int i = 0; i < op.Length; i++) { var cc = acc[i] / n; byte E(float v) => (byte)Mathf.Clamp(Mathf.RoundToInt(255f * Mathf.LinearToGammaSpace(Mathf.Max(0, v))), 0, 255); op[i] = new Color32(E(cc.r), E(cc.g), E(cc.b), 255); }
+        o.SetPixels32(op); o.Apply(); File.WriteAllBytes(path, o.EncodeToPNG()); UnityEngine.Object.DestroyImmediate(o);
+        File.WriteAllBytes(path.Replace(".png", ".f32"), acc.SelectMany(cc => BitConverter.GetBytes((0.2126f * cc.r + 0.7152f * cc.g + 0.0722f * cc.b) / n)).ToArray());
     }
     static void Shot(Camera cam, string path, int w, int h, bool black)
     {
