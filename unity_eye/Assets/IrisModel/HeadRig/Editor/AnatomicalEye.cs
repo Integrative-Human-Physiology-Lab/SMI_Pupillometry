@@ -14,6 +14,41 @@ public static class AnatomicalEye
     public const string Pref = "IrisStudy.AnatomicalEye";
     public static bool On { get => EditorPrefs.GetBool(Pref, true); set => EditorPrefs.SetBool(Pref, value); }
     public const float PupilMag = 1.09f;   // apparent / true pupil radius through the cornea (measured on BN/ML/DB renders 2026-12-21)
+    // fine sclera shell about the eye centre whose opening is exactly the corneal edge (r = irisR at the cornea front's depth);
+    // vertices in sclT's local frame. Used by ShadowMatchJob (analyticSclera) and the live preview.
+    public static Mesh ScleraShell(Transform sclT, Transform eye, float irisR, float corneaR, float corneaQ, out float Rs)
+    {
+        var eF = new ForwardIris.Eye { R = corneaR, Q = corneaQ };
+        float zL = -13.85f + ForwardIris.FrontDepth(eF, irisR); Rs = Mathf.Sqrt(irisR * irisR + zL * zL);
+        float th0 = Mathf.Atan2(irisR, -zL); int nt = 160, na = 256; var Vs = new System.Collections.Generic.List<Vector3>(); var Ts = new System.Collections.Generic.List<int>();
+        for (int i = 0; i <= nt; i++) { float th = Mathf.Lerp(th0, Mathf.PI * 0.85f, i / (float)nt); for (int j = 0; j < na; j++) { float ph = 2 * Mathf.PI * j / na; var pe = new Vector3(Rs * Mathf.Sin(th) * Mathf.Cos(ph), Rs * Mathf.Sin(th) * Mathf.Sin(ph), -Rs * Mathf.Cos(th)); Vs.Add(sclT.InverseTransformPoint(eye.TransformPoint(pe))); } }
+        for (int i = 0; i < nt; i++) for (int j = 0; j < na; j++) { int a0 = i * na + j, a1 = i * na + (j + 1) % na, b0 = a0 + na, b1 = a1 + na; Ts.AddRange(new[] { a0, a1, b0, a1, b1, b0 }); }
+        var ms = new Mesh { name = "AnatomicalSclera", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 }; ms.SetVertices(Vs); ms.SetTriangles(Ts, 0); ms.RecalculateNormals(); ms.RecalculateBounds(); return ms;
+    }
+    // DISPLAY-ONLY look for the Editor preview (the photon trace uses its own albedo; jobs rebuild the eye and its materials):
+    // iris texture visible (albedo x2.5), cornea a clear thin glaze (no screen-space refraction, which darkens the iris in the
+    // raster preview), sclera = the anatomical shell
+    public static void PreviewLook(HeadRigState st)
+    {
+        if (st == null || st.eye == null) return;
+        var im = st.eye.GetComponentInChildren<IrisMorph>(true);
+        if (im != null)
+        {
+            var mr = im.GetComponent<MeshRenderer>(); Texture tex = null;
+            foreach (var r in st.eye.GetComponentsInChildren<MeshRenderer>(true)) if ((r.name == "IrisGeo" || r == mr) && r.sharedMaterial != null && r.sharedMaterial.HasProperty("_BaseColorMap") && r.sharedMaterial.GetTexture("_BaseColorMap") != null) { tex = r.sharedMaterial.GetTexture("_BaseColorMap"); break; }
+            var m = HdrpUtil.Lit(new Color(2.5f, 2.5f, 2.5f, 1f), 0.25f, 0f, true); m.name = "IrisPreview (display only)"; if (tex != null) m.SetTexture("_BaseColorMap", tex);
+            UnityEngine.Rendering.HighDefinition.HDMaterial.ValidateMaterial(m); mr.sharedMaterial = m;
+        }
+        foreach (var t in st.eye.GetComponentsInChildren<Transform>(true))
+        {
+            if (t.name != "CorneaConic" && t.name != "CorneaGeo") continue; var r = t.GetComponent<MeshRenderer>(); if (r == null) continue;
+            var c = HdrpUtil.Lit(new Color(0.92f, 0.96f, 1f, 0.08f), 0.97f); c.name = "CorneaPreview (display only)";
+            UnityEngine.Rendering.HighDefinition.HDMaterial.SetSurfaceType(c, true); UnityEngine.Rendering.HighDefinition.HDMaterial.ValidateMaterial(c); r.sharedMaterial = c;
+        }
+        var scl = st.eye.GetComponentsInChildren<MeshFilter>(true).FirstOrDefault(m => m.name == "ScleraGeo");
+        if (scl != null && (scl.sharedMesh == null || scl.sharedMesh.name != "AnatomicalSclera")) { scl.sharedMesh = ScleraShell(scl.transform, st.eye, st.irisR, 7.89f, -0.23f, out _); var sr = scl.GetComponent<MeshRenderer>(); if (sr != null && sr.sharedMaterial != null) sr.sharedMaterial.SetFloat("_DoubleSidedEnable", 1f); }
+        SceneView.RepaintAll();
+    }
     public static void Apply(HeadRigState st, bool on)
     {
         if (st == null || st.eye == null) return;
@@ -40,6 +75,7 @@ public static class AnatomicalEye
                 corOld.gameObject.SetActive(false);
             }
             else if (corNew != null) { corNew.gameObject.SetActive(true); if (corOld != null) corOld.gameObject.SetActive(false); }
+            PreviewLook(st);
         }
         else
         {
@@ -76,6 +112,7 @@ public class AnatomicalSceneJob : IIrisJob
         foreach (var vol in Object.FindObjectsByType<UnityEngine.Rendering.Volume>(FindObjectsInactive.Include, FindObjectsSortMode.None))
             foreach (var prof in new[] { vol.sharedProfile, vol.HasInstantiatedProfile() ? vol.profile : null })   // the serialized one AND any runtime instance
                 if (prof != null && prof.TryGet<UnityEngine.Rendering.HighDefinition.PathTracing>(out var pt)) { pt.enable.Override(false); pt.active = false; EditorUtility.SetDirty(prof); }
+        AnatomicalEye.PreviewLook(st);
         var oldFill = GameObject.Find("ViewFill (display only)"); if (oldFill != null) Object.DestroyImmediate(oldFill);
         var fillGo = new GameObject("ViewFill (display only)"); fillGo.transform.SetParent(st.transform, false);
         var fill = fillGo.AddComponent<Light>(); fillGo.AddComponent<UnityEngine.Rendering.HighDefinition.HDAdditionalLightData>(); fill.type = LightType.Point; fill.intensity = 60f; fill.range = 300f;

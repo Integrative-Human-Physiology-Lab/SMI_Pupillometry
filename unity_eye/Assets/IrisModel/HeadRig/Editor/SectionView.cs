@@ -42,15 +42,22 @@ public static class SectionView
     [MenuItem("IrisStudy/Section view/Lid state: ML f324")] public static void StateML() { State = "ML"; prepared = null; Build(); }
     [MenuItem("IrisStudy/Section view/Plane: pupil centre")] public static void PlaneCentre() { Offset = 0; Build(); }
     [MenuItem("IrisStudy/Section view/Plane: 2 mm nasal")] public static void PlaneNasal2() { Offset = -2; Build(); }
+    public static bool ShowRays { get => EditorPrefs.GetBool("IrisStudy.Section.Rays", false); set => EditorPrefs.SetBool("IrisStudy.Section.Rays", value); }   // camera/LED ray bundles: default OFF
+    [MenuItem("IrisStudy/Section view/Toggle rays")] public static void ToggleRays()
+    {
+        ShowRays = !ShowRays; var l = UnityEngine.Object.FindFirstObjectByType<SectionLabels>(); if (l == null) return;
+        foreach (var t in l.GetComponentsInChildren<Transform>(true)) if (t.name == "camera_rays" || t.name == "led_photons") t.gameObject.SetActive(ShowRays);
+        SceneView.RepaintAll();
+    }
     [MenuItem("IrisStudy/Section view/Frame section")] public static void Frame()
     {
         var st = UnityEngine.Object.FindFirstObjectByType<HeadRigState>(); var l = UnityEngine.Object.FindFirstObjectByType<SectionLabels>();
         if (st == null) return; float x0 = l != null ? l.planeX : 0;
         var sv = SceneView.lastActiveSceneView ?? EditorWindow.GetWindow<SceneView>();
-        var piv = st.eye.TransformPoint(new Vector3(x0, 2.5f, -13f));
+        var piv = st.eye.TransformPoint(new Vector3(x0, 0.5f, -11f));   // the whole anterior segment: apex (-13.85) to iris root, both lids
         sv.orthographic = false;
         // look from the removed (temporal, +x) side toward -x, onto the cut faces
-        sv.LookAt(piv, Quaternion.LookRotation(st.eye.TransformDirection(Vector3.left), st.eye.TransformDirection(Vector3.up)), 9f);
+        sv.LookAt(piv, Quaternion.LookRotation(st.eye.TransformDirection(Vector3.left), st.eye.TransformDirection(Vector3.up)), 15f);
         sv.Repaint();
     }
 
@@ -112,7 +119,7 @@ public static class SectionView
         if (ShadowMatchJob.MarginGo != null)
             CutMesh(root, "margin", ShadowMatchJob.MarginGo.GetComponent<MeshFilter>().sharedMesh, ShadowMatchJob.MarginGo.transform, eye, x0, Unlit(new Color(.85f, .45f, .40f)), Unlit(new Color(.69f, .23f, .18f)), Cap.Auto, 0.2f, segAll);
         var scl = eye.GetComponentsInChildren<MeshFilter>(true).FirstOrDefault(m => m.name == "ScleraGeo");
-        if (scl != null) CutMesh(root, "sclera", scl.sharedMesh, scl.transform, eye, x0, Unlit(new Color(.86f, .88f, .88f)), Unlit(new Color(.5f, .55f, .55f)), Cap.Inward, 0.6f, segAll);
+        if (scl != null) CutMesh(root, "sclera", scl.sharedMesh, scl.transform, eye, x0, Unlit(new Color(.80f, .80f, .78f, .35f), true), Unlit(new Color(.45f, .48f, .48f)), Cap.Inward, 0.6f, segAll);   // outer surface see-through: the cut profile reads
         var gog = st.transform.Find("Goggles");
         if (gog != null)
             foreach (var r in gog.GetComponentsInChildren<MeshRenderer>(true))
@@ -132,7 +139,9 @@ public static class SectionView
         else AddMesh(root, "cornea_front", Revolve(x0, 0, rF, r => FrontZ(r)), blueT);
         if (sB) CutMesh(root, "scan_cornea_back", scan.back.sharedMesh, scan.back.transform, eye, x0, blueT, Unlit(new Color(.12f, .38f, .55f)), Cap.Ribbon, 0.08f, segAll);
         else AddMesh(root, "cornea_back", Revolve(x0, 0, rB, r => BackZ(r)), blueT);
-        if (sI) CutMesh(root, "scan_iris", scan.iris.sharedMesh, scan.iris.transform, eye, x0, irisMatOr(), Unlit(new Color(.43f, .17f, 0f)), Cap.Ribbon, 0.12f, segAll);
+        var morphMf = eye.GetComponentsInChildren<IrisMorph>(true).Select(m => m.GetComponent<MeshFilter>()).FirstOrDefault(m => m != null && m.sharedMesh != null);
+        if (morphMf != null) CutMesh(root, "iris_morph", morphMf.sharedMesh, morphMf.transform, eye, x0, irisMatOr(), Unlit(new Color(.43f, .17f, 0f)), Cap.Auto, 0.12f, segAll);   // closed mesh: front AND back profile at the cut
+        else if (sI) CutMesh(root, "scan_iris", scan.iris.sharedMesh, scan.iris.transform, eye, x0, irisMatOr(), Unlit(new Color(.43f, .17f, 0f)), Cap.Ribbon, 0.12f, segAll);
         Material irisMatOr() { var im = ShadowMatchJob.IrisT != null ? ShadowMatchJob.IrisT.GetComponent<MeshRenderer>().sharedMaterial : null; return im != null ? Mat(im) : Unlit(new Color(.43f, .17f, 0f)); }
         float yF = Mathf.Sqrt(Mathf.Max(0, rF * rF - x0 * x0)), yB = Mathf.Sqrt(Mathf.Max(0, rB * rB - x0 * x0));
         var corPoly = new List<Vector2>(); var aqPoly = new List<Vector2>();
@@ -165,11 +174,11 @@ public static class SectionView
             }
         cam.targetTexture = prevRT; rt.Release();
         var green = Unlit(new Color(.15f, .68f, .38f)); var red = Unlit(new Color(.91f, .30f, .24f)); var orange = Unlit(new Color(.95f, .61f, .07f)); var purple = Unlit(new Color(.56f, .27f, .68f));
-        var raysGo = new GameObject("camera_rays"); raysGo.transform.SetParent(root.transform, false);
+        var raysGo = new GameObject("camera_rays"); raysGo.transform.SetParent(root.transform, false); raysGo.SetActive(ShowRays);
         for (int i = 0; i < camRays.Count; i += 2) { var c = camRays[i]; Line(raysGo.transform, c.clear ? green : red, 0.02f, c.far, c.pA, c.pI); }
         // LED photons (refracted at the cornea) that reach the upper iris near the plane
         var leds = ShadowMatchJob.LastLeds.Select(l => eye.InverseTransformPoint(st.transform.TransformPoint(l.Item2))).ToArray();
-        var phGo = new GameObject("led_photons"); phGo.transform.SetParent(root.transform, false);
+        var phGo = new GameObject("led_photons"); phGo.transform.SetParent(root.transform, false); phGo.SetActive(ShowRays);
         var rng = new System.Random(3); int found = 0; float yLit = float.NaN;
         for (int k = 0; k < 600000 && found < 240 && leds.Length > 0; k++)
         {

@@ -12,6 +12,7 @@
 //   set_led <LED_nasal|LED_temporal> intensity <cd> | aim_apex
 //   anatomical_eye on|off                 iris_pupil_radius <mm>          iris_model <population_mean|person_...>
 //   play_morph on|off [period s]          section_view on|off [plane mm, - = nasal]
+//   show_iris_only on|off (hide all but the eye)   preview_look (display-only iris/cornea materials, anatomical sclera)   section_rays on|off
 //   overlay_bn on|off [opacity]           screenshot scene|game [width height]  -> _live/scene.png | game.png
 //   set_component_field <object> <Component> <field> <value>   (SerializedProperty: float/int/bool/string/enum/Vector3 "x,y,z"/Color "r,g,b,a")
 //   open_scene <Assets/...unity> [discard]    save_scene
@@ -138,6 +139,19 @@ public static class LiveCommand
                 else throw new Exception("intensity <cd> | aim_apex");
                 SceneView.RepaintAll(); return $"{L.name}: {L.intensity:F0} cd, aim {L.transform.forward}";
             }
+            case "show_iris_only":
+            {   // hide everything except the eye itself (cornea, iris, sclera, pupil); "off" restores what this command hid
+                if (On(0))
+                {
+                    if (st == null || st.eye == null) throw new Exception("no HeadRigState / eye");
+                    foreach (var rd in UnityEngine.Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None)) if (rd.enabled && !rd.transform.IsChildOf(st.eye)) { rd.enabled = false; hiddenByIrisOnly.Add(rd); }
+                    SceneView.RepaintAll(); return $"iris-only view: {hiddenByIrisOnly.Count} renderers hidden (show_iris_only off restores)";
+                }
+                int n = 0; foreach (var rd in hiddenByIrisOnly) if (rd != null) { rd.enabled = true; n++; }
+                hiddenByIrisOnly.Clear(); SceneView.RepaintAll(); return $"{n} renderers shown again";
+            }
+            case "preview_look": { AnatomicalEye.PreviewLook(st); return "display-only iris/cornea materials + anatomical sclera shell applied"; }
+            case "section_rays": { if (SectionView.ShowRays != On(0)) SectionView.ToggleRays(); return "section rays " + (SectionView.ShowRays ? "ON" : "OFF"); }
             case "anatomical_eye": { bool on = On(0); AnatomicalEye.On = on; AnatomicalEye.Apply(st, on); return "anatomical eye " + (on ? "ON" : "OFF"); }
             case "iris_pupil_radius": { var im = Morph(st); im.pupilRadius = Mathf.Clamp(F(0, im.pupilRadius), 0.5f, 5.5f); im.Rebuild(); SceneView.RepaintAll(); return $"pupil r {im.pupilRadius:F2} mm (model range {im.rpMin:F2}-{im.rpMax:F2})"; }
             case "iris_model":
@@ -215,6 +229,7 @@ public static class LiveCommand
         }
     }
 
+    static readonly System.Collections.Generic.List<Renderer> hiddenByIrisOnly = new System.Collections.Generic.List<Renderer>();
     static double morphT0; static float morphPeriod = 4f;
     static void MorphStep()
     {

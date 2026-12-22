@@ -175,14 +175,8 @@ public class ShadowMatchJob : IIrisJob
         // about the eye centre) whose opening is exactly the corneal edge: limbus r = irisR at the cornea front's depth.
         if (a.analyticSclera)
         {
-            var sclT = eyeR.transform.Find("ScleraGeo"); var eF = new ForwardIris.Eye { R = a.corneaRmm, Q = a.corneaQ };
-            float zL = -13.85f + ForwardIris.FrontDepth(eF, irisR), Rs = Mathf.Sqrt(irisR * irisR + zL * zL);   // through the limbus point
-            float th0 = Mathf.Atan2(irisR, -zL); int nt = 160, na = 256; var Vs = new List<Vector3>(); var Ts = new List<int>();
-            for (int i = 0; i <= nt; i++) { float th = Mathf.Lerp(th0, Mathf.PI * 0.85f, i / (float)nt); for (int j = 0; j < na; j++) { float ph = 2 * Mathf.PI * j / na; var pe = new Vector3(Rs * Mathf.Sin(th) * Mathf.Cos(ph), Rs * Mathf.Sin(th) * Mathf.Sin(ph), -Rs * Mathf.Cos(th)); Vs.Add(sclT.InverseTransformPoint(st.eye.TransformPoint(pe))); } }
-            for (int i = 0; i < nt; i++) for (int j = 0; j < na; j++) { int a0 = i * na + j, a1 = i * na + (j + 1) % na, b0 = a0 + na, b1 = a1 + na; Ts.AddRange(new[] { a0, a1, b0, a1, b1, b0 }); }
-            var ms = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 }; ms.SetVertices(Vs); ms.SetTriangles(Ts, 0); ms.RecalculateNormals(); ms.RecalculateBounds();
-            sclT.GetComponent<MeshFilter>().sharedMesh = ms;
-            Debug.Log($"Anatomical sclera: shell R {Rs:F2} mm about the eye centre, opening r {irisR:F2} at depth {13.85f + zL:F2} mm behind the apex");
+            var sclT = eyeR.transform.Find("ScleraGeo"); sclT.GetComponent<MeshFilter>().sharedMesh = AnatomicalEye.ScleraShell(sclT, st.eye, irisR, a.corneaRmm, a.corneaQ, out float Rs);
+            Debug.Log($"Anatomical sclera: shell R {Rs:F2} mm about the eye centre, opening r {irisR:F2} at the corneal edge");
         }
         // BN's own IR iris (make_nir_textures.py): planar UVs on a disc
         float acdIrisZ = 13.85f - a.acdMm;                                  // iris plane distance in front of the eye centre (Eye frame)

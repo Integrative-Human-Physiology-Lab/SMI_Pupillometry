@@ -133,7 +133,7 @@ public class HeadRigWindow : EditorWindow
             {
                 if (morph.modelPath != models[sel].Replace('\\', '/')) { morph.modelPath = models[sel].Replace('\\', '/'); morph.Rebuild(); }
                 EditorGUI.BeginChangeCheck();
-                morph.pupilRadius = EditorGUILayout.Slider("pupil radius (mm)", morph.pupilRadius, morph.rpMin, morph.rpMax);
+                morph.pupilRadius = EditorGUILayout.Slider(new GUIContent("pupil radius (mm)", $"OCT model fitted over {morph.rpMin:F2}-{morph.rpMax:F2} mm; up to +0.5 mm beyond is a (quadratic) extrapolation"), morph.pupilRadius, morph.rpMin, Mathf.Max(morph.rpMax + 0.5f, morph.pupilRadius));   // no silent clamp at the model max (BN f531 = 3.29 > 3.25)
                 for (int k = 0; k < morph.K; k++) morph.modeWeights[k] = EditorGUILayout.Slider($"shape mode {k + 1} (SD)", morph.modeWeights[k], -3f, 3f);
                 if (EditorGUI.EndChangeCheck()) { morph.Rebuild(); SceneView.RepaintAll(); }
                 EditorGUILayout.BeginHorizontal();
