@@ -32,7 +32,11 @@ def stats(g, lid, pupil, limbus_r, pxmm, valid, defects, refl=None):
     Jx = cv2.Sobel(G, cv2.CV_32F, 1, 0, ksize=3); Jy = cv2.Sobel(G, cv2.CV_32F, 0, 1, ksize=3)
     Jxx, Jyy, Jxy = [cv2.GaussianBlur(a, (0, 0), 1.5) for a in (Jx * Jx, Jy * Jy, Jx * Jy)]; ori = (np.degrees(0.5 * np.arctan2(2 * Jxy, Jxx - Jyy)) + 90) % 180   # strand direction
     out = {}
-    lz = ok & (dz > -0.3) & (dz < 2.5); strand = thin > 0.25
+    lz = ok & (dz > -0.3) & (dz < 2.5); strand0 = (thin > 0.25) & lz
+    # FIX 2 (strand continuity): a lash is a continuous strand from the root band -> keep only ridge components that touch the
+    # band |dz| < 0.3 mm (isolated skin texture / pores / brow hairs are dropped); identical on real and model
+    ncomp, labl = cv2.connectedComponents(strand0.astype(np.uint8), connectivity=8)
+    root_lab = np.unique(labl[strand0 & (np.abs(dz) < 0.3)]); strand = np.isin(labl, root_lab[root_lab > 0]) & strand0
     out["lash_cov"] = [float(strand[lz & (seg == s)].mean()) if (lz & (seg == s)).any() else 0.0 for s in range(NSEG)]
     h, _ = np.histogram(ori[lz & strand], bins=6, range=(0, 180)); out["lash_ori"] = list((h / max(1, h.sum())).astype(float))
     out["lash_height"] = [float(strand[ok & (dz >= b) & (dz < b + 0.5)].mean()) if (ok & (dz >= b) & (dz < b + 0.5)).any() else 0.0 for b in np.arange(0, 2.5, 0.5)]
@@ -42,6 +46,11 @@ def stats(g, lid, pupil, limbus_r, pxmm, valid, defects, refl=None):
         ref = L[eye & (seg == s) & (dz < -2.5)]; r0 = np.median(ref) if ref.size > 10 else np.nan
         prof += [float(np.median(L[eye & (seg == s) & (dz <= -b) & (dz > -b - 0.5)]) - r0) if (eye & (seg == s) & (dz <= -b) & (dz > -b - 0.5)).sum() > 10 else np.nan for b in np.arange(0.3, 2.8, 0.5)]
     out["shadow_prof"] = prof
+    # FIX 4: lash-SHADOW texture separated from the smooth lid shadow + lighting field: high-pass of log brightness along the
+    # lid (Gaussian 1.5 mm subtracted; slow fan / lid-shadow gradients cancel), dark-streak strength in the 0.3-1.5 mm band
+    hp = L - cv2.GaussianBlur(L, (0, 0), 1.5 * pxmm * S); band = eye & (dz < -0.3) & (dz > -1.5)
+    out["shadow_hf"] = [float(np.std(hp[band & (seg == s)])) if (band & (seg == s)).sum() > 10 else 0.0 for s in range(NSEG)]
+    out["shadow_dark"] = [float((hp[band & (seg == s)] < -0.05).mean()) if (band & (seg == s)).sum() > 10 else 0.0 for s in range(NSEG)]
     pup_up = valid & ~glint & (np.hypot(Xp - cx, Yp - cy) < 0.9 * rp) & (Yp < cy)
     if refl is None:
         bright = sato(G, sigmas=[0.7, 1.0], black_ridges=False); out["refl"] = float((bright[pup_up] > 0.02).mean()) if pup_up.any() else 0.0
@@ -53,5 +62,5 @@ def model_stats(dirseed, frame, lid, pupil, limbus_r, pxmm, defects):
     g = _prep_model(f"{dirseed}/f{frame:05d}_full.png"); rf = cv2.imread(f"{dirseed}/f{frame:05d}_refl.png")[:, ::-1, 2]; rf = cv2.resize(rf, (W, H), interpolation=cv2.INTER_NEAREST)
     valid = np.ones((H, W), bool); return stats(g, lid, pupil, limbus_r, pxmm, valid, defects, refl=rf)
 def vec(st, use_refl=False):
-    v = np.r_[st["lash_cov"], st["lash_ori"], st["lash_height"], np.nan_to_num(st["shadow_prof"])]
+    v = np.r_[st["lash_cov"], st["lash_ori"], st["lash_height"], st.get("shadow_hf", [0] * 5), st.get("shadow_dark", [0] * 5)]   # (the absolute shadow profile is kept in the json but not used: lid shadow + lighting dominate it)
     return np.r_[v, st["refl"]] if use_refl else v

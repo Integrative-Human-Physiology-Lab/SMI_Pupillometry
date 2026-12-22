@@ -10,8 +10,8 @@ out = [f"# ABC round: {len(R)} draws, accepted {len(acc)} (distance {acc[0]['dis
 for k, (lo, hi) in PRI.items():
     v = np.array([a["theta"][k] for a in acc]); w = (v.max() - v.min()) / (hi - lo)
     out.append(f"| {k} | {lo} .. {hi} | {np.median(v):.2f} | {v.min():.2f} .. {v.max():.2f} | {'yes' if w < 0.5 else 'no'} ({100 * w:.0f} % of prior) |")
-FD = "D:/Komisaruk_Lab/Iris Study/UNITY_RENDERS/lash3d/BN/frames"; best = acc[0]["k"]; groups = dict(lash_cov=5, lash_ori=6, lash_height=5, shadow_prof=25)
-RV = np.array([LS.vec(real[f]) for f in real]); sd = np.maximum(np.nanstd(RV, 0), np.r_[[0.02] * 5, [0.03] * 6, [0.02] * 5, [0.03] * 25])
+FD = "D:/Komisaruk_Lab/Iris Study/UNITY_RENDERS/lash3d/BN/frames"; best = acc[0]["k"]; groups = dict(lash_cov=5, lash_ori=6, lash_height=5, shadow_hf=5, shadow_dark=5)
+RV = np.array([LS.vec(real[f]) for f in real]); sd = np.maximum(np.nanstd(RV, 0), np.r_[[0.02] * 5, [0.03] * 6, [0.02] * 5, [0.005] * 5, [0.02] * 5])
 contrib = {g: [] for g in groups}
 for f in real:
     z = np.load(f"{FD}/f{int(f):05d}.npz", allow_pickle=False); _, _, dm = LS._prep_real(z)

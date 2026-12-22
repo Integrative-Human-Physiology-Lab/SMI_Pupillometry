@@ -20,7 +20,7 @@ using UnityEngine.Rendering.HighDefinition;
 
 public class LashMultiFrameJob : IIrisJob
 {
-    [Serializable] public class Frame { public int frame; public float pupilX, pupilY; public float[] lidX, lidY; }
+    [Serializable] public class Frame { public int frame; public float pupilX, pupilY; public float[] lidX, lidY; public float squint = -1f, weight = -999f; }   // squint/weight >= given: lid pose fixed (no refit)
     [Serializable] public class In
     {
         public string outDir = "D:/Komisaruk_Lab/Iris Study/UNITY_RENDERS/lash3d/BN/model";
@@ -33,6 +33,8 @@ public class LashMultiFrameJob : IIrisJob
         public float[] density = { 5f, 6f, 6.5f, 6f, 5f }, length = { 7f, 8.5f, 9f, 8.5f, 7f }, takeoff = { 10f, 10f, 10f, 5f, -5f },
                        curl = { 35f, 35f, 35f, 30f, 20f }, yaw = { -25f, -10f, 0f, 10f, 25f }, lashWidth = { 0.08f, 0.09f, 0.09f, 0.09f, 0.08f };
         public float[] hangFrac = { 0.05f, 0f, 0f, 0.1f, 0.15f };   // measured: segments 1, 4, 5 strands point DOWN in the image (BN, event-gated maps)   // fraction of lashes hanging (take-off drawn ~ -40 deg) per segment
+        public float[] squintGrid = { 20f, 40f, 60f, 80f, 100f };
+        public bool reflections = true; public bool marginCorrect = true; public float marginMaxMm = 4f, marginFalloffMm = 4f;   // per-column lid-margin correction (see MarginCorrect)
         public bool ledShadows = true, ledRtShadows = true; public string noShadowFrom = "";   // diagnostics: comma list of object-name substrings whose renderers stop casting shadows   // diagnostics: LED shadows off / shadow maps instead of ray tracing
         public float bandDepthMm = 1.2f, alongJitter = 0.45f, lengthJitter = 0.18f, angleJitterDeg = 8f, albedo = 0.05f;
     }
@@ -76,7 +78,8 @@ public class LashMultiFrameJob : IIrisJob
         // the CURRENT (fitted) pose instead, rebuilt every frame (so the lid still shadows the eye)
         var headSc0 = st.head.shadowCastingMode; st.head.shadowCastingMode = ShadowCastingMode.Off;
         var proxyGo = new GameObject("HeadShadowProxy"); proxyGo.transform.SetParent(st.head.transform, false);
-        var pmf = proxyGo.AddComponent<MeshFilter>(); var pmr = proxyGo.AddComponent<MeshRenderer>(); pmr.sharedMaterials = st.head.sharedMaterials; pmr.shadowCastingMode = ShadowCastingMode.ShadowsOnly; var proxyMesh = new Mesh();
+        var pmf = proxyGo.AddComponent<MeshFilter>(); var pmr = proxyGo.AddComponent<MeshRenderer>(); pmr.sharedMaterials = st.head.sharedMaterials; pmr.shadowCastingMode = a.marginCorrect ? ShadowCastingMode.On : ShadowCastingMode.ShadowsOnly; var proxyMesh = new Mesh();
+        bool headVis0 = st.head.enabled; if (a.marginCorrect) st.head.enabled = false;   // the corrected static head is the visible one
         // lash objects: lit (visible) and unlit-white mask copy on its own layer
         var lashGo = new GameObject("LashModel"); lashGo.transform.SetParent(st.transform, false);
         var lmf = lashGo.AddComponent<MeshFilter>(); var lmr = lashGo.AddComponent<MeshRenderer>(); lmr.sharedMaterial = HdrpUtil.Lit(new Color(a.albedo, a.albedo, a.albedo), 0.3f, 0f, true); lmr.shadowCastingMode = ShadowCastingMode.TwoSided;
@@ -96,25 +99,81 @@ public class LashMultiFrameJob : IIrisJob
             st.squintL = sq0; st.Apply();
             // 2b lid weight: occluding lid edge at the pupil column on the measured contour
             var colX = float.IsNaN(fr.pupilX) ? a.refPupilX : fr.pupilX; float yT = Interp(fr.lidX, fr.lidY, colX);
-            float LidY(float w)
+            void Pose(float w) { st.blinkL = Mathf.Max(0, w); st.upperLidUpL = Mathf.Max(0, -w); st.Apply(); st.head.BakeMesh(baked, false); headCol.sharedMesh = null; headCol.sharedMesh = baked; Physics.SyncTransforms(); }
+            // occluding upper-lid edge at picture column x (current pose): searched upward from below the lid; also returns the hit
+            float EdgeAt(float x, out RaycastHit eh)
             {
-                st.blinkL = Mathf.Max(0, w); st.upperLidUpL = Mathf.Max(0, -w); st.Apply();
-                st.head.BakeMesh(baked, false); headCol.sharedMesh = null; headCol.sharedMesh = baked; Physics.SyncTransforms();
-                var sc = PicToScreen(new Vector2(colX, a.refPupilY + 2.2f * a.pxPerMm), a.width, a.height);   // start below the lid, search up
+                eh = default; var sc = PicToScreen(new Vector2(x, a.refPupilY + 2.2f * a.pxPerMm), a.width, a.height);
                 for (float y = sc.y; y < a.height; y += 0.5f)
-                    if (Physics.Raycast(cam.ScreenPointToRay(new Vector3(sc.x, y, 0)), out var hit, 500f) && hit.collider == headCol) return (a.height - y) * H0 / a.height;
+                    if (Physics.Raycast(cam.ScreenPointToRay(new Vector3(sc.x, y, 0)), out var hit, 500f) && hit.collider == headCol) { eh = hit; return (a.height - y) * H0 / a.height; }
                 return -1f;
             }
+            float LidY(float w) { Pose(w); return EdgeAt(colX, out _); }
+            float wgt = 0, bestErrSh = -1f;
+            if (fr.squint >= 0 && fr.weight > -500f) { st.squintL = fr.squint; wgt = fr.weight; Pose(wgt); }
+            else
+            {
             // ROBUST lid weight: scan the weight range, take the bracket where the occluding-edge height crosses the target that is
             // nearest to the previous frame's weight (the edge ray can jump across the lash fringe / lid fold), then bisect in it
-            float wgt = 0; { var ws = new List<float>(); var ys = new List<float>(); for (float w = -100; w <= 100.1f; w += 5f) { ws.Add(w); ys.Add(LidY(w)); }
+            { var ws = new List<float>(); var ys = new List<float>(); for (float w = -100; w <= 100.1f; w += 5f) { ws.Add(w); ys.Add(LidY(w)); }
               float best = float.MaxValue, blo = float.NaN, bhi = float.NaN;
               for (int q = 0; q + 1 < ws.Count; q++) { if (ys[q] < 0 || ys[q + 1] < 0) continue; if ((ys[q] - yT) * (ys[q + 1] - yT) > 0) continue; float mid = 0.5f * (ws[q] + ws[q + 1]); float dd = Mathf.Abs(mid - prevW); if (dd < best) { best = dd; blo = ws[q]; bhi = ws[q + 1]; } }
               if (float.IsNaN(blo)) { int qb = 0; float eb = float.MaxValue; for (int q = 0; q < ws.Count; q++) if (ys[q] >= 0 && Mathf.Abs(ys[q] - yT) < eb) { eb = Mathf.Abs(ys[q] - yT); qb = q; } wgt = ws[qb]; }
               else { float lo = blo, hi = bhi, ylo = LidY(lo); for (int it = 0; it < 14; it++) { wgt = 0.5f * (lo + hi); float yy = LidY(wgt); if ((yy - yT) * (ylo - yT) > 0) { lo = wgt; ylo = yy; } else hi = wgt; } }
               prevW = wgt; }
-            float yFit = LidY(wgt);
-            st.head.BakeMesh(proxyMesh, false); pmf.sharedMesh = null; pmf.sharedMesh = proxyMesh;
+            // lid SHAPE along the whole measured contour: squint blendshape grid, weight refitted at the pupil column for each,
+            // keep the squint whose edge matches the contour best over 9 columns (roots then land along the full lid)
+            float bestSq = st.squintL, bestW = wgt; bestErrSh = float.MaxValue; float cxs = fr.lidX.Min(), cxe = fr.lidX.Max();
+            foreach (var sq in a.squintGrid)
+            {
+                st.squintL = sq; float w2 = wgt;
+                { float bl = float.NaN, bh = float.NaN, pv = LidY(prevW - 30f); for (float w = prevW - 25f; w <= prevW + 30.1f; w += 5f) { float yv = LidY(w); if (pv >= 0 && yv >= 0 && (pv - yT) * (yv - yT) <= 0) { bl = w - 5f; bh = w; break; } pv = yv; }
+                  if (!float.IsNaN(bl)) { float l2 = bl, h2 = bh, yl = LidY(l2); for (int it = 0; it < 12; it++) { w2 = 0.5f * (l2 + h2); float yy = LidY(w2); if ((yy - yT) * (yl - yT) > 0) { l2 = w2; yl = yy; } else h2 = w2; } } else continue; }
+                Pose(w2); float err = 0; int ne = 0;
+                for (int c = 1; c <= 9; c++) { float x = Mathf.Lerp(cxs, cxe, c / 10f), ym = EdgeAt(x, out _); if (ym > 0) { err += Mathf.Abs(ym - Interp(fr.lidX, fr.lidY, x)); ne++; } }
+                if (ne >= 6 && err / ne < bestErrSh) { bestErrSh = err / ne; bestSq = sq; bestW = w2; }
+            }
+            st.squintL = bestSq; wgt = bestW; prevW = wgt; Pose(wgt);
+            }
+            float yFit = EdgeAt(colX, out _);
+            st.head.BakeMesh(proxyMesh, false);
+            string corrLog = "";
+            if (a.marginCorrect)
+            {   // PER-COLUMN LID-MARGIN CORRECTION: the blendshapes cannot make BN's fissure (squint saturates), so the margin is
+                // deformed: lid vertices near the margin are rotated about the eye centre's horizontal axis (= moved along the
+                // eye surface, keeping lid-globe contact) by the column's residual (measured posterior margin - model edge),
+                // full at the edge, fading to 0 at marginFalloffMm above it; smooth in x (residuals interpolated); 3 passes.
+                for (int pass = 0; pass < 3; pass++)
+                {
+                    headCol.sharedMesh = null; headCol.sharedMesh = proxyMesh; Physics.SyncTransforms();
+                    var cols = new List<float>(); var res = new List<float>(); var yedge = new List<float>();
+                    for (int c = 0; c <= 24; c++) { float x = Mathf.Lerp(fr.lidX.Min(), fr.lidX.Max(), c / 24f), ym = EdgeAt(x, out _); if (ym > 0) { cols.Add(x); res.Add(Interp(fr.lidX, fr.lidY, x) - ym); yedge.Add(ym); } }
+                    if (cols.Count < 6) break;
+                    float meanAbs = res.Select(Mathf.Abs).Average(); corrLog += $"{meanAbs:F1}>";
+                    if (pass == 2 || meanAbs < 1.5f) break;
+                    var sm = res.ToArray(); for (int it = 0; it < 2; it++) for (int q = 1; q + 1 < sm.Length; q++) sm[q] = 0.25f * sm[q - 1] + 0.5f * sm[q] + 0.25f * sm[q + 1];
+                    var vv = proxyMesh.vertices; var ht = st.head.transform; var ec = st.eye.position; var axis = st.eye.right;
+                    // sign: which rotation moves a point DOWN in the picture
+                    var tp = st.eye.TransformPoint(new Vector3(0, 6f, -10f)); var tq = Quaternion.AngleAxis(1f, axis) * (tp - ec) + ec;
+                    float sgn = (cam.WorldToScreenPoint(tq).y < cam.WorldToScreenPoint(tp).y) ? 1f : -1f;   // screen y up: moving down = smaller y
+                    float pxmm = a.pxPerMm, Reye = 12f * st.eye.lossyScale.x;
+                    for (int i = 0; i < vv.Length; i++)
+                    {
+                        var wp = ht.TransformPoint(vv[i]); if ((wp - ec).magnitude > 17f * st.eye.lossyScale.x) continue;
+                        var sp = cam.WorldToScreenPoint(wp); if (sp.z <= 0) continue; float X = W0 - 1 - sp.x * W0 / a.width, Y = H0 - sp.y * H0 / a.height;
+                        if (X < cols[0] || X > cols[cols.Count - 1]) continue;
+                        float ye = Interp(cols.ToArray(), yedge.ToArray(), X), above = (ye - Y) / pxmm;   // mm above the model edge
+                        if (above < -0.6f || above > a.marginFalloffMm) continue;
+                        float wgtV = 1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(above / a.marginFalloffMm));
+                        float dmm = Mathf.Clamp(Interp(cols.ToArray(), sm, X) / pxmm, -a.marginMaxMm, a.marginMaxMm) * wgtV;
+                        float ang = sgn * dmm * st.eye.lossyScale.x / Reye * Mathf.Rad2Deg;
+                        vv[i] = ht.InverseTransformPoint(Quaternion.AngleAxis(ang, axis) * (wp - ec) + ec);
+                    }
+                    proxyMesh.vertices = vv; proxyMesh.RecalculateNormals(); proxyMesh.RecalculateBounds();
+                }
+            }
+            pmf.sharedMesh = null; pmf.sharedMesh = proxyMesh;
+            if (a.marginCorrect) { headCol.sharedMesh = null; headCol.sharedMesh = proxyMesh; Physics.SyncTransforms(); yFit = EdgeAt(colX, out _); }
             // lid rotation from the fitted blink weight relative to the first (open) frame: 0 on open frames (|dw| < 15), else
             // ~0.55 deg per weight unit (eye_blink_2 100 ~ a closed lid, ~55 deg rotation of the margin)
             if (float.IsNaN(refNormalElev)) refNormalElev = wgt;
@@ -130,9 +189,7 @@ public class LashMultiFrameJob : IIrisJob
                 {
                     float x = xa + (k + 0.5f + a.alongJitter * (float)(rng.NextDouble() * 2 - 1)) * step; float y = Interp(fr.lidX, fr.lidY, x) - 1.5f;
                     var sc = PicToScreen(new Vector2(x, y), a.width, a.height);
-                    var hits = Physics.RaycastAll(cam.ScreenPointToRay(new Vector3(sc.x, sc.y, 0)), 500f).Where(h => h.collider == headCol).OrderBy(h => h.distance).ToArray();
-                    if (hits.Length == 0) { rng.NextDouble(); rng.NextDouble(); continue; }
-                    var hit = hits[0];
+                    if (EdgeAt(x, out var hit) < 0) { rng.NextDouble(); rng.NextDouble(); continue; }   // root on the model lid's own margin at this column
                     // follicle band: inward across the margin = toward the eye (eye-frame +z) projected on the lid surface
                     var inward = Vector3.ProjectOnPlane(st.eye.TransformDirection(Vector3.forward), hit.normal).normalized;
                     var root = hit.point + inward * (a.bandDepthMm * (float)rng.NextDouble()) * st.eye.lossyScale.x;
@@ -147,14 +204,14 @@ public class LashMultiFrameJob : IIrisJob
             // 2e corneal REFLECTION of lashes / lid (tear-film mirror, exact Fresnel): camera ray -> cornea front -> reflected
             // ray -> lash collider / head; map value = Fresnel R x (1 for lash hits = dark streak marker; lid/skin hits stored
             // separately) on a coarse grid over the cornea
-            ReflectionMaps(a, st, cam, lashCol, headCol, $"{a.outDir}/f{fr.frame:D5}_refl.png");
+            if (a.reflections) ReflectionMaps(a, st, cam, lashCol, headCol, $"{a.outDir}/f{fr.frame:D5}_refl.png");
             var rootsPic = lashes.Select(l => { var sp = cam.WorldToScreenPoint(l.root); return $"[{W0 - 1 - sp.x * W0 / a.width:F1},{H0 - sp.y * H0 / a.height:F1},{l.seg}]"; });
-            log.Append((log.Length > 1 ? "," : "") + $"{{\"seed\":{seed},\"frame\":{fr.frame},\"lidWeight\":{wgt:F2},\"lidTarget\":{yT:F1},\"lidFit\":{yFit:F1},\"gazeX\":{st.gazeX:F2},\"gazeY\":{st.gazeY:F2},\"lashes\":{lashes.Count},\"roots\":[{string.Join(",", rootsPic)}]}}");
+            log.Append((log.Length > 1 ? "," : "") + $"{{\"seed\":{seed},\"squint\":{st.squintL:F0},\"marginResidual\":\"{corrLog}\",\"shapeErr\":{bestErrSh:F1},\"frame\":{fr.frame},\"lidWeight\":{wgt:F2},\"lidTarget\":{yT:F1},\"lidFit\":{yFit:F1},\"gazeX\":{st.gazeX:F2},\"gazeY\":{st.gazeY:F2},\"lashes\":{lashes.Count},\"roots\":[{string.Join(",", rootsPic)}]}}");
             yield return null;
         }
         a.outDir = outRoot; File.WriteAllText($"{a.outDir}/frames.json", log + "]");
         UnityEngine.Object.DestroyImmediate(lashGo); UnityEngine.Object.DestroyImmediate(maskGo); foreach (var g in ledGos) UnityEngine.Object.DestroyImmediate(g);
-        cam.targetTexture = camRt0; rtCam.Release(); UnityEngine.Object.DestroyImmediate(proxyGo); st.head.shadowCastingMode = headSc0;
+        cam.targetTexture = camRt0; rtCam.Release(); UnityEngine.Object.DestroyImmediate(proxyGo); st.head.shadowCastingMode = headSc0; st.head.enabled = headVis0;
         ctx.Result($"{{\"dir\":\"{a.outDir}\",\"frames\":{a.frames.Length},\"noShadow\":\"{shadowLog}\",\"casters\":\"{string.Join(" ", UnityEngine.Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None).Where(r => r.enabled && r.shadowCastingMode != ShadowCastingMode.Off).Select(r => r.name).Distinct().Take(40))}\"}}");
     }
 
