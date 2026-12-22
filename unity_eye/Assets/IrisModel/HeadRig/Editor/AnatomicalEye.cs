@@ -71,6 +71,16 @@ public class AnatomicalSceneJob : IIrisJob
             L.intensity = L.name.Contains("nasal") ? a.cdNasal : a.cdTemporal;
         }
         st.overlayOn = false; st.overlayAlpha = 0.45f; st.Apply();
+        // VIEWABLE in the Editor: the rig job adds a PathTracing override for its own renders - switch it off (the plain rig
+        // scene has none), and a display-only soft fill (not part of any measurement; delete it before any analysis render)
+        foreach (var vol in Object.FindObjectsByType<UnityEngine.Rendering.Volume>(FindObjectsSortMode.None))
+            if (vol.profile != null && vol.profile.TryGet<UnityEngine.Rendering.HighDefinition.PathTracing>(out var pt)) { pt.enable.Override(false); pt.active = false; }
+        var oldFill = GameObject.Find("ViewFill (display only)"); if (oldFill != null) Object.DestroyImmediate(oldFill);
+        var fillGo = new GameObject("ViewFill (display only)"); fillGo.transform.SetParent(st.transform, false);
+        var fill = fillGo.AddComponent<Light>(); fillGo.AddComponent<UnityEngine.Rendering.HighDefinition.HDAdditionalLightData>(); fill.type = LightType.Point; fill.intensity = 60f; fill.range = 300f;
+        fillGo.transform.position = st.eye.TransformPoint(new Vector3(0, 10f, -45f));
+        var ledInfo = string.Join(";", Object.FindObjectsByType<Light>(FindObjectsSortMode.None).Where(L => L.name.StartsWith("LED_")).Select(L => {
+            L.lightUnit = UnityEngine.Rendering.LightUnit.Candela; L.intensity = L.name.Contains("nasal") ? a.cdNasal : a.cdTemporal; return $"{L.name} {L.intensity:F0} cd"; }));
         var scene = EditorSceneManager.GetActiveScene();
         bool ok = EditorSceneManager.SaveScene(scene, a.scenePath, true);
         var im = st.eye.GetComponentInChildren<IrisMorph>(true); string morphInfo = im != null ? $"{im.modelPath} r {im.pupilRadius:F2}" : "none";
@@ -89,7 +99,7 @@ public class AnatomicalSceneJob : IIrisJob
             System.IO.File.WriteAllBytes($"{dir}/{nm}.png", tex.EncodeToPNG()); cam.targetTexture = null; rt.Release(); Object.DestroyImmediate(go);
         }
         SectionView.Off();
-        ctx.Result($"{{\"scene\":\"{a.scenePath}\",\"saved\":{(ok ? "true" : "false")},\"morph\":\"{morphInfo}\"}}");
+        ctx.Result($"{{\"scene\":\"{a.scenePath}\",\"saved\":{(ok ? "true" : "false")},\"morph\":\"{morphInfo}\",\"leds\":\"{ledInfo}\"}}");
     }
 }
 
