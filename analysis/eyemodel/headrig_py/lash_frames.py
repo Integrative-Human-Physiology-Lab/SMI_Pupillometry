@@ -12,6 +12,19 @@ sys.path.insert(0, "C:/Users/sider/Documents/GitHub/SMI_Pupillometry")
 from analysis import lid_margin
 clip, od, gui = sys.argv[1:4]; blinks = [int(v) for v in sys.argv[4].split(",")]; RL = float(sys.argv[5]) if len(sys.argv) > 5 else 393.7
 os.makedirs(od, exist_ok=True); X0, X1 = 235, 1686
+# stuck (hot / dead) sensor pixels: the recording's calibration map, (row, col) in the 1920 x 1080 frame (as analyze()
+# in iris_inspect_qt.py uses it); padded by 6 px (the GUI's defect_pad) and filled by normalised convolution BEFORE any
+# ridge / log-gradient / event computation, so they cannot make fake strands or rings
+CAL = "C:/Users/sider/Documents/GitHub/SMI_Pupillometry/analysis/_cache/calib_LEFT_BN_070622V0215_20780207_165810_mp4_49380.npz"
+DEF = np.zeros((1080, X1 - X0), np.uint8)
+if os.path.exists(CAL):
+    zc = np.load(CAL, allow_pickle=False); dd = np.r_[zc["hot"], zc["dead"]].astype(int); dd = dd[(dd[:, 1] >= X0) & (dd[:, 1] < X1)]
+    DEF[dd[:, 0], dd[:, 1] - X0] = 1; DEF = cv2.dilate(DEF, np.ones((13, 13), np.uint8))
+def fill_defects(g):
+    if not DEF.any(): return g
+    w = (1 - DEF).astype(np.float32); gf = g.astype(np.float32)
+    num = cv2.GaussianBlur(gf * w, (0, 0), 4); den = cv2.GaussianBlur(w, (0, 0), 4); out = gf.copy(); m = DEF > 0
+    out[m] = num[m] / np.maximum(den[m], 1e-3); return np.clip(out, 0, 255).astype(np.uint8)
 want = set(); phase = {}
 for b in blinks:
     for k in range(b - 12, b + 19): want.add(k); phase[k] = f"blink{b}{k - b:+d}"
@@ -30,7 +43,7 @@ while True:
     ok = cap.grab()
     if not ok: break
     if i in want or i % 40 == 0:
-        ok, f = cap.retrieve(); g = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)[:, X0:X1].copy(); p = pupil(g)
+        ok, f = cap.retrieve(); g = fill_defects(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)[:, X0:X1].copy()); p = pupil(g)
         if p is not None: lastP = p
         if i in want: keep[i] = (g, p, lastP)
         elif p is not None and all(abs(i - b) > 25 for b in blinks): steady.append((i, g, p))
@@ -65,6 +78,8 @@ for i in sorted(keep):
     x0, x1 = int(max(0, cx - 1.8 * RL)), int(min(g.shape[1], cx + 1.8 * RL)); y0, y1 = int(max(0, cy - 2.0 * RL)), int(min(g.shape[0], cy + 1.25 * RL))
     G = g[y0:y1, x0:x1].astype(np.float32) / 255.0
     thin = sato(G, sigmas=[1, 1.5, 2], black_ridges=True); soft = sato(G, sigmas=[3, 4.5, 6], black_ridges=True)
+    # PRIMARY lash/shadow observable (Valentin): log-gradient magnitude (illumination-independent; as loggrad_view)
+    Lg = np.log(cv2.GaussianBlur(g[y0:y1, x0:x1].astype(np.float32), (0, 0), 1.2) + 12.0); lgm = np.hypot(cv2.Sobel(Lg, cv2.CV_32F, 1, 0, ksize=3), cv2.Sobel(Lg, cv2.CV_32F, 0, 1, ksize=3))
     src = "auto"; lid = None
     if i in refs:
         pts = refs[i]; lid = np.polyfit(pts[:, 0], pts[:, 1], 2); src = "gui"
@@ -87,7 +102,7 @@ for i in sorted(keep):
     eyeR = np.hypot(xx - cx, yy - cy) < 1.45 * RL
     lash = thin * (above | (below & eyeR)); shadow = soft * (below & eyeR)
     q = lambda a: np.clip(a / (np.percentile(a[a > 0], 99.5) if (a > 0).any() else 1) * 255, 0, 255).astype(np.uint8)
-    np.savez_compressed(os.path.join(od, f"f{i:05d}.npz"), frame=i, phase=phase.get(i, ""), crop=np.array([x0, y0, x1, y1]), gray=g[y0:y1, x0:x1], lash=q(lash), shadow=q(shadow),
+    np.savez_compressed(os.path.join(od, f"f{i:05d}.npz"), frame=i, phase=phase.get(i, ""), crop=np.array([x0, y0, x1, y1]), gray=g[y0:y1, x0:x1], lash=q(lash), shadow=q(shadow), loggrad=np.clip(lgm / 0.6 * 255, 0, 255).astype(np.uint8), defects=DEF[y0:y1, x0:x1],
                         pupil=np.array(p if p is not None else [np.nan] * 3), pupil_carried=np.array(pc), lid=np.array(lid if lid is not None else [np.nan] * 3), lid_src=src)
     index.append(dict(frame=i, phase=phase.get(i, ""), lid_src=src, pupil_seen=p is not None))
 json.dump(dict(clip=clip, frames_read=nread, n=len(index), frames=index, gui_refs=sorted(refs)), open(os.path.join(od, "index.json"), "w"), indent=1)

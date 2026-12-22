@@ -11,7 +11,7 @@ from skimage.morphology import skeletonize
 from skimage.measure import label
 from skimage.filters import sato
 SIG = [1.0, 1.5, 2.0, 3.0, 4.0, 6.0]   # blur scale search (px); defocused lashes peak at larger sigma
-d, pre = sys.argv[1:3]; PXMM = float(sys.argv[3]) if len(sys.argv) > 3 else 67.3
+d, pre = sys.argv[1:3]; PXMM = float(sys.argv[3]) if len(sys.argv) > 3 else 67.3; ONLY = set(int(v) for v in sys.argv[4].split(",")) if len(sys.argv) > 4 else None
 I = json.load(open(d + "/index.json")); band = 18
 def cls(ph):
     if ph == "steady": return "open"
@@ -20,9 +20,13 @@ def cls(ph):
     return "closed" if -2 <= off <= 3 else ("mid" if -6 <= off <= 8 else "open")
 R = []
 for f in I["frames"]:
+    if ONLY is not None and f["frame"] not in ONLY: continue
     z = np.load(f"{d}/f{f['frame']:05d}.npz", allow_pickle=False); lid = z["lid"]
     if not np.all(np.isfinite(lid)): continue
     x0, y0, x1, y1 = z["crop"]; L = z["lash"].astype(float) / 255
+    try:
+        ev = np.load(f"{d}/f{f['frame']:05d}_ev.npz", allow_pickle=False); L = np.maximum(ev["lash_ev"], ev["loggrad_ev"] // 2).astype(float) / 255 if ev["lash_ev"].any() else L   # event-gated (moving) lash evidence when available
+    except FileNotFoundError: pass
     G = z["gray"].astype(np.float32) / 255.0
     # multi-scale ridge: per-pixel best scale (scale-normalised Sato is per-sigma; argmax over sigma = local line width,
     # i.e. the lash's blur: a lash out of the focal plane peaks at a larger sigma)

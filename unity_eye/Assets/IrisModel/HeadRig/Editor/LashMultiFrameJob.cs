@@ -30,13 +30,14 @@ public class LashMultiFrameJob : IIrisJob
         public float refPupilX = 563.0f, refPupilY = 518.9f, pxPerMm = 67.3f;   // BN f531 = the rig's framing reference
         // per segment (5, temporal -> nasal in image left -> right): density (lashes / mm of lid), length (mm), take-off (deg
         // above the outward lid normal, + = up), tip curl (deg added by the tip), yaw (deg, + = toward image right), width (mm)
-        public float[] density = { 1.6f, 2.0f, 2.2f, 2.0f, 1.4f }, length = { 7f, 8.5f, 9f, 8.5f, 7f }, takeoff = { 10f, 10f, 10f, 5f, -5f },
-                       curl = { 35f, 35f, 35f, 30f, 20f }, yaw = { -10f, -5f, 0f, 5f, 15f }, lashWidth = { 0.08f, 0.09f, 0.09f, 0.09f, 0.08f };
-        public float[] hangFrac = { 0f, 0f, 0f, 0.1f, 0.3f };   // fraction of lashes hanging (take-off drawn ~ -40 deg) per segment
+        public float[] density = { 5f, 6f, 6.5f, 6f, 5f }, length = { 7f, 8.5f, 9f, 8.5f, 7f }, takeoff = { 10f, 10f, 10f, 5f, -5f },
+                       curl = { 35f, 35f, 35f, 30f, 20f }, yaw = { -25f, -10f, 0f, 10f, 25f }, lashWidth = { 0.08f, 0.09f, 0.09f, 0.09f, 0.08f };
+        public float[] hangFrac = { 0.05f, 0f, 0f, 0.1f, 0.15f };   // measured: segments 1, 4, 5 strands point DOWN in the image (BN, event-gated maps)   // fraction of lashes hanging (take-off drawn ~ -40 deg) per segment
+        public bool ledShadows = true, ledRtShadows = true; public string noShadowFrom = "";   // diagnostics: comma list of object-name substrings whose renderers stop casting shadows   // diagnostics: LED shadows off / shadow maps instead of ray tracing
         public float bandDepthMm = 1.2f, alongJitter = 0.45f, lengthJitter = 0.18f, angleJitterDeg = 8f, albedo = 0.05f;
     }
     public string Kind => "lash_multiframe";
-    const float W0 = 1451f, H0 = 1080f; const int MaskLayer = 29;
+    const float W0 = 1451f, H0 = 1080f; const int MaskLayer = 29; static float refNormalElev = float.NaN;
     static Vector2 PicToScreen(Vector2 p, int w, int h) => new Vector2((W0 - 1 - p.x) * w / W0, (H0 - p.y) * h / H0);
 
     public IEnumerator Run(JobContext ctx)
@@ -51,8 +52,31 @@ public class LashMultiFrameJob : IIrisJob
             foreach (var prof in new[] { vol.sharedProfile, vol.HasInstantiatedProfile() ? vol.profile : null })
                 if (prof != null && prof.TryGet<PathTracing>(out var pt)) { pt.enable.Override(false); pt.active = false; }
         st.dofOn = a.dof; st.fNumber = a.fNumber; st.focusMm = a.focusMm; st.Apply();
+        // the rig job leaves no LED lights when it renders no variants: the two LEDs at their fitted positions, apex-aimed
+        // point emitters (1.4 mm) at the fitted powers, ray-traced shadows (lash shadows on the eye)
+        var ledGos = new List<GameObject>();
+        foreach (var (nm, pos) in ShadowMatchJob.LastLeds)
+        {
+            var L = HdrpUtil.PointLight("LashJob_LED_" + nm, pos, nm.Contains("nasal") ? mj.cdNasal : mj.cdTemporal, 1.4f, a.ledRtShadows, st.transform); ledGos.Add(L.gameObject);
+            // a wide spot aimed at the corneal apex (smooth falloff), so skin around the eye is lit as in the real frames
+            L.type = LightType.Spot; L.spotAngle = 150f; L.innerSpotAngle = 40f; L.transform.localRotation = Quaternion.LookRotation(st.transform.InverseTransformPoint(st.eye.TransformPoint(new Vector3(0, 0, -13.85f))) - pos);
+            if (!a.ledShadows) L.shadows = LightShadows.None;
+        }
+        var shadowLog = new System.Text.StringBuilder();
+        if (!string.IsNullOrEmpty(a.noShadowFrom))
+            foreach (var rd in UnityEngine.Object.FindObjectsByType<Renderer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                foreach (var key in a.noShadowFrom.Split(','))
+                    if (key.Length > 0 && (key[0] == '=' ? rd.name == key.Substring(1) : (rd.name.Contains(key) || (rd.transform.parent != null && rd.transform.parent.name.Contains(key))))) { rd.shadowCastingMode = ShadowCastingMode.Off; shadowLog.Append(rd.name + " "); }
+        // camera rays (lid fit, roots, reflections) must use the render size: a render target of that size on the camera
+        var rtCam = new RenderTexture(a.width, a.height, 24, RenderTextureFormat.ARGB32); var camRt0 = cam.targetTexture; cam.targetTexture = rtCam;
         var headCol = st.head.gameObject.GetComponent<MeshCollider>() ?? st.head.gameObject.AddComponent<MeshCollider>(); var baked = new Mesh();
         float sq0 = st.squintL;
+        // the skinned head's ray-traced shadows black out the upper lid/brow skin (stale skinned pose in the ray-tracing
+        // structure; diagnosed 2026-12-22: Head shadow casting off -> skin lit). Shadows come from a static proxy of the head in
+        // the CURRENT (fitted) pose instead, rebuilt every frame (so the lid still shadows the eye)
+        var headSc0 = st.head.shadowCastingMode; st.head.shadowCastingMode = ShadowCastingMode.Off;
+        var proxyGo = new GameObject("HeadShadowProxy"); proxyGo.transform.SetParent(st.head.transform, false);
+        var pmf = proxyGo.AddComponent<MeshFilter>(); var pmr = proxyGo.AddComponent<MeshRenderer>(); pmr.sharedMaterials = st.head.sharedMaterials; pmr.shadowCastingMode = ShadowCastingMode.ShadowsOnly; var proxyMesh = new Mesh();
         // lash objects: lit (visible) and unlit-white mask copy on its own layer
         var lashGo = new GameObject("LashModel"); lashGo.transform.SetParent(st.transform, false);
         var lmf = lashGo.AddComponent<MeshFilter>(); var lmr = lashGo.AddComponent<MeshRenderer>(); lmr.sharedMaterial = HdrpUtil.Lit(new Color(a.albedo, a.albedo, a.albedo), 0.3f, 0f, true); lmr.shadowCastingMode = ShadowCastingMode.TwoSided;
@@ -60,7 +84,7 @@ public class LashMultiFrameJob : IIrisJob
         var kmf = maskGo.AddComponent<MeshFilter>(); var kmr = maskGo.AddComponent<MeshRenderer>(); kmr.sharedMaterial = HdrpUtil.Unlit(Color.white, true); kmr.shadowCastingMode = ShadowCastingMode.Off;
         int mainMask = cam.cullingMask & ~(1 << MaskLayer);
         var lashCol = lashGo.AddComponent<MeshCollider>();
-        var log = new System.Text.StringBuilder("[");
+        var log = new System.Text.StringBuilder("["); refNormalElev = float.NaN;
         var seedList = a.seeds != null && a.seeds.Length > 0 ? a.seeds : new[] { a.seed }; string outRoot = a.outDir;
         foreach (var seed in seedList)
         foreach (var fr in a.frames)
@@ -84,6 +108,11 @@ public class LashMultiFrameJob : IIrisJob
             float lo = -100, hi = 100, wgt = 0;
             for (int it = 0; it < 18; it++) { wgt = 0.5f * (lo + hi); float yy = LidY(wgt); if (yy < 0 || yy > yT) hi = wgt; else lo = wgt; }
             float yFit = LidY(wgt);
+            st.head.BakeMesh(proxyMesh, false); pmf.sharedMesh = null; pmf.sharedMesh = proxyMesh;
+            // lid rotation from the fitted blink weight relative to the first (open) frame: 0 on open frames (|dw| < 15), else
+            // ~0.55 deg per weight unit (eye_blink_2 100 ~ a closed lid, ~55 deg rotation of the margin)
+            if (float.IsNaN(refNormalElev)) refNormalElev = wgt;
+            float dw = wgt - refNormalElev, lidRot = Mathf.Abs(dw) < 15f ? 0f : -0.55f * dw;
             // 2c roots on the measured contour (ray from the camera onto the lid just above the contour) + per-lash scatter
             var rng = new System.Random(1000 + a.seed);   // same lashes every frame / every parameter set
             float xMin = fr.lidX.Min(), xMax = fr.lidX.Max(); var lashes = new List<(Vector3 root, Vector3 n, int seg, float u)>();
@@ -95,29 +124,32 @@ public class LashMultiFrameJob : IIrisJob
                 {
                     float x = xa + (k + 0.5f + a.alongJitter * (float)(rng.NextDouble() * 2 - 1)) * step; float y = Interp(fr.lidX, fr.lidY, x) - 1.5f;
                     var sc = PicToScreen(new Vector2(x, y), a.width, a.height);
-                    if (!Physics.Raycast(cam.ScreenPointToRay(new Vector3(sc.x, sc.y, 0)), out var hit, 500f) || hit.collider != headCol) { rng.NextDouble(); rng.NextDouble(); continue; }
+                    var hits = Physics.RaycastAll(cam.ScreenPointToRay(new Vector3(sc.x, sc.y, 0)), 500f).Where(h => h.collider == headCol).OrderBy(h => h.distance).ToArray();
+                    if (hits.Length == 0) { rng.NextDouble(); rng.NextDouble(); continue; }
+                    var hit = hits[0];
                     // follicle band: inward across the margin = toward the eye (eye-frame +z) projected on the lid surface
                     var inward = Vector3.ProjectOnPlane(st.eye.TransformDirection(Vector3.forward), hit.normal).normalized;
                     var root = hit.point + inward * (a.bandDepthMm * (float)rng.NextDouble()) * st.eye.lossyScale.x;
                     lashes.Add((root, hit.normal, s, (float)rng.NextDouble()));
                 }
             }
-            BuildLashes(lmf, kmf, lashes, a, st, cam, rng); lashCol.sharedMesh = null; lashCol.sharedMesh = lmf.sharedMesh; Physics.SyncTransforms();
+            BuildLashes(lmf, kmf, lashes, a, st, cam, rng, lidRot); lashCol.sharedMesh = null; lashCol.sharedMesh = lmf.sharedMesh; Physics.SyncTransforms();
             // 2d renders: full (lashes) | no lashes | mask
-            cam.cullingMask = mainMask; lmr.enabled = true; kmr.enabled = false; Shot(cam, $"{a.outDir}/f{fr.frame:05d}_full.png", a.width, a.height, false);
-            lmr.enabled = false; Shot(cam, $"{a.outDir}/f{fr.frame:05d}_nolash.png", a.width, a.height, false);
-            lmr.enabled = false; kmr.enabled = true; int cm = cam.cullingMask; cam.cullingMask = 1 << MaskLayer; Shot(cam, $"{a.outDir}/f{fr.frame:05d}_mask.png", a.width, a.height, true); cam.cullingMask = mainMask; kmr.enabled = false; lmr.enabled = true;
+            cam.cullingMask = mainMask; lmr.enabled = true; kmr.enabled = false; Shot(cam, $"{a.outDir}/f{fr.frame:D5}_full.png", a.width, a.height, false);
+            lmr.enabled = false; Shot(cam, $"{a.outDir}/f{fr.frame:D5}_nolash.png", a.width, a.height, false);
+            lmr.enabled = false; kmr.enabled = true; int cm = cam.cullingMask; cam.cullingMask = 1 << MaskLayer; Shot(cam, $"{a.outDir}/f{fr.frame:D5}_mask.png", a.width, a.height, true); cam.cullingMask = mainMask; kmr.enabled = false; lmr.enabled = true;
             // 2e corneal REFLECTION of lashes / lid (tear-film mirror, exact Fresnel): camera ray -> cornea front -> reflected
             // ray -> lash collider / head; map value = Fresnel R x (1 for lash hits = dark streak marker; lid/skin hits stored
             // separately) on a coarse grid over the cornea
-            ReflectionMaps(a, st, cam, lashCol, headCol, $"{a.outDir}/f{fr.frame:05d}_refl.png");
+            ReflectionMaps(a, st, cam, lashCol, headCol, $"{a.outDir}/f{fr.frame:D5}_refl.png");
             var rootsPic = lashes.Select(l => { var sp = cam.WorldToScreenPoint(l.root); return $"[{W0 - 1 - sp.x * W0 / a.width:F1},{H0 - sp.y * H0 / a.height:F1},{l.seg}]"; });
             log.Append((log.Length > 1 ? "," : "") + $"{{\"seed\":{seed},\"frame\":{fr.frame},\"lidWeight\":{wgt:F2},\"lidTarget\":{yT:F1},\"lidFit\":{yFit:F1},\"gazeX\":{st.gazeX:F2},\"gazeY\":{st.gazeY:F2},\"lashes\":{lashes.Count},\"roots\":[{string.Join(",", rootsPic)}]}}");
             yield return null;
         }
         a.outDir = outRoot; File.WriteAllText($"{a.outDir}/frames.json", log + "]");
-        UnityEngine.Object.DestroyImmediate(lashGo); UnityEngine.Object.DestroyImmediate(maskGo);
-        ctx.Result($"{{\"dir\":\"{a.outDir}\",\"frames\":{a.frames.Length}}}");
+        UnityEngine.Object.DestroyImmediate(lashGo); UnityEngine.Object.DestroyImmediate(maskGo); foreach (var g in ledGos) UnityEngine.Object.DestroyImmediate(g);
+        cam.targetTexture = camRt0; rtCam.Release(); UnityEngine.Object.DestroyImmediate(proxyGo); st.head.shadowCastingMode = headSc0;
+        ctx.Result($"{{\"dir\":\"{a.outDir}\",\"frames\":{a.frames.Length},\"noShadow\":\"{shadowLog}\",\"casters\":\"{string.Join(" ", UnityEngine.Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None).Where(r => r.enabled && r.shadowCastingMode != ShadowCastingMode.Off).Select(r => r.name).Distinct().Take(40))}\"}}");
     }
 
     // reflection maps (R channel: lash seen in the corneal mirror, G: lid/skin seen in it, B: Fresnel R x 1000), w x h grid
@@ -146,7 +178,7 @@ public class LashMultiFrameJob : IIrisJob
     }
     // each lash: a camera-facing tapered ribbon along a curve leaving the lid along its outward normal tilted by the
     // take-off, bending by the tip curl, with yaw; per-lash jitter of length and angles
-    static void BuildLashes(MeshFilter lit, MeshFilter mask, List<(Vector3 root, Vector3 n, int seg, float u)> lashes, In a, HeadRigState st, Camera cam, System.Random rng)
+    static void BuildLashes(MeshFilter lit, MeshFilter mask, List<(Vector3 root, Vector3 n, int seg, float u)> lashes, In a, HeadRigState st, Camera cam, System.Random rng, float lidRot)
     {
         var V = new List<Vector3>(); var T = new List<int>(); float sc = st.eye.lossyScale.x; var up = st.eye.up; const int segs = 10;
         foreach (var (root, n0, s, u) in lashes)
@@ -155,8 +187,10 @@ public class LashMultiFrameJob : IIrisJob
             bool hang = rng.NextDouble() < (a.hangFrac != null && s < a.hangFrac.Length ? a.hangFrac[s] : 0f);
             float to = ((hang ? -40f : a.takeoff[s]) + a.angleJitterDeg * (float)(rng.NextDouble() * 2 - 1)) * Mathf.Deg2Rad, cu = (a.curl[s] + a.angleJitterDeg * (float)(rng.NextDouble() * 2 - 1)) * Mathf.Deg2Rad;
             float yw = (a.yaw[s] + a.angleJitterDeg * (float)(rng.NextDouble() * 2 - 1));
-            var n = n0.normalized; var upT = Vector3.ProjectOnPlane(up, n).normalized; if (upT.sqrMagnitude < 1e-6f) upT = up;
-            var side = Vector3.Cross(n, upT).normalized; var yawQ = Quaternion.AngleAxis(-yw, upT);   // picture is mirrored: + yaw toward image right
+            // lash frame: forward = toward the camera (eye -z), up = eye up, both rotated with the lid (lidRot about the eye's x axis);
+            // elevation angles (take-off, curl) are measured from that forward axis, + = up
+            var rotQ = Quaternion.AngleAxis(-lidRot, st.eye.right); var n = rotQ * (-st.eye.forward); var upT = rotQ * up;
+            var yawQ = Quaternion.AngleAxis(-yw, upT);   // picture is mirrored: + yaw toward image right
             var p = root; int b = V.Count;
             for (int i = 0; i <= segs; i++)
             {

@@ -50,6 +50,7 @@ for i in sorted(fr):
                 keep[ty:ty + 64, tx:tx + 64] = blk > t_
         evm[b0:b1, a0:a1] |= ((on | off) & keep); nb += 1
     pc = z["pupil_carried"]; yy, xx = np.mgrid[y0:y1, x0:x1]; pupilm = np.hypot(xx - pc[0], yy - pc[1]) < pc[2] + 4 if np.all(np.isfinite(pc)) else np.zeros((H, W), bool)
+    if "defects" in z.files: evm &= z["defects"] == 0   # stuck pixels never count as events
     evd = cv2.dilate(evm.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
     lash_ev = np.where(evd & ~pupilm, z["lash"], 0).astype(np.uint8) if nb else np.zeros_like(z["lash"])
     shadow_ev = np.where(evd & ~pupilm, z["shadow"], 0).astype(np.uint8) if nb else np.zeros_like(z["shadow"])
@@ -66,7 +67,7 @@ for i in sorted(fr):
             if col[k] > 0.08: xs.append(X); ys.append(y0 + lo + k)
         c = ransac(np.array(xs, float), np.array(ys, float), cx)
         if c is not None: lid2 = c; src2 = "auto_blink2"
-    np.savez_compressed(f"{d}/f{i:05d}_ev.npz", events=np.packbits(evm), shape=np.array(evm.shape), lash_ev=lash_ev, shadow_ev=shadow_ev, lid2=lid2, lid2_src=src2,
+    np.savez_compressed(f"{d}/f{i:05d}_ev.npz", events=np.packbits(evm), shape=np.array(evm.shape), lash_ev=lash_ev, shadow_ev=shadow_ev, loggrad_ev=(np.where(evd & ~pupilm, z["loggrad"], 0).astype(np.uint8) if (nb and "loggrad" in z.files) else np.zeros_like(z["lash"])), lid2=lid2, lid2_src=src2,
                         loggrad=cv2.resize(cv2.cvtColor(loggrad_view(g, 6), cv2.COLOR_BGR2GRAY), (W // 2, H // 2)))
     stats.append((i, int(evm.sum()), int((z["lash"] > 60).sum()), int((lash_ev > 60).sum()), src2))
 # time surface per blink (signed, tau = 3 frames) from the event masks, in the crop of the blink's first frame
