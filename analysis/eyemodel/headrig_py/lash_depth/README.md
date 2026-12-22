@@ -461,3 +461,32 @@ parallax residuals and the defocus prior):
 - Only 2 shadows and 6 short lash fragments carry this solution. It should be confirmed with more shadows and other blinks
   before it changes the rig.
 - GUI pairs: `v4/suggested_pairs_<clip>_v8_seeded_focus70|71.json` (full-frame px).
+
+## v9: one rigid caster (lash clump) + one point light, fitted to Valentin's confirmed shadow-clump track (`code/v9_clump.py`, `v4/v9_clump_focus70|71.json`, `v4/BN_v9_clump_focus70.png`)
+
+All coordinates in FULL-FRAME px.
+
+**Tracks.**
+- Shadow: Valentin's track, f91 (1300, 470) -> f99-103 (1276, 283).
+- Caster: the curled lash clump directly above it, tracked as a whole. The template is 110 x 100 px on a band-pass image
+  (sigma 2 - sigma 30, highlights masked), from f99 at (1280, 175), predicted by the lid rotation. It runs f91 (1297, 373) ->
+  f99 (1280, 175), with NCC 0.46-1.0.
+
+**Model.**
+- The caster centroid is rigid and attached to the lid. It moves with the per-frame lid rotation from the v6 parallax fit.
+- The shadow is the caster centroid projected from the light onto the globe.
+- Six parameters (centroid 3 + light 3) are fitted to 20 track coordinates.
+
+**Result at focus 70.**
+- **Light: az -4 +- 3 deg, el +12.9 +- 0.8 deg.** The distance is unconstrained (more than about 100 mm; directional).
+- **Caster centroid:** (-6.7, +4.5, -14.9) mm, 4.9 mm above the globe surface (about 3.5 mm out from the lash line).
+- **Fit quality:** caster rms 5.5 px, shadow rms 7.0 px.
+- **Agrees with the earlier v4 ridge:** el - (-0.30 az + 10) = +1.7 deg. Shifting the caster template by +-40 px moves the
+  answer ALONG the ridge (az -9 / +2, el 12.7 / 12.9), so the ridge azimuth is the weak axis.
+- **Agrees with v8** (S1 / S2 seeds): az -3, el +14.
+- **Excluded by the direction profile** (more than 3 decades in delta chi2): the rig nasal LED (on the ridge line but at
+  az +45), the temporal LED, and the camera direction (13 deg below).
+- **Focus 71:** same direction (az -5, el +11), but the fit is worse (rms 13-14 px).
+
+**Next.** The clump's SHAPE: the shadow as a sheared copy of the caster silhouette (this constrains the light azimuth along
+the ridge). Then the individual lashes inside the clump.
