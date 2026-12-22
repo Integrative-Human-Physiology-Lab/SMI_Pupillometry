@@ -19,6 +19,74 @@ _ns={}; exec(_ba.split("det=Detector2D",1)[0]+"det=Detector2D"+_ba.split("det=De
 from pupil_detectors import Detector2D
 contour=_ns['contour']; valid=_ns['valid']; lid=_ns['lid']; ransac=_ns['ransac']
 
+# ---- LID CURVES (2026-12-22): a hand-placed lid is a smooth SPLINE through ALL the user's clicks, so it follows the
+# real lid contour along its whole length (the old least-squares parabola only matched near the pupil column).
+# Legacy lids (auto fits, SAM lids, old sessions) stay np.polyfit coefficients. Every lid is evaluated through
+# lid_eval(); lid_shift() moves either kind; lid_coef() gives a parabola for code that needs coefficients.
+from scipy.interpolate import CubicSpline
+class LidCurve:
+    """Interpolating cubic spline through hand clicks (sorted by x; clicks < 0.5 px apart in x are averaged).
+    3 distinct x -> the exact parabola through them (not-a-knot); >= 4 -> natural cubic spline; 2 -> straight line.
+    Outside the clicked span: straight continuation of the end tangent, slope clamped to +-MAX_SLOPE (no parabola
+    blow-up). dx, dy: a rigid shift (lid tracking) applied without refitting: y(x) = S(x - dx) + dy."""
+    kind = "spline"
+    MAX_SLOPE = 1.5
+    def __init__(self, pts, dx=0.0, dy=0.0):
+        P = np.asarray(pts, float).reshape(-1, 2); P = P[np.argsort(P[:, 0], kind="stable")]
+        gx, gy = [], []
+        for x, y in P:
+            if gx and x - gx[-1][-1] < 0.5: gx[-1].append(x); gy[-1].append(y)
+            else: gx.append([x]); gy.append([y])
+        X = np.array([np.mean(v) for v in gx]); Y = np.array([np.mean(v) for v in gy])
+        if len(X) < 2: raise ValueError("LidCurve needs clicks at >= 2 distinct x")
+        self.pts = P; self.X = X; self.Y = Y; self.dx = float(dx); self.dy = float(dy)
+        if len(X) == 2:
+            self._s = None; m0 = m1 = (Y[1] - Y[0]) / (X[1] - X[0])
+        else:
+            self._s = CubicSpline(X, Y, bc_type="not-a-knot" if len(X) == 3 else "natural")
+            d = self._s.derivative(); m0 = float(d(X[0])); m1 = float(d(X[-1]))
+        c = self.MAX_SLOPE; self._m0 = float(np.clip(m0, -c, c)); self._m1 = float(np.clip(m1, -c, c))
+    def __call__(self, x):
+        u = np.asarray(x, float) - self.dx; X, Y = self.X, self.Y
+        if self._s is None: y = Y[0] + (Y[1] - Y[0]) / (X[1] - X[0]) * (np.clip(u, X[0], X[-1]) - X[0])
+        else: y = self._s(np.clip(u, X[0], X[-1]))
+        y = np.where(u < X[0], Y[0] + self._m0 * (u - X[0]), np.where(u > X[-1], Y[-1] + self._m1 * (u - X[-1]), y)) + self.dy
+        return float(y) if np.ndim(y) == 0 else y
+    def shifted(self, dx=0.0, dy=0.0):
+        """the same curve moved rigidly by (dx, dy) -- no refit (== the spline through the shifted clicks)."""
+        n = object.__new__(LidCurve); n.__dict__.update(self.__dict__); n.dx = self.dx + float(dx); n.dy = self.dy + float(dy)
+        return n
+    def points(self):
+        """the clicks as they apply now (with the shift)."""
+        return self.pts + np.array([self.dx, self.dy])
+    def coef(self):
+        """least-squares parabola through the (shifted) clicks, for code that needs coefficients (He shape prior,
+        eye-model back-projection)."""
+        P = self.points()
+        return np.polyfit(P[:, 0], P[:, 1], 2) if len(self.X) >= 3 else np.r_[0.0, np.polyfit(P[:, 0], P[:, 1], 1)]
+    def __array__(self, dtype=None, copy=None):
+        # fallback for outside code that still calls np.polyval(lid, x): it gets the parabola approximation
+        return np.asarray(self.coef(), dtype=dtype if dtype is not None else float)
+    def __repr__(self):
+        return "LidCurve(%d clicks, dx=%.1f, dy=%.1f)" % (len(self.pts), self.dx, self.dy)
+def lid_eval(curve, x):
+    """y of a lid at x: LidCurve (hand clicks) or legacy np.polyfit coefficients (exactly np.polyval)."""
+    return curve(x) if isinstance(curve, LidCurve) else np.polyval(curve, x)
+def lid_shift(curve, dx, dy):
+    """the lid moved by (dx, dy): y'(x) = y(x - dx) + dy (legacy coefficients: the same closed form as before)."""
+    if isinstance(curve, LidCurve): return curve.shifted(dx, dy)
+    a, b, c = curve
+    return np.array([a, b - 2*a*dx, a*dx*dx - b*dx + c + dy])
+def lid_coef(curve):
+    """polynomial coefficients of a lid (a LidCurve's least-squares parabola), or None."""
+    if curve is None: return None
+    return curve.coef() if isinstance(curve, LidCurve) else np.asarray(curve, float)
+def lid_from_points(pts, min_pts=3):
+    """the hand-placed lid through the clicks, or None (fewer than min_pts clicks / degenerate)."""
+    if len(pts) < min_pts: return None
+    try: return LidCurve(pts)
+    except Exception: return None
+
 # ---- eyelid detectors ported from eyelid_trace.py / lash_improves_lid.py (the existing methods) ----
 # The lid modes ('lid', 'lid+lash', 'contact') are He et al. 2009 eyelid localization, Sec. 2.3
 # (Z. He, T. Tan, Z. Sun, X. Qiu, "Toward Accurate and Fast Iris Segmentation for Iris Biometrics",
@@ -371,7 +439,7 @@ def flatten_illum(gray,cx,cy,ax,ang,glint_th,strength,f=0.25,scope="global",dept
         slitY=np.full(Wd,-1,int)
         if up is not None:
             for x in range(xlo,xhi):
-                ys=int(np.polyval(up,x))
+                ys=int(lid_eval(up,x))
                 if 0<=ys<int(cy): m[ys:int(cy),x]=1; slitY[x]=ys   # crescent: slit -> pupil-center level
         else:
             cv2.ellipse(m,(int(cx),int(cy)),(int(a*1.7),int(b*1.7)),ang,180,360,1,-1)
@@ -395,7 +463,7 @@ def flatten_illum(gray,cx,cy,ax,ang,glint_th,strength,f=0.25,scope="global",dept
         slitY=np.full(Wd,-1,int)
         if up is not None:
             for x in range(xlo,xhi):
-                ys=int(np.polyval(up,x))
+                ys=int(lid_eval(up,x))
                 if not (0<=ys<int(cy)): continue
                 slitY[x]=ys
                 t=np.clip((cx-x)*sgn/(1.3*R),0.0,1.0)          # 0 toward light, 1 on the grazing side
@@ -478,9 +546,10 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
         auto=slit_fit(gray,cx,cy,max(ax)/2)
         if auto is not None:
             xs=np.linspace(cx-max(ax)/2,cx+max(ax)/2,40)
-            off=float(np.median(np.polyval(auto,xs)-np.polyval(manual_up,xs)))
+            off=float(np.median(np.polyval(auto,xs)-lid_eval(manual_up,xs)))
             o['track_off']=off
-            mu=np.array(manual_up,float).copy(); mu[2]+=(off-track_base)   # relative to the click frame (0 there)
+            if isinstance(manual_up,LidCurve): mu=manual_up.shifted(0.0,off-track_base)
+            else: mu=np.array(manual_up,float).copy(); mu[2]+=(off-track_base)   # relative to the click frame (0 there)
     if flatten:                                   # lift shadow / tame glare so the dark-offset reads evenly
         gray=flatten_illum(gray,cx,cy,ax,ang,glint_th,flat_strength,scope=flat_scope,depth_scale=depth_scale,manual_up=mu)
         sm=cv2.resize(gray,None,fx=SCALE,fy=SCALE,interpolation=cv2.INTER_AREA)
@@ -563,8 +632,8 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
             cc,_n=_LM.pupil_cut(pts,cx,cy,Rr,min_deficit=6.0)
             up=_LM.combine(up,cc,cx,half_width=0.5*Rr)   # shift the curved line, never swap in a straight one (2026-12-20)
     # LOWER lid (2026-12-20): 'auto' = He's lower lid (only computed in the He/margin modes), 'off' = none,
-    # a hand-placed lower lid (manual_lo coefficients) overrides both
-    if manual_lo is not None: lo=np.asarray(manual_lo,float)
+    # a hand-placed lower lid (LidCurve through the clicks, or coefficients e.g. from SAM) overrides both
+    if manual_lo is not None: lo=manual_lo if isinstance(manual_lo,LidCurve) else np.asarray(manual_lo,float)
     elif lower=="off": lo=None
     def _occluded(p_,g_):
         """MISSING mask for any boundary: glare, weak edge (gradient), and the eyelids above/below."""
@@ -587,8 +656,8 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
             # above the upper lid / below the lower lid = occluded (red). lid_band px: where the lid covers the
             # pupil, the dark region's outline IS the lid edge, so points ALONG the lid line (within the band)
             # are lid, not pupil boundary (BN f318: 75 intensity points ran along it); also absorbs lid-line error
-            if up is not None: m_|=p_[:,1]<np.polyval(up,p_[:,0])+lid_band
-            if lo is not None: m_|=p_[:,1]>np.polyval(lo,p_[:,0])-lid_band
+            if up is not None: m_|=p_[:,1]<lid_eval(up,p_[:,0])+lid_band
+            if lo is not None: m_|=p_[:,1]>lid_eval(lo,p_[:,0])-lid_band
         return m_
     def _spikes(p_,m_):
         """Isolated radial SPIKES among the valid points: |r - median r of valid neighbours within +-6 deg| >
@@ -635,7 +704,7 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
     # ---- eye OPENNESS from lid geometry (palpebral aperture at the pupil column / limbus diameter, as
     # Nousias et al. 2022 normalise by iris diameter) and how much of the pupil the upper lid covers ----
     Ri=Riris if Riris else IRIS_PER_PUPIL*Rr
-    yu=float(np.polyval(up,cx)) if up is not None else None; yl=float(np.polyval(lo,cx)) if lo is not None else None
+    yu=float(lid_eval(up,cx)) if up is not None else None; yl=float(lid_eval(lo,cx)) if lo is not None else None
     o['openness']=(yl-yu)/(2*Ri) if (yu is not None and yl is not None) else None
     o['lid_cover']=float(np.clip((yu-(cy-Rr))/(2*Rr),0,1)) if yu is not None else None
     # ---- the OTHER boundary method, same lids/glare/centre, for side-by-side comparison ----
@@ -1361,7 +1430,7 @@ class Main(W.QMainWindow):
         if i>=0: self.cbMode.setCurrentIndex(i)
     def _heShape(self):
         """User-given He shape: the manual lid's curve, if chosen and placed (works with the override off)."""
-        return self.manual_up if (self.cbHeShape.currentIndex()==1 and self.manual_up is not None) else None
+        return lid_coef(self.manual_up) if (self.cbHeShape.currentIndex()==1 and self.manual_up is not None) else None   # He's prior needs a parabola
     def _manualOn(self):
         return self.manual_up is not None and self.cbUseManual.isChecked()
     def _params(self,g=None):
@@ -1390,10 +1459,7 @@ class Main(W.QMainWindow):
         self.bPlaceLo.setText("✎ placing LOWER… (click pts)" if on else "✎ place LOWER lid")
         if on and self.bPlaceLid.isChecked(): self.bPlaceLid.setChecked(False)
     def _fitLower(self):
-        if len(self.manual_lo_pts)>=3:
-            xs=np.array([q[0] for q in self.manual_lo_pts],float); ys=np.array([q[1] for q in self.manual_lo_pts],float)
-            try: self.manual_lo=np.polyfit(xs,ys,2)
-            except Exception: self.manual_lo=None
+        if len(self.manual_lo_pts)>=3: self.manual_lo=lid_from_points(self.manual_lo_pts)   # spline through ALL clicks
         elif len(self.manual_lo_pts)==2:
             xs=np.array([q[0] for q in self.manual_lo_pts],float); ys=np.array([q[1] for q in self.manual_lo_pts],float)
             self.manual_lo=np.r_[0.0,np.polyfit(xs,ys,1)]
@@ -1415,7 +1481,7 @@ class Main(W.QMainWindow):
     LID_SEARCH=40        # px searched up/down (half that sideways)
     LID_MIN_SCORE=0.5    # normalized cross-correlation below this = lost (blink, occlusion)
     def _lidBand(self,g):
-        xs=[p[0] for p in self.manual_pts]; xx=np.arange(int(min(xs)),int(max(xs))+1); yy=np.polyval(self.manual_up,xx)
+        xs=[p[0] for p in self.manual_pts]; xx=np.arange(int(min(xs)),int(max(xs))+1); yy=lid_eval(self.manual_up,xx)
         H,Wd=g.shape
         return max(0,int(xx[0])),max(0,int(yy.min())-35),min(Wd,int(xx[-1])),min(H,int(yy.max())+15)
     def _captureLidRef(self,g):
@@ -1427,10 +1493,10 @@ class Main(W.QMainWindow):
         try:
             os.makedirs(self.liveDir,exist_ok=True)
             np.savez(os.path.join(self.liveDir,"lid_ref.npz"),patch=self.lid_ref['patch'],x0=x0,y0=y0,frame=self.fi,
-                     video=str(self.path),pts=np.array(self.manual_pts,float))
+                     video=str(self.path),pts=np.array(self.manual_pts,float),kind=self._lidKind())
             if self.path:
                 d=self._recDir(); os.makedirs(d,exist_ok=True)
-                np.savez(os.path.join(d,"lidref_f%06d.npz"%self.fi),patch=self.lid_ref['patch'],x0=x0,y0=y0,frame=self.fi,pts=np.array(self.manual_pts,float))
+                np.savez(os.path.join(d,"lidref_f%06d.npz"%self.fi),patch=self.lid_ref['patch'],x0=x0,y0=y0,frame=self.fi,pts=np.array(self.manual_pts,float),kind=self._lidKind())
         except Exception: pass
     def _loadLidRef(self,video):
         """Reuse the saved click-frame patch on restore, if it belongs to these exact points on this video."""
@@ -1456,14 +1522,12 @@ class Main(W.QMainWindow):
         t=self._trackLid(g)
         if t is not None and t[2]>=self.LID_MIN_SCORE: self._lidShift=(t[0],t[1],t[2],False)
         else: self._lidShift=(self._lidShift[0],self._lidShift[1],t[2] if t else 0.0,True)    # lost: hold last good
-        dx,dy=self._lidShift[:2]; a,b,c=self.manual_up
-        return np.array([a,b-2*a*dx,a*dx*dx-b*dx+c+dy])     # p(x-dx)+dy
+        dx,dy=self._lidShift[:2]
+        return lid_shift(self.manual_up,dx,dy)     # y(x-dx)+dy: the clicks shifted, same spline (legacy: same parabola)
+    def _lidKind(self):
+        return getattr(self.manual_up,'kind','poly') if self.manual_up is not None else None
     def _fitManual(self):
-        if len(self.manual_pts)>=3:
-            xs=np.array([p[0] for p in self.manual_pts],float); ys=np.array([p[1] for p in self.manual_pts],float)
-            try: self.manual_up=np.polyfit(xs,ys,2)
-            except Exception: self.manual_up=None
-        else: self.manual_up=None
+        self.manual_up=lid_from_points(self.manual_pts)   # spline through ALL clicks (>= 3), so the whole contour is right
         self._need_base=True   # recompute the tracking baseline at THIS frame so the lid sits on the clicks here
     def _labelToImg(self,px,py):
         if not hasattr(self,'_visHW'): return None,None
@@ -1494,7 +1558,7 @@ class Main(W.QMainWindow):
         if not self.bPlaceLid.isChecked() and e.button()==C.Qt.LeftButton and self._manualOn() and self.manual_pts:
             dx,dy=(self._lidShift[:2] if (self.cbTrackLid.isChecked() and self.lid_ref is not None) else (0.0,0.0))
             xs=[q[0] for q in self.manual_pts]
-            if min(xs)-60<=ix-dx<=max(xs)+60 and abs(np.polyval(self.manual_up,ix-dx)+dy-iy)<25:
+            if min(xs)-60<=ix-dx<=max(xs)+60 and abs(lid_eval(self.manual_up,ix-dx)+dy-iy)<25:
                 # grab the lid AS SHOWN on this frame (clicked curve + tracked shift)
                 self._lidDrag=(ix,iy,[(x+dx,y+dy) for x,y in self.manual_pts]); return
         if not self.bPlaceLid.isChecked():
@@ -2035,19 +2099,19 @@ class Main(W.QMainWindow):
                 xr=np.arange(int(a['cx']-1.3*a['Rr']),int(a['cx']+1.3*a['Rr']))
                 for co in (a['up'],a['lo']):
                     if co is not None:
-                        for x,y in zip(xr,np.polyval(co,xr).astype(int)):
+                        for x,y in zip(xr,np.asarray(lid_eval(co,xr)).astype(int)):
                             if 0<=y<vis.shape[0]: cv2.circle(vis,(x,y),1,(0,255,255),-1)
             # manual lid: draw the EFFECTIVE curve (tracked if tracking is on, else the drawn one), magenta
             drawcurve=a.get('mu') if a.get('mu') is not None else (self.manual_up if self._manualOn() else None)   # switched-off lid isn't drawn
             if drawcurve is not None:
                 xr=np.arange(int(a['cx']-1.3*a['Rr']),int(a['cx']+1.3*a['Rr']))
-                for x,y in zip(xr,np.polyval(drawcurve,xr).astype(int)):
+                for x,y in zip(xr,np.asarray(lid_eval(drawcurve,xr)).astype(int)):
                     if 0<=y<vis.shape[0]: cv2.circle(vis,(x,y),1,(255,0,255),-1)
             for (mx,my) in self.manual_pts: cv2.circle(vis,(int(mx),int(my)),3,(255,120,200),-1)  # original anchor pts
             for (mx,my) in getattr(self,'manual_lo_pts',[]): cv2.circle(vis,(int(mx),int(my)),4,(255,120,200),-1)  # lower-lid clicks
             if self.cbLower.currentText()=="manual" and self.manual_lo is not None:     # hand-placed lower lid: magenta
                 xr=np.arange(int(a['cx']-1.3*a['Rr']),int(a['cx']+1.3*a['Rr']))
-                for x,y in zip(xr,np.polyval(self.manual_lo,xr).astype(int)):
+                for x,y in zip(xr,np.asarray(lid_eval(self.manual_lo,xr)).astype(int)):
                     if 0<=y<vis.shape[0]: cv2.circle(vis,(x,y),1,(255,0,255),-1)
             q="" if a.get('clean',True) else "   [low quality]"
             al_=a.get('alt') or {}; f_=lambda v: "%.1f"%v if v is not None and np.isfinite(v) else "--"
@@ -2323,7 +2387,7 @@ class Main(W.QMainWindow):
                       "lower_lid":{"mode":self.cbLower.currentText(),"points":[[round(float(x),1),round(float(y),1)] for x,y in self.manual_lo_pts]},
                       "manual_lid":{"active":self.manual_up is not None,"n_points":len(self.manual_pts),"placing":self.bPlaceLid.isChecked(),
                                     "points":[[round(float(x),1),round(float(y),1)] for x,y in self.manual_pts],
-                                    "up_coef":[float(c) for c in self.manual_up] if self.manual_up is not None else None,
+                                    "kind":self._lidKind(),"up_coef":[float(c) for c in lid_coef(self.manual_up)] if self.manual_up is not None else None,
                                     "ref_frame":self.lid_ref['frame'] if self.lid_ref is not None else None,
                                     "track":{"dx":round(self._lidShift[0],1),"dy":round(self._lidShift[1],1),"match":round(self._lidShift[2],3),"lost":bool(self._lidShift[3])}}}
     # ---- per-clip RECORD (GUI_RECORDS/<clip>/): nothing the user does is lost --------------------------------
@@ -2342,7 +2406,7 @@ class Main(W.QMainWindow):
         """settings identity: everything except per-frame state (lid tracking result, 'placing' toggle)."""
         q=json.loads(json.dumps(pa)); ml=q.get("manual_lid",{}) or {}
         for k in Main.DISPLAY_KEYS: q.pop(k,None)
-        for k in ("track","placing","n_points"): ml.pop(k,None)
+        for k in ("track","placing","n_points","kind","up_coef"): ml.pop(k,None)   # kind/up_coef follow from the points
         return json.dumps(q,sort_keys=True)
     def _recLoad(self):
         self._tl={}; self._recLast=None; self._applying=False
