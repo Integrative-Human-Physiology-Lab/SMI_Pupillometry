@@ -73,10 +73,11 @@ public class AnatomicalSceneJob : IIrisJob
         st.overlayOn = false; st.overlayAlpha = 0.45f; st.Apply();
         var scene = EditorSceneManager.GetActiveScene();
         bool ok = EditorSceneManager.SaveScene(scene, a.scenePath, true);
-        var im = st.eye.GetComponentInChildren<IrisMorph>(true);
+        var im = st.eye.GetComponentInChildren<IrisMorph>(true); string morphInfo = im != null ? $"{im.modelPath} r {im.pupilRadius:F2}" : "none";
         // cutaway snapshots of the same eye (section plane through the pupil centre; half removed): 3/4 view and side view
         string dir = "D:/Komisaruk_Lab/Iris Study/UNITY_RENDERS/anatomy"; System.IO.Directory.CreateDirectory(dir);
         SectionView.State = "BN"; SectionView.Offset = 0; SectionView.Build();
+        st = Object.FindFirstObjectByType<HeadRigState>();   // the section set-up re-runs the rig job (scene objects are rebuilt)
         var l = Object.FindFirstObjectByType<SectionLabels>(); float px = l != null ? l.planeX : 0f;
         foreach (var (nm, pos) in new[] { ("cutaway_34", new Vector3(px + 22f, 12f, -26f)), ("cutaway_side", new Vector3(px + 30f, 2.5f, -13f)) })
         {
@@ -88,6 +89,86 @@ public class AnatomicalSceneJob : IIrisJob
             System.IO.File.WriteAllBytes($"{dir}/{nm}.png", tex.EncodeToPNG()); cam.targetTexture = null; rt.Release(); Object.DestroyImmediate(go);
         }
         SectionView.Off();
-        ctx.Result($"{{\"scene\":\"{a.scenePath}\",\"saved\":{(ok ? "true" : "false")},\"morph\":\"{(im != null ? im.modelPath : "none")}\",\"pupilR\":{(im != null ? im.pupilRadius : -1f)}}}");
+        ctx.Result($"{{\"scene\":\"{a.scenePath}\",\"saved\":{(ok ? "true" : "false")},\"morph\":\"{morphInfo}\"}}");
+    }
+}
+
+// Clean cutaway of the anatomical eye ONLY (no head, lids, lashes or section-tool overlays): the rig is built for BN f531
+// with the default anatomical eye, then the sclera shell, the cornea (front + back surfaces as used by the light trace)
+// and the IrisMorph mesh are copied into the eye frame with the upper-temporal QUARTER (x > 0, y > 0) removed, shaded flat
+// by face orientation (unlit, so no exposure dependence), and rendered on layer 31 only from a 3/4 and a side viewpoint.
+public class EyeCutawayJob : IIrisJob
+{
+    [System.Serializable] class In { public string outDir = "D:/Komisaruk_Lab/Iris Study/UNITY_RENDERS/anatomy"; public int width = 1600, height = 1200; }
+    public string Kind => "eye_cutaway";
+    const int Layer = 31;
+    static readonly Vector3 Ldir = new Vector3(0.5f, 0.6f, -0.62f).normalized;
+    public System.Collections.IEnumerator Run(JobContext ctx)
+    {
+        var a = JsonUtility.FromJson<In>(string.IsNullOrEmpty(ctx.InputJson) ? "{}" : ctx.InputJson) ?? new In();
+        var mj = SectionView.MatchIn("BN"); mj.tag = "eye_cutaway"; mj.fwPhotons = 20000;
+        var r = new JobRunner(new ShadowMatchJob().Run(new JobContext { Id = ctx.Id, InputJson = JsonUtility.ToJson(mj), JobsDir = ctx.JobsDir }));
+        while (!r.Done) { r.Step(0.05); yield return null; }
+        var st = Object.FindFirstObjectByType<HeadRigState>(); var eye = st.eye;
+        var root = new GameObject("EyeCutaway"); root.transform.SetParent(eye, false); root.layer = Layer;
+        var info = new System.Text.StringBuilder();
+        // sclera + iris from the built rig
+        foreach (var mr in eye.GetComponentsInChildren<MeshRenderer>(true))
+        {
+            if (mr.transform.IsChildOf(root.transform)) continue;
+            Color c; if (mr.name == "ScleraGeo") c = new Color(0.93f, 0.91f, 0.86f); else if (mr.name == "IrisMorph") c = new Color(0.45f, 0.27f, 0.13f); else continue;
+            var mf = mr.GetComponent<MeshFilter>(); if (mf == null || mf.sharedMesh == null) continue;
+            Add(root.transform, mr.name, mf.sharedMesh, v => eye.InverseTransformPoint(mr.transform.TransformPoint(v)), c); info.Append(mr.name + " ");
+        }
+        // cornea front + back, exactly the trace's surfaces (revolved), out to the limbus
+        var e = new ForwardIris.Eye();
+        float lim = st.irisR;
+        Add(root.transform, "CorneaFront", Revolve(rr => -e.apex + ForwardIris.FrontDepth(e, rr), lim + 0.3f), v => v, new Color(0.55f, 0.75f, 0.95f));
+        Add(root.transform, "CorneaBack", Revolve(rr => -e.apex + ForwardIris.BackDepth(e, rr), lim + 0.1f), v => v, new Color(0.35f, 0.55f, 0.85f));
+        // cameras
+        var shots = new[] { ("cutaway_eye_34", new Vector3(20f, 16f, -30f)), ("cutaway_eye_side", new Vector3(34f, 2f, -9f)), ("cutaway_eye_front", new Vector3(10f, 8f, -40f)) };
+        foreach (var (nm, pos) in shots)
+        {
+            var go = new GameObject("CutCam"); var cam = go.AddComponent<Camera>(); var hd = go.AddComponent<UnityEngine.Rendering.HighDefinition.HDAdditionalCameraData>();
+            cam.transform.position = eye.TransformPoint(pos); cam.transform.rotation = Quaternion.LookRotation(eye.TransformPoint(new Vector3(0, 0, -9f)) - cam.transform.position, eye.TransformDirection(Vector3.up));
+            cam.fieldOfView = 32; cam.nearClipPlane = 1f; cam.farClipPlane = 500f; cam.cullingMask = 1 << Layer;
+            hd.clearColorMode = UnityEngine.Rendering.HighDefinition.HDAdditionalCameraData.ClearColorMode.Color; hd.backgroundColorHDR = Color.white;
+            var rt = new RenderTexture(a.width, a.height, 24, RenderTextureFormat.ARGB32); cam.targetTexture = rt; for (int i = 0; i < 4; i++) { cam.Render(); yield return null; }
+            RenderTexture.active = rt; var tex = new Texture2D(a.width, a.height, TextureFormat.RGB24, false); tex.ReadPixels(new Rect(0, 0, a.width, a.height), 0, 0); tex.Apply(); RenderTexture.active = null;
+            System.IO.Directory.CreateDirectory(a.outDir); System.IO.File.WriteAllBytes($"{a.outDir}/{nm}.png", tex.EncodeToPNG());
+            cam.targetTexture = null; rt.Release(); Object.DestroyImmediate(go);
+        }
+        Object.DestroyImmediate(root);
+        ctx.Result($"{{\"dir\":\"{a.outDir}\",\"limbusMm\":{lim},\"parts\":\"{info}CorneaFront CorneaBack\"}}");
+    }
+    static Mesh Revolve(System.Func<float, float> z, float rMax, int nr = 80, int na = 180)
+    {
+        var V = new System.Collections.Generic.List<Vector3>(); var T = new System.Collections.Generic.List<int>();
+        for (int i = 0; i <= nr; i++) { float rr = rMax * i / nr; for (int j = 0; j < na; j++) { float ph = 2 * Mathf.PI * j / na; V.Add(new Vector3(rr * Mathf.Cos(ph), rr * Mathf.Sin(ph), z(rr))); } }
+        for (int i = 0; i < nr; i++) for (int j = 0; j < na; j++) { int a0 = i * na + j, a1 = i * na + (j + 1) % na, b0 = a0 + na, b1 = a1 + na; T.AddRange(new[] { a0, b0, a1, a1, b0, b1 }); }
+        var m = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 }; m.SetVertices(V); m.SetTriangles(T, 0); return m;
+    }
+    // copy a mesh into the eye frame without the upper-temporal quarter, split into 8 flat-shade bins (unlit, double-sided)
+    static void Add(Transform parent, string name, Mesh src, System.Func<Vector3, Vector3> toEye, Color c)
+    {
+        var v = src.vertices; var V = new Vector3[v.Length]; for (int i = 0; i < v.Length; i++) V[i] = toEye(v[i]);
+        var bins = new System.Collections.Generic.List<int>[8]; for (int b = 0; b < 8; b++) bins[b] = new System.Collections.Generic.List<int>();
+        for (int sm = 0; sm < src.subMeshCount; sm++)
+        {
+            var t = src.GetTriangles(sm);
+            for (int i = 0; i + 2 < t.Length; i += 3)
+            {
+                Vector3 p0 = V[t[i]], p1 = V[t[i + 1]], p2 = V[t[i + 2]], cc = (p0 + p1 + p2) / 3f;
+                if (cc.x > 0 && cc.y > 0) continue;   // the removed quarter
+                var n = Vector3.Cross(p1 - p0, p2 - p0); if (n.sqrMagnitude < 1e-14f) continue; n.Normalize();
+                float s = 0.35f + 0.65f * Mathf.Abs(Vector3.Dot(n, Ldir)); int b = Mathf.Clamp(Mathf.FloorToInt(s * 8f) - 1, 0, 7);
+                bins[b].AddRange(new[] { t[i], t[i + 1], t[i + 2] });
+            }
+        }
+        var m = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 }; m.vertices = V; m.subMeshCount = 8;
+        var mats = new Material[8];
+        for (int b = 0; b < 8; b++) { m.SetTriangles(bins[b], b); float s = (b + 1.5f) / 8f; mats[b] = HdrpUtil.Unlit(new Color(c.r * s, c.g * s, c.b * s, 1f), true); }
+        var go = new GameObject(name); go.layer = Layer; go.transform.SetParent(parent, false);
+        go.AddComponent<MeshFilter>().sharedMesh = m; var mr = go.AddComponent<MeshRenderer>(); mr.sharedMaterials = mats; mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
     }
 }

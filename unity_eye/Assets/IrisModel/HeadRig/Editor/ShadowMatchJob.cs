@@ -54,6 +54,7 @@ public class ShadowMatchJob : IIrisJob
         public int lashDup = 1;
         public float irisAlbedo = 0.4f, scleraAlbedo = 0.45f,   /* sclera: Vogel 1991 diffuse R > 40 % at 804-1064 nm (was 0.65: saturated) */ skinAlbedo = 0.55f, pupilAlbedo = 0.015f;   /* fundus return relative to the mean iris irradiance (BN f531: (pupil 13 - black 3)/(iris 83 - 3) x iris albedo 0.12) */   // NIR ~940 nm (params_derivation.md)
         public float skinSssMm = 2.0f;
+        public float limbusMm = 5.85f;   // anatomical limbus radius (population HVID 11.7 mm); <= 0 = the sample eye mesh's 5.24
         public float corneaQ = -0.23f, corneaRmm = 7.89f, corneaBackR = 6.18f, corneaBackQ = -0.31f, cctMm = 0.55f;   // ANATOMICAL default (2026-12-21): Pentacam population cornea front R 7.89 Q -0.23, back R 6.18 Q -0.31, CCT 0.55 (was Le Grand 7.8/-0.25, back sphere 6.5)
         public float tearIor = 1.327f;                              // tear film / meniscus
         public string lashMode = "strands";                         // "cards" (Gawain's, edited) or "strands" (RIT-Eyes-like hair)
@@ -108,6 +109,7 @@ public class ShadowMatchJob : IIrisJob
     static float W0 = 1451f, H0 = 1080f, PupilR = 251.8f, LimbusR = 392f, LidYc = 225f;
     // ANATOMICAL default eye: the Meta OCT morphing iris (population mean; front + back surfaces, real depth/bowing) at each
     // frame's measured pupil radius, in the light trace and camera rays (ScanEye iris), with the Pentacam cornea. "" = old flat disc.
+    static float IrisRosL = 0.22f;   // limbus radius in the eye mesh's object space (ForwardIris uv mapping)
     public const string DefaultMorph = "D:/Komisaruk_Lab/Iris Study/UNITY_HEAD_SPIKE/iris_morph/models/population_mean.irm";
     static Vector2 PupilPic = new Vector2(566.04f, 505.91f), LimbusPic = new Vector2(566.04f, 505.91f);
     static List<Vector2> LidLine = new List<Vector2>();   // target "lid_line": centre of the dark margin line per column (picture px)
@@ -159,16 +161,19 @@ public class ShadowMatchJob : IIrisJob
         var g = RigBuilder.Last;   // may be null after a domain reload: use the build info instead
         float irisZ = 11.84824f, irisR = st.irisR;
         var bi = Path.Combine(Application.dataPath, "../Logs/head_rig_build.json");
-        if (File.Exists(bi)) { var b = JsonUtility.FromJson<BuildInfo>(File.ReadAllText(bi)); if (b != null && b.irisZ > 0) irisZ = b.irisZ; }
+        float builtinR = 0; if (File.Exists(bi)) { var b = JsonUtility.FromJson<BuildInfo>(File.ReadAllText(bi)); if (b != null && b.irisZ > 0) irisZ = b.irisZ; if (b != null && b.irisR > 0) builtinR = b.irisR; }
+        if (builtinR <= 0) builtinR = 5.237329f;   // sample eye mesh: built-in iris radius 0.22 OS = 5.237 mm
+        float mmPerOS = builtinR / RigBuilder.BuiltinIrisRadiusOS;
+        irisR = a.limbusMm > 0 ? a.limbusMm : builtinR; st.irisR = irisR; IrisRosL = irisR / mmPerOS;   // limbus radius: mm and eye object space
 
         // ---- 2. geometric eye + pupil ----
         var eyeR = st.eye.GetComponentInChildren<MeshRenderer>();
-        SpikeBuilder.GeometricEye(p, eyeR, false);
+        SpikeBuilder.GeometricEye(p, eyeR, false, IrisRosL);
         var irisGeo = eyeR.transform.Find("IrisGeo");
         // BN's own IR iris (make_nir_textures.py): planar UVs on a disc
         float acdIrisZ = 13.85f - a.acdMm;                                  // iris plane distance in front of the eye centre (Eye frame)
         float rSclAtIris = Mathf.Sqrt(Mathf.Max(1f, 12f * 12f - acdIrisZ * acdIrisZ)) - 0.05f;   // stay inside the 12 mm globe
-        irisGeo.GetComponent<MeshFilter>().sharedMesh = UvDisc(RigBuilder.BuiltinIrisRadiusOS, 256, Mathf.Min(a.irisDiscScale, rSclAtIris / irisR));
+        irisGeo.GetComponent<MeshFilter>().sharedMesh = UvDisc(IrisRosL, 256, Mathf.Min(a.irisDiscScale, rSclAtIris / irisR));
         var irisM = HdrpUtil.Lit(Color.white, 0.2f); irisM.SetTexture("_BaseColorMap", LoadPng(string.IsNullOrEmpty(a.irisTexture) ? Path.Combine(Application.dataPath, "ThirdParty/Reference/iris_BN_f531_NIR.png") : a.irisTexture, false));
         HDMaterial.ValidateMaterial(irisM); irisGeo.GetComponent<MeshRenderer>().sharedMaterial = irisM;
         var scl = eyeR.transform.Find("ScleraGeo"); scl.GetComponent<MeshRenderer>().sharedMaterial = HdrpUtil.Lit(Gray(a.scleraAlbedo), 0.5f);
@@ -197,7 +202,7 @@ public class ShadowMatchJob : IIrisJob
         scanS = null; morphGo = null;
         if (!string.IsNullOrEmpty(a.scanEye))
         {
-            var eUv = new ForwardIris.Eye { eye = st.eye, iris = irisGeoT, irisZ = 13.85f - a.acdMm, irisRmm = st.irisR };
+            var eUv = new ForwardIris.Eye { eye = st.eye, iris = irisGeoT, irisZ = 13.85f - a.acdMm, irisRmm = st.irisR, irisRos = IrisRosL };
             scanS = ScanEye.Build(st.eye, a.scanEye, a.scanFrame, a.scanFlipX, 13.85f, corMat, irisM, eUv);
             if (scanS != null)
             {
@@ -726,7 +731,7 @@ public class ShadowMatchJob : IIrisJob
     public static List<(string, Vector3)> LastLeds = new List<(string, Vector3)>();
     static ForwardIris.Eye MakeEye(In a, HeadRigState st)
     {
-        var e = new ForwardIris.Eye { eye = st.eye, iris = irisGeoT, R = a.corneaRmm, Q = a.corneaQ, R2 = a.corneaBackR, Q2 = a.corneaBackQ, thick = a.cctMm, irisZ = 13.85f - a.acdMm, irisRmm = st.irisR, lashT = a.lashTransmission, scan = scanS };
+        var e = new ForwardIris.Eye { eye = st.eye, iris = irisGeoT, R = a.corneaRmm, Q = a.corneaQ, R2 = a.corneaBackR, Q2 = a.corneaBackQ, thick = a.cctMm, irisZ = 13.85f - a.acdMm, irisRmm = st.irisR, lashT = a.lashTransmission, scan = scanS, irisRos = IrisRosL };
         var pc = st.eye.InverseTransformPoint(pupT.position); e.pupilC = new Vector2(pc.x, pc.y); e.pupilR = a.pupilFrac * st.irisR; return e;
     }
 

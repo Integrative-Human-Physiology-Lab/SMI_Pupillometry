@@ -16,10 +16,12 @@ public static class SpikeBuilder
     const float IrisPlaneOS = -0.02f;
 
     // replace the shader eye by geometry, in the eye mesh's object frame (same scale, rotation, gaze)
-    public static void GeometricEye(RigParams p, MeshRenderer eyeR, bool illumLook)
+    // splitOS: cornea/sclera split radius (object space; <= 0 = the shader's built-in iris radius 0.22). The anatomical eye
+    // opens the sclera at the population limbus (5.85 mm) instead of the sample mesh's 5.24 mm.
+    public static void GeometricEye(RigParams p, MeshRenderer eyeR, bool illumLook, float splitOS = -1f)
     {
         var mesh = eyeR.GetComponent<MeshFilter>().sharedMesh;
-        float irisOS = RigBuilder.BuiltinIrisRadiusOS;
+        float irisOS = splitOS > 0 ? splitOS : RigBuilder.BuiltinIrisRadiusOS;
         var v = mesh.vertices; var t = mesh.triangles;
         var sclT = new List<int>(); var corT = new List<int>();
         for (int i = 0; i < t.Length; i += 3)
@@ -45,7 +47,7 @@ public static class SpikeBuilder
         eyeR.enabled = false;
         var cm = parent.Find("CorneaGeo").GetComponent<MeshRenderer>().sharedMaterial;
         float zmax = float.MinValue; foreach (var a in v) zmax = Mathf.Max(zmax, a.z);
-        Debug.Log($"SpikeBuilder: cornea {corT.Count / 3} tris, sclera {sclT.Count / 3} tris, mesh z max {zmax:F4} OS; " +
+        Debug.Log($"SpikeBuilder: split r {irisOS:F4} OS, cornea {corT.Count / 3} tris, sclera {sclT.Count / 3} tris, mesh z max {zmax:F4} OS; " +
                   $"cornea keywords [{string.Join(",", cm.shaderKeywords)}], _Ior {cm.GetFloat("_Ior")}, queue {cm.renderQueue}");
     }
 
