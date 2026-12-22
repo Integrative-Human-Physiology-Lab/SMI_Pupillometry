@@ -64,17 +64,17 @@ public static class SectionView
             tag = "section_" + s, outDir = "D:/Komisaruk_Lab/Iris Study/UNITY_RENDERS/cross_section/editor", variants = "", depth = false, skinSssMm = 0,
             width = 720, height = 540, ledSource = "glints", clampToCup = false, dNasal = 24, dTemporal = 24, aimUpMm = 3, ledR = 1.4f, lashTransmission = 0.9f,
             marginOn = true, marginThick = 1.88f, marginRound = 0.6f, menOn = false, fwPhotons = 100000,
-            cdNasal = 395f, cdTemporal = 150f, marginAlbedo = 0.15f, marginSmooth = 0.9f   // LED balance fitted to the real sclera (2026-12-21)
+            cdNasal = 345f, cdTemporal = 150f,   /* apex-aim fit (BN 2.30) */ marginAlbedo = 0.15f, marginSmooth = 0.9f   // LED balance fitted to the real sclera (2026-12-21)
         };
         if (s == "ML")
         {
             a.targetJson = B + "/target_ML_f324.json"; a.targetPng = B + "/target_ML_f324_picture.png"; a.irisTexture = T + "/iris_ML.png";
-            a.limbusR = 372; a.limbusX = 740; a.limbusY = 414; a.lidTargetY = 100; a.pupilFrac = 0.45f; a.lashStrandLen = 10; a.lashDroopDeg = 36; a.lashStrands = 130;
+            a.limbusR = 398.9f; a.limbusX = 757.3f; a.limbusY = 338.9f; a.lidTargetY = 100; a.pupilFrac = 0.423f;   /* real-frame geometry 2026-12-21 (lateral-arc limbus, pupil ellipse / 1.09) */ a.lashStrandLen = 10; a.lashDroopDeg = 36; a.lashStrands = 130;
         }
         else
         {
             a.targetJson = B + "/target_BN_f531.json"; a.targetPng = B + "/target_BN_f531_picture.png"; a.irisTexture = T + "/iris_BN.png";
-            a.pupilFrac = 0.545f; a.limbusX = 566.04f; a.limbusY = 505.91f; a.lashStrandLen = 7; a.lashDroopDeg = 42; a.lashStrands = 180;   // pupil re-measured 2026-12-21 (centre 563/519, R 241.4); limbus centre kept at the calibrated position
+            a.pupilFrac = 0.5625f; a.limbusR = 393.7f; a.limbusX = 551.8f; a.limbusY = 508.2f;   /* real-frame geometry 2026-12-21 (lateral-arc limbus; pupil 241.4 / 1.09 apparent mag.; framing offset in the rig) */ a.lashStrandLen = 7; a.lashDroopDeg = 42; a.lashStrands = 180;   // pupil re-measured 2026-12-21 (centre 563/519, R 241.4); limbus centre kept at the calibrated position
         }
         return a;
     }
@@ -123,7 +123,7 @@ public static class SectionView
         float R = e.R, Q = e.Q, apex = e.apex, R2 = e.R2, th = e.thick, irisZ = e.irisZ, irisR = e.irisRmm, pR = e.pupilR; var pc = e.pupilC;
         float zB0 = -apex + th + R2;                                         // centre of the posterior sphere
         float FrontZ(float r) => -apex + (R - Mathf.Sqrt(Mathf.Max(0, R * R - (1 + Q) * r * r))) / (1 + Q);
-        float Q2 = e.Q2; float BackZ(float r) => -apex + th + (R2 - Mathf.Sqrt(Mathf.Max(0, R2 * R2 - (1 + Q2) * r * r))) / (1 + Q2);   // posterior conic (Pentacam)
+        float Q2 = e.Q2; float BackZ(float r) => -apex + ForwardIris.BackDepth(e, r);   // posterior: Pentacam conic, blended to peripheral pachymetry
         float rF = 5.9f, rB = 0.01f; for (float rr = 0.01f; rr < 7f; rr += 0.01f) { if (BackZ(rr) > -irisZ) break; rB = rr; }   // the back surface meets the iris plane at rB
         var blueT = Unlit(new Color(.12f, .38f, .55f, .28f), true);
         // imported anterior segment (ScanEye): its surfaces are cut + drawn instead of the analytic ones

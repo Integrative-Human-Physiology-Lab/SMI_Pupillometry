@@ -22,7 +22,7 @@ public static class ForwardIris
     public const int LayerHead = 11, LayerLash = 12, LayerShell = 13;
     public class Eye
     {
-        public Transform eye, iris; public float R = 7.89f, Q = -0.23f, apex = 13.85f, R2 = 6.18f, Q2 = -0.31f, thick = 0.55f, hMax = 6.2f;   /* Pentacam population cornea (2026-12-21 default): front R 7.89 Q -0.23, back R 6.18 Q -0.31, CCT 0.55 (was Le Grand 7.8/-0.25, back sphere 6.5) */   /* cornea out to the limbus (was 5.6: photons and camera rays missed the outer ~0.4 mm of the iris -> dark band inside the limbus) */
+        public Transform eye, iris; public float R = 7.89f, Q = -0.23f, apex = 13.85f, R2 = 6.18f, Q2 = -0.31f, thick = 0.55f, hMax = 6.2f, tLimbus = 0.70f, backB0 = 3.5f, backB1 = 4.5f;   /* Pentacam population cornea (2026-12-21 default): front R 7.89 Q -0.23, back R 6.18 Q -0.31, CCT 0.55 (was Le Grand 7.8/-0.25, back sphere 6.5) */   /* cornea out to the limbus (was 5.6: photons and camera rays missed the outer ~0.4 mm of the iris -> dark band inside the limbus) */
         public float nC = 1.369f, nA = 1.329f, nTear = 1.327f,   // 950 nm (Navarro 2014 dispersion; tear film 1.327)
                       irisZ, irisRmm, irisRos = 0.22f, uvScale = 1.2f;   // uv = 0.5 + 0.5 (local / irisRos) / uvScale
         public Vector2 pupilC; public float pupilR;
@@ -60,19 +60,36 @@ public static class ForwardIris
     static bool HitPosterior(Eye e, Vector3 o, Vector3 d, out float t, out Vector3 n)
     {
         if (e.scan != null && e.scan.back != null) return ScanEye.Hit(e, e.scan.back, 1, o, d, out t, out n);
-        // posterior conic: (1+Q2) s^2 - 2 R2 s + x^2 + y^2 = 0, s = z + apex - thick (0 at the posterior apex)
-        t = 0; n = Vector3.zero; float so = o.z + e.apex - e.thick, q1 = 1 + e.Q2;
-        float A = q1 * d.z * d.z + d.x * d.x + d.y * d.y, B = 2 * (q1 * so * d.z - e.R2 * d.z + o.x * d.x + o.y * d.y), C = q1 * so * so - 2 * e.R2 * so + o.x * o.x + o.y * o.y;
-        float disc = B * B - 4 * A * C; if (disc < 0 || Mathf.Abs(A) < 1e-9f) return false;
-        float sq = Mathf.Sqrt(disc);
-        foreach (var tt in new[] { (-B - sq) / (2 * A), (-B + sq) / (2 * A) })
+        // posterior surface, depth behind the anterior apex BackDepth(r): the Pentacam conic inside the 7 mm zone, blended (r
+        // 3.5-4.5) into the front surface + a normal pachymetry rising to 0.70 mm at the limbus (the conic alone, extrapolated,
+        // makes the cornea 1.1+ mm thick at r 5 and dips behind the iris). Ray march + bisection; normal from dBack/dr.
+        t = 0; n = Vector3.zero; const float step = 0.05f; float tPrev = 0, fPrev = BackF(e, o);
+        bool behind0 = fPrev > 0;   // works from either side (cornea -> aqueous, or aqueous -> cornea for the indirect bounce)
+        for (float tt = step; tt < 8f; tt += step)
         {
-            if (tt < 1e-4f) continue; var p = o + d * tt; float s = p.z + e.apex - e.thick;
-            if (s < 0 || s > 4f || p.x * p.x + p.y * p.y > e.hMax * e.hMax) continue;
-            t = tt; n = new Vector3(2 * p.x, 2 * p.y, 2 * q1 * s - 2 * e.R2).normalized; return true;   // toward -z (the camera side), as the old sphere normal (p - c)
+            var p = o + d * tt; if (p.x * p.x + p.y * p.y > e.hMax * e.hMax) return false;
+            float f = BackF(e, p);
+            if ((f > 0) != behind0)
+            {
+                float a0 = tPrev, a1 = tt; for (int k = 0; k < 30; k++) { float m = 0.5f * (a0 + a1); if ((BackF(e, o + d * m) > 0) != behind0) a1 = m; else a0 = m; }
+                t = 0.5f * (a0 + a1); var q = o + d * t; float r = Mathf.Sqrt(q.x * q.x + q.y * q.y), dr = 1e-3f;
+                float g = (BackDepth(e, r + dr) - BackDepth(e, Mathf.Max(0, r - dr))) / (r < dr ? r + dr : 2 * dr);
+                var radial = r > 1e-6f ? new Vector2(q.x / r, q.y / r) : Vector2.zero;
+                n = new Vector3(g * radial.x, g * radial.y, -1f).normalized; return true;   // toward -z (camera side)
+            }
+            tPrev = tt; fPrev = f;
         }
         return false;
     }
+    public static float FrontDepth(Eye e, float r) => (e.R - Mathf.Sqrt(Mathf.Max(0, e.R * e.R - (1 + e.Q) * r * r))) / (1 + e.Q);
+    public static float BackDepth(Eye e, float r)
+    {
+        float c = e.thick + (e.R2 - Mathf.Sqrt(Mathf.Max(0, e.R2 * e.R2 - (1 + e.Q2) * r * r))) / (1 + e.Q2);
+        float fs = r / Mathf.Sqrt(Mathf.Max(1e-6f, e.R * e.R - (1 + e.Q) * r * r)), tN = e.thick + (e.tLimbus - e.thick) * Mathf.Pow(r / 5.85f, 2);
+        float p = FrontDepth(e, r) + tN * Mathf.Sqrt(1 + fs * fs);
+        float w = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(e.backB0, e.backB1, r)); return Mathf.Lerp(c, p, w);
+    }
+    static float BackF(Eye e, Vector3 p) { float r = Mathf.Sqrt(p.x * p.x + p.y * p.y); return (p.z + e.apex) - BackDepth(e, r); }   // > 0 = behind the back surface
     // through the cornea from outside (o, d in the Eye frame, d toward the eye) to the iris plane; returns the iris-plane
     // point, the transmitted fraction (Fresnel) and the cosine at the anterior surface
     public static bool ToIris(Eye e, Vector3 o, Vector3 d, out Vector3 pIris, out float T, out float cosA, out float tA) => ToIris(e, o, d, 1f, out pIris, out T, out cosA, out tA);

@@ -74,6 +74,20 @@ public class AnatomicalSceneJob : IIrisJob
         var scene = EditorSceneManager.GetActiveScene();
         bool ok = EditorSceneManager.SaveScene(scene, a.scenePath, true);
         var im = st.eye.GetComponentInChildren<IrisMorph>(true);
+        // cutaway snapshots of the same eye (section plane through the pupil centre; half removed): 3/4 view and side view
+        string dir = "D:/Komisaruk_Lab/Iris Study/UNITY_RENDERS/anatomy"; System.IO.Directory.CreateDirectory(dir);
+        SectionView.State = "BN"; SectionView.Offset = 0; SectionView.Build();
+        var l = Object.FindFirstObjectByType<SectionLabels>(); float px = l != null ? l.planeX : 0f;
+        foreach (var (nm, pos) in new[] { ("cutaway_34", new Vector3(px + 22f, 12f, -26f)), ("cutaway_side", new Vector3(px + 30f, 2.5f, -13f)) })
+        {
+            var go = new GameObject("SnapCam"); var cam = go.AddComponent<Camera>(); var hd = go.AddComponent<UnityEngine.Rendering.HighDefinition.HDAdditionalCameraData>();
+            cam.transform.position = st.eye.TransformPoint(pos); cam.transform.rotation = Quaternion.LookRotation(st.eye.TransformPoint(new Vector3(px, 0, -9f)) - cam.transform.position, st.eye.TransformDirection(Vector3.up));
+            cam.fieldOfView = 30; cam.nearClipPlane = 1f; cam.farClipPlane = 500f; hd.clearColorMode = UnityEngine.Rendering.HighDefinition.HDAdditionalCameraData.ClearColorMode.Color; hd.backgroundColorHDR = Color.white;
+            var rt = new RenderTexture(1400, 1000, 24, RenderTextureFormat.ARGB32); cam.targetTexture = rt; for (int i = 0; i < 3; i++) cam.Render();
+            RenderTexture.active = rt; var tex = new Texture2D(1400, 1000, TextureFormat.RGB24, false); tex.ReadPixels(new Rect(0, 0, 1400, 1000), 0, 0); tex.Apply(); RenderTexture.active = null;
+            System.IO.File.WriteAllBytes($"{dir}/{nm}.png", tex.EncodeToPNG()); cam.targetTexture = null; rt.Release(); Object.DestroyImmediate(go);
+        }
+        SectionView.Off();
         ctx.Result($"{{\"scene\":\"{a.scenePath}\",\"saved\":{(ok ? "true" : "false")},\"morph\":\"{(im != null ? im.modelPath : "none")}\",\"pupilR\":{(im != null ? im.pupilRadius : -1f)}}}");
     }
 }

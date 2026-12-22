@@ -200,7 +200,7 @@ public static class ScanEye
             vbase += (nr + 1) * na;
         }
         Surf("cornea_front", r => (e.R - Mathf.Sqrt(Mathf.Max(0, e.R * e.R - (1 + e.Q) * r * r))) / (1 + e.Q), 0.0001f, rFront);
-        Surf("cornea_back", r => e.thick + (e.R2 - Mathf.Sqrt(Mathf.Max(0, e.R2 * e.R2 - (1 + e.Q2) * r * r))) / (1 + e.Q2), 0.0001f, rBack);
+        Surf("cornea_back", r => ForwardIris.BackDepth(e, r), 0.0001f, rBack);
         Surf("iris", r => e.apex - e.irisZ, Mathf.Max(0.0001f, pupilHole), irisOuter);
         File.WriteAllText(path, sb.ToString());
     }
