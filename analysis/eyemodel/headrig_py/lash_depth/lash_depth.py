@@ -253,10 +253,11 @@ def shadow_pair_depth(lx, ly, sx, sy):
 
 def stage_E():
     if not os.path.exists(PAIRS_GUI): json.dump(dict(status="no GUI pairs file yet", path=PAIRS_GUI), open(f"{OUT}/shadow_pairs_depth.json", "w"), indent=1); print("E no pairs file"); return
-    J = json.load(open(PAIRS_GUI)); out = {}
+    import coords as K
+    J = json.load(open(PAIRS_GUI)); out = {}; off = K.picture_offset("D:/Komisaruk_Lab/Iris Study/TASK_CLIPS/BN_070622/BN_070622_LEFT_V0215_20780207_165810_06_L_Scratch.mp4")
     for f, prs in J.get("pairs", {}).items():
         out[f] = []
-        for lx, ly, sx, sy in prs:
+        for lx, ly, sx, sy in K.full_to_pic(prs, off):   # GUI clicks are FULL-FRAME px; geometry is in picture px
             r = shadow_pair_depth(lx, ly, sx, sy); out[f].append(dict(click=[lx, ly, sx, sy], result=r))
     json.dump(out, open(f"{OUT}/shadow_pairs_depth.json", "w"), indent=1); print("E", {f: len(v) for f, v in out.items()})
 

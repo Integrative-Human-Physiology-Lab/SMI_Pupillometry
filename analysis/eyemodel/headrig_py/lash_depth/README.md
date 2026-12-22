@@ -288,3 +288,87 @@ The **n** counts detections over 9 frames, so the same lashes recur.
 5. **Canthus lashes** (`v4/canthus_lashes_f531.png`, `v4/canthus_chains_f531.json`). On the f531 median, a local ridge
    threshold (80th pct) in the window x 1110-1340, y 180-480 traces **15 strands of 40-135 px**, including two long curly
    arcs. These are 2D only: they are not rooted and not depth-reconstructed yet, and not included in the votes.
+
+## v5: all BN_070622 LEFT clips, eye pose per epoch, canthus lashes, suggested GUI pairs (`code/v5_*.py`, outputs in `v4/`)
+
+### Coordinate fix (2026-12-22)
+
+My `auto_pairs_f531_v3.json` was written in PICTURE px. The GUI expects FULL-FRAME px.
+- It is now converted (+235 in x) and carries `"coords": "full_frame_px"`. Checked on the raw f531: the shadow points sit on
+  the lid-borne streaks under the margin glints (`_scratch/pairs_v3_fullframe_check.png`).
+- The offset is MEASURED per clip, as the first column whose maximum over 30 frames is above 40 (`code/coords.py`). It is
+  235 for all 11 BN_070622 LEFT clips (active area 235..1686).
+- Stage E (GUI lash_shadow_pairs.json) now converts full-frame -> picture px before the geometry. It had treated the clicks
+  as picture px; no clicks existed yet, so no results were affected.
+- `auto_pairs_f531.json` is the Unity agent's (shadow_pairing.py). It is already in full-frame px: its lash 1253.3 =
+  f531_L13 at picture 1018.35 + 235.
+
+Audit:
+
+| data | coordinates | check |
+|---|---|---|
+| geom_bn, frames/*.npz (crop 0,0), *_lidBorder.npy, the job's lidX/lidY and frames.json strip rows (match my border to 0.3 px), the Unity shadowq masks, every px field of BN_lashes_3d*.json and v4/v5 lashes json (now labelled `px_coords`), my clip caches (video[:, 235:1686]) | picture px | consistent |
+| limbus calibration npz | full frame | -235 applied where used: scan gaze_info, seed / job inputs |
+| s90border parabolas | full frame (its docstring) | not used here |
+| GUI_RECORDS, auto_pairs_*, suggested_pairs_* | full frame | — |
+
+### Scan and pose
+
+All 11 clips were scanned for lid-borne streaks (`v4/scan_<clip>.json`; streaming, stride 10, or 20 above 5000 frames).
+- The eye pose per epoch comes from the pupil AND the two corneal glints, which are goggle-fixed LEDs. The virtual pupil
+  moves T + 9.9 mm x theta and the glints move T + 5.96 mm x theta. That gives a rotation theta (gaze) and a translation T
+  of the eye in the goggle, both relative to L Scratch f530 (`v5_select.py`).
+- Gaze within the task clips stays within about +-3 deg.
+- **Start_Baseline is the different pose:**
+  - f2620: gaze (+6.8, +6.3) deg, the >= 5 deg the coordinator asked for.
+  - f9040 / f8220: the eye sits **1.2-1.3 mm higher in the goggle** (head-in-goggle shift; pupil y 394 vs about 520 px).
+- Twelve epochs were used: Baseline 2620, 9040, 8220; Deep Breath 600; Slow Breathing 2860; Horn 120 (border 10 px); and
+  L Scratch 130, 350, 1610, 531, 890, 1190.
+- Gaze is applied to the cornea. T is applied as the goggle (camera + LEDs) moving by -T in the eye frame. Sources are
+  expressed in the goggle frame of the reference pose.
+
+### Canthus lashes
+
+The canthus strands are traced in every epoch (local threshold, window cx+545..cx+775) and added to the lashes: 3-8 per
+epoch.
+- A strand is rooted when an end lies within 45 px of the lash line. Otherwise it gets a free defocus depth with no root
+  prior.
+- All of them enter the votes.
+
+### Result (`v4/v5_intersection.json`, `v4/BN_v5_source_intersection.png`)
+
+**The ridges now differ.** The slope spread is 24 deg. The Baseline epochs give steeper and higher ridges (slope -0.6..-0.7,
+el0 +18..+28). The L Scratch epochs reproduce v4.
+
+**But no single source satisfies all 12 epochs well:**
+
+| focus | AND peak (az, el, r) | AND value | bootstrap sd az / el | pairwise ridge crossings (median, robust sd) | n crossings |
+|---|---|---|---|---|---|
+| 70 | (+9, +6, 100 mm) | 0.14 | 6 / 4.5 deg | (+4, +7), 32 / 10 deg | 39 |
+| 71 | (+21, +6, 200 mm) | 0.22 | 4.7 / 5.2 deg | (+24, +4), 38 / 15 deg | 29 |
+
+- The distance is still unconstrained (sd about 60 mm).
+- **Two sources** raise the minimum support to 0.45 / 0.44.
+  - Focus 70: (+18, 0) and (+33, -12). Focus 71: (+24, +6) and (+42, -9).
+  - Both pairs are nasal and near eye level.
+  - This either indicates two sources or reflects per-epoch errors (lash detection, the margin band in wide-open masks,
+    pose).
+- **Reference positions:**
+  - The **medium-glint LED** (+33, -5, 102 mm) has support above 0.3 in **7 of 12** epochs at focus 71 (median 0.32), and
+    in 2 of 12 at focus 70.
+  - The rig nasal LED at its real 33 mm: 3 of 12 (focus 71).
+  - The camera: 4 of 12.
+  - The temporal LED: 0 of 12.
+  - None has support in every epoch.
+- **Reading:** the source family is nasal, near eye level, about 20-35 deg nasal of the globe axis. The medium-glint LED
+  candidate is the most consistent known position at focus 71, but it is not unique.
+
+### Suggested pairs (GUI)
+
+`v4/suggested_pairs_<clip>.json`: `{"pairs": {"<clip frame>": [[lx, ly, sx, sy], ...]}}` in FULL-FRAME px with the clip's own
+frame numbers, `"coords": "full_frame_px"`. They hold the focus-70 AND-peak pairs, with `pairs_focus71` alongside; at most 4
+pairs per lash.
+- Counts: Baseline 16 / 23 / 24, Deep Breath 21, Slow Breathing 24, Horn 15, L Scratch 8-31 per epoch.
+- Checked on the raw full frames (`v4/_suggested_pairs_check.png`).
+- Caveat: in the wide-open L Scratch epochs, part of the streak mask is still the lid-margin shadow band (the 20 px exclusion
+  is not wide enough there), and some suggested pairs land on it.

@@ -39,7 +39,7 @@ def streak_sets(F0, sc, gm):
 
 def cast_pt(Pl, L):
     d = Pl - L; d /= np.linalg.norm(d, axis=1, keepdims=True); out = np.full((len(Pl), 3), np.nan); best = np.full(len(Pl), np.inf)
-    for c, r in ((np.zeros(3), G.SCL_R), (np.array([0, 0, G.COR_Z]), G.COR_R)):
+    for c, r in ((np.zeros(3), G.SCL_R), (G.gaze_rot(G.DEFAULT_GAZE) @ np.array([0, 0, G.COR_Z]), G.COR_R)):
         oc = Pl - c; bq = (oc * d).sum(1); cc = (oc * oc).sum(1) - r * r; disc = bq * bq - cc; t = -bq - np.sqrt(np.maximum(disc, 0)); hit = (disc > 0) & (t > 0) & (t < best)
         out[hit] = Pl[hit] + t[hit, None] * d[hit]; best[hit] = t[hit]
     return out

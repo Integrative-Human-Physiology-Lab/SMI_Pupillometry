@@ -17,7 +17,7 @@ class BorderFn:
 def bord(b, x): return b(x) if callable(b) else np.polyval(b, x)
 def bord_slope(b, x): return (bord(b, np.asarray(x, float) + 1.0) - bord(b, np.asarray(x, float) - 1.0)) / 2.0
 def logimg(g): return np.log(g.astype(np.float32) + 12.0)
-def lash_line(border_coef, xs, gaze=(0, 0)):
+def lash_line(border_coef, xs, gaze=None):
     """model lash line (projected anterior margin edge) at columns xs from the border polynomial; returns y(xs), A (3D), P (3D)"""
     yb = bord(border_coef, xs); P, n = G.globe_hit(xs, yb, gaze); A = P + G.THICK * n; q, _ = G.proj(A)
     yl = np.interp(xs, q[:, 0], q[:, 1]) if np.all(np.diff(q[:, 0]) > 0) else q[:, 1]

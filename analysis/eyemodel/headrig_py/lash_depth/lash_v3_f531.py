@@ -20,6 +20,7 @@ import sys, os, json, numpy as np, cv2
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import geom_bn as G, lash_detect as LD, blur as BL, lash_depth as LDp, lash_smooth as SM
 import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
+V3VID = "D:/Komisaruk_Lab/Iris Study/TASK_CLIPS/BN_070622/BN_070622_LEFT_V0215_20780207_165810_06_L_Scratch.mp4"
 OUT = LDp.OUT; MF = "D:/Komisaruk_Lab/Iris Study/UNITY_RENDERS/lash3d/BN/margin_fix"
 VID = "D:/Komisaruk_Lab/Iris Study/TASK_CLIPS/BN_070622/BN_070622_LEFT_V0215_20780207_165810_06_L_Scratch.mp4"
 FRAMES = range(516, 547); X0V = 235; REG = (820, 1250, 60, 330)
@@ -195,7 +196,8 @@ def exports(R, lashes, mask, sp, Xs, gm, b, yl, out):
             s, _ = G.proj(Qq); si = np.round(s).astype(int)
             if 0 <= si[0] < G.W and 0 <= si[1] < G.H and Dt[si[1], si[0]] <= 3: per_lash.setdefault(k, []).append([round(float(qq[0]), 1), round(float(qq[1]), 1), round(float(s[0]), 1), round(float(s[1]), 1)])
     for k, v in per_lash.items(): pairs += v[::max(len(v) // 4, 1)][:4]   # at most 4 pairs per lash, spread along it
-    json.dump(dict(pairs={"531": pairs}, note=f"auto candidates (not clicked): lash points whose shadow cast along the coverage-peak light direction az {pk[0]:+.0f} el {pk[1]:+.0f} deg (focus 70 depths) lands within 3 px of a lid-borne streak pixel; full-frame px [lx, ly, sx, sy]",
+    import coords as K; off = K.picture_offset(V3VID); pairs = K.pic_to_full(pairs, off)
+    json.dump(dict(pairs={"531": pairs}, coords="full_frame_px", picture_offset_xy=list(off), video=V3VID, note=f"auto candidates (not clicked): lash points whose shadow cast along the coverage-peak light direction az {pk[0]:+.0f} el {pk[1]:+.0f} deg (focus 70 depths) lands within 3 px of a lid-borne streak pixel; [lx, ly, sx, sy] full-frame px of the clip",
                    n_lashes_contributing=len(per_lash)), open(f"{OUT}/auto_pairs_f531_v3.json", "w"), indent=1)
     print("auto pairs", len(pairs), "from", len(per_lash), "lashes")
     figs(R, res, mask, gm, b, yl, out, u, pairs)

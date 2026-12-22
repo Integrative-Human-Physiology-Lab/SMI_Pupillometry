@@ -20,6 +20,13 @@ def _rotmat(a, b):   # rotation taking unit a to unit b
 _cam = json.load(open("D:/Komisaruk_Lab/Iris Study/UNITY_RENDERS/lash3d/BN/margin_fix/raster/frames.json"))[0]["cam"]
 C = np.array(_cam["pos"], float); Fw, Up, Rt = (np.array(_cam[k], float) for k in ("fwd", "up", "right"))
 Fw /= np.linalg.norm(Fw); Up /= np.linalg.norm(Up); Rt /= np.linalg.norm(Rt); F = H / 2 / np.tan(np.radians(_cam["vfov"] / 2))
+C_REF = C.copy(); LEDS_REF = {k: v.copy() for k, v in LEDS.items()}; EYE_T = np.zeros(3)
+def set_eye_translation(T):
+    """per-epoch eye position in the goggle: the globe moved by T (mm, rig/eye frame) relative to the reference pose (L Scratch
+    f530/531); equivalently the camera and the goggle-fixed LEDs move by -T in the eye frame (eye centre stays the origin)"""
+    global C, EYE_T
+    EYE_T = np.asarray(T, float); C = C_REF - EYE_T
+    for k in LEDS: LEDS[k] = LEDS_REF[k] - EYE_T
 def ray(px, py):
     """unit direction(s) of the camera ray through picture pixel(s); px, py scalars or arrays"""
     px = np.asarray(px, float); py = np.asarray(py, float); sx, sy = W - 1 - px, H - py
@@ -31,9 +38,10 @@ def proj(P):
     return np.stack([W - 1 - sx, H - sy], -1), z
 def _entry(d, c, r):
     oc = C - c; b = d @ oc; cc = oc @ oc - r * r; disc = b * b - cc; t = -b - np.sqrt(np.maximum(disc, 0)); return np.where(disc > 0, t, np.inf)
-def globe_hit(px, py, gaze=(0.0, 0.0)):
+DEFAULT_GAZE = (0.0, 0.0)   # (deg x, deg y) rotation of the cornea used when no gaze is passed (set per epoch by v5)
+def globe_hit(px, py, gaze=None):
     """first entry into sclera U cornea for picture pixel(s); returns point(s), outward normal(s). gaze (deg x, y) rotates the cornea"""
-    d = ray(px, py); cc = gaze_rot(gaze) @ np.array([0, 0, COR_Z])
+    gaze = DEFAULT_GAZE if gaze is None else gaze; d = ray(px, py); cc = gaze_rot(gaze) @ np.array([0, 0, COR_Z])
     ts = _entry(d, np.zeros(3), SCL_R); tc = _entry(d, cc, COR_R); useC = tc < ts; t = np.minimum(ts, tc)
     P = C + d * t[..., None]; n = np.where(useC[..., None], P - cc, P)
     with np.errstate(invalid="ignore"): n = n / np.linalg.norm(n, axis=-1, keepdims=True)
