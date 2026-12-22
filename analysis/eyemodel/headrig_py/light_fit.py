@@ -5,7 +5,7 @@ reflections ONLY, the glints are NOT used here):
   S  image-right sclera under the border: x > cx + 250 px, border + 3 .. border + 120 px, outside the limbus ring (r > 446 px):
      the smooth intensity AND its high-pass (minus a Gaussian blur, sigma 4 px at render size) = the lash-shadow streaks
   C  lash corneal-reflection zone: the upper half of the pupil disc (r < r_pupil - 8 px), where the cornea mirrors the lit lid and
-     the lashes; specular glint pixels (real > 240 grey) excluded
+     the lashes; specular pixels (real > 200 grey: glints, tear-film highlights) excluded
 Each region's rows are normalised (pixel count, target scale). Weights w >= 0, L1 penalty (sparsity), solved by projected
 coordinate descent; lambda chosen as the largest value whose fit is within 5 % of the NNLS residual. Reports the sources that
 carry weight (label, rig-frame position), the per-region explained variance (smooth / streak high-pass / reflection), residual maps.
@@ -24,14 +24,16 @@ rows_A, rows_b, meta = [], [], []
 for f in frs:
     fr = FR[f]; R = real(f); valid = np.isfinite(R); g8 = np.nan_to_num(R, nan=128).astype(np.uint8)
     m = (cv2.GaussianBlur(g8, (9, 9), 0) < 45).astype(np.uint8); n, labm, st, cen = cv2.connectedComponentsWithStats(m); k = 1 + np.argmax(st[1:, 4]); (cx, cy), rp = cen[k], np.sqrt(st[k, 4] / np.pi)
-    glint = np.nan_to_num(R, nan=0) > 240
+    glint = np.nan_to_num(R, nan=0) > 200   # glints AND wet specular highlights (in linear light they would dominate the squared error)
     Y = np.clip(np.nan_to_num(R, nan=14) - 14.0, 0, None) ** (1 / gam); Y = cv2.resize(Y, (W, H), interpolation=cv2.INTER_AREA)
     yy, xx = np.mgrid[0:1080, 0:1451]; bord = np.interp(xx, fr["lidX"], fr["lidY"]); rr = np.hypot(xx - cx, yy - cy)
     mS = valid & (xx > cx + 250) & (yy > bord + 3) & (yy < bord + 120) & (rr > 446) & ~cv2.dilate(glint.astype(np.uint8), np.ones((9, 9))).astype(bool)
     mC = valid & (rr < rp - 8) & (yy < cy) & ~cv2.dilate(glint.astype(np.uint8), np.ones((9, 9))).astype(bool)
     mS = cv2.resize(mS.astype(np.uint8), (W, H), interpolation=cv2.INTER_NEAREST).astype(bool); mC = cv2.resize(mC.astype(np.uint8), (W, H), interpolation=cv2.INTER_NEAREST).astype(bool)
     Bs = [basis(f, i) for i in range(NB)]
-    for name, msk, fn, wt in (("S_smooth", mS, lambda a: a, 1.0), ("S_streak", mS, hp, 3.0), ("C_reflection", mC, lambda a: a, 1.0)):
+    import os; WST = float(os.environ.get("WSTREAK", "3"))   # weight of the streak (high-pass) term; 0 = report only
+    for name, msk, fn, wt in (("S_smooth", mS, lambda a: a, 1.0), ("S_streak", mS, hp, max(WST, 1e-6)), ("C_reflection", mC, lambda a: a, 1.0)):
+        if os.environ.get("REGIONS") and name not in os.environ["REGIONS"].split(","): continue
         y = fn(Y)[msk]; sc = np.sqrt(np.mean(y ** 2)) + 1e-12; A = np.stack([fn(b)[msk] for b in Bs], 1)
         nrm = wt / (sc * np.sqrt(msk.sum())); rows_A.append(A * nrm); rows_b.append(y * nrm); meta.append((f, name, int(msk.sum()), msk, fn))
 A = np.vstack(rows_A); b = np.concatenate(rows_b); colsc = np.sqrt((A ** 2).sum(0)) + 1e-12; An = A / colsc
@@ -43,10 +45,11 @@ def solve(lam, iters=4000):
             r = c[j] - G[j] @ w + d[j] * w[j]; w[j] = max(0.0, (r - lam) / d[j]) if d[j] > 0 else 0.0
         if np.abs(w - wo).max() < 1e-9: break
     return w
-w0 = solve(0.0); r0 = np.sum((An @ w0 - b) ** 2); lam_used = 0.0; w = w0
-for lam in np.geomspace(1e-5, 1.0, 40) * np.abs(An.T @ b).max():
+w0 = solve(0.0); r0 = np.sum((An @ w0 - b) ** 2); rz = np.sum(b ** 2); lam_used = 0.0; w = w0
+print(f"NNLS: active {(w0 > 0).sum()}, explained {1 - r0 / rz:.3f} of the target sum of squares")
+for lam in np.geomspace(1e-5, 1.0, 40) * np.abs(An.T @ b).max():   # keep >= 95 % of what NNLS explains
     wl = solve(lam)
-    if np.sum((An @ wl - b) ** 2) <= 1.05 * r0: w, lam_used = wl, lam
+    if (rz - np.sum((An @ wl - b) ** 2)) >= 0.95 * (rz - r0) and (wl > 0).any(): w, lam_used = wl, lam
     else: break
 wt = w / colsc   # weights on the raw basis images (cd per candidate, up to the unknown global camera scale)
 order = np.argsort(-wt); share = wt / max(wt.sum(), 1e-12)
@@ -65,7 +68,7 @@ for e in ev: print(f"  f{e['frame']} {e['region']:13s} n {e['n_px']:6d}  R2 {e['
 rows = []
 for f in frs:
     fr = FR[f]; R = real(f); Y = np.clip(np.nan_to_num(R, nan=14) - 14.0, 0, None) ** (1 / gam); Y = cv2.resize(Y, (W, H), interpolation=cv2.INTER_AREA)
-    M = sum(wt[i] * basis(f, i) for i in range(NB) if wt[i] > 0); cx = fr["blobX"] * sx; yb = np.interp(fr["blobX"] + 400, fr["lidX"], fr["lidY"]) * sy
+    M = sum((wt[i] * basis(f, i) for i in range(NB) if wt[i] > 0), np.zeros((H, W), np.float32)); cx = fr["blobX"] * sx; yb = np.interp(fr["blobX"] + 400, fr["lidX"], fr["lidY"]) * sy
     x0, x1, y0, y1 = int(cx + 100), min(W, int(cx + 330)), max(0, int(yb - 70)), min(H, int(yb + 90))
     def disp(a): a = a[y0:y1, x0:x1]; a = np.clip(a / np.percentile(a, 99), 0, 1) ** gam * 255; return cv2.resize(a.astype(np.uint8), None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
     sc = np.median(Y[y0:y1, x0:x1]) / max(np.median(M[y0:y1, x0:x1]), 1e-12); res_ = (Y - sc * M)[y0:y1, x0:x1]; res_ = cv2.resize(np.clip(128 + 128 * res_ / (np.abs(res_).max() + 1e-12), 0, 255).astype(np.uint8), None, fx=3, fy=3)

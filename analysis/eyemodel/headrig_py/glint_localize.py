@@ -10,7 +10,7 @@ B = "D:/Komisaruk_Lab/Iris Study/UNITY_RENDERS/lash3d/BN"
 def real(f):
     if f == 531: return cv2.imread("D:/Komisaruk_Lab/Iris Study/LASH_MATCH/BN_f531_raw_frame.png", 0).astype(np.float32)
     z = np.load(f"{B}/frames/f{f:05d}.npz", allow_pickle=False); g = z["gray"].astype(np.float32); x0, y0 = z["crop"][:2]
-    full = np.zeros((1080, 1451), np.float32); full[y0:y0 + g.shape[0], x0:x0 + g.shape[1]] = g[:1080 - y0, :1451 - x0]; return full
+    full = np.full((1080, 1451), 128, np.float32); full[y0:y0 + g.shape[0], x0:x0 + g.shape[1]] = g[:1080 - y0, :1451 - x0]; return full
 out = {}
 for f in frs:
     R = real(f); m = (cv2.GaussianBlur(np.clip(R, 0, 255).astype(np.uint8), (9, 9), 0) < 45).astype(np.uint8); n, labm, st, cen = cv2.connectedComponentsWithStats(m); k = 1 + np.argmax(st[1:, 4]); (cx, cy), rp = cen[k], np.sqrt(st[k, 4] / np.pi)
