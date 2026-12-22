@@ -12,6 +12,7 @@
 //   set_led <LED_nasal|LED_temporal> intensity <cd> | aim_apex
 //   anatomical_eye on|off                 iris_pupil_radius <mm>          iris_model <population_mean|person_...>
 //   play_morph on|off [period s]          section_view on|off [plane mm, - = nasal]
+//   renderers_at [len mm = 25] [radius mm = 1.5]   (enabled renderers meeting the eye axis behind the corneal apex)
 //   show_iris_only on|off (hide all but the eye)   preview_look (display-only iris/cornea materials, anatomical sclera)   section_rays on|off
 //   overlay_bn on|off [opacity]           screenshot scene|game [width height]  -> _live/scene.png | game.png
 //   set_component_field <object> <Component> <field> <value>   (SerializedProperty: float/int/bool/string/enum/Vector3 "x,y,z"/Color "r,g,b,a")
@@ -138,6 +139,21 @@ public static class LiveCommand
                 else if (A(1) == "aim_apex") { if (st == null) throw new Exception("no HeadRigState"); L.transform.rotation = Quaternion.LookRotation(st.eye.TransformPoint(new Vector3(0, 0, -13.85f)) - L.transform.position); }
                 else throw new Exception("intensity <cd> | aim_apex");
                 SceneView.RepaintAll(); return $"{L.name}: {L.intensity:F0} cd, aim {L.transform.forward}";
+            }
+            case "renderers_at":
+            {   // every ENABLED renderer whose world bounds meet the eye axis from the corneal apex back [arg0 = 25] mm
+                // (within [arg1 = 1.5] mm of the axis): name, path, type, layer, material(s), bounds in the eye frame
+                if (st == null || st.eye == null) throw new Exception("no HeadRigState / eye");
+                float len = F(0, 25f), rad = F(1, 1.5f); var sb = new StringBuilder();
+                foreach (var rd in UnityEngine.Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None))
+                {
+                    if (!rd.enabled || !rd.gameObject.activeInHierarchy) continue; var b = rd.bounds; float best = float.MaxValue, at = 0;
+                    for (float d = 0; d <= len; d += 0.25f) { var pw = st.eye.TransformPoint(new Vector3(0, 0, -13.85f + d)); float sd = Mathf.Sqrt(b.SqrDistance(pw)) / Mathf.Max(1e-6f, st.eye.lossyScale.x); if (sd < best) { best = sd; at = d; } }
+                    if (best > rad) continue;
+                    var c = st.eye.InverseTransformPoint(b.center); var e = st.eye.InverseTransformVector(b.extents);
+                    sb.Append($"{PathOf(rd.transform)} [{rd.GetType().Name}, layer {rd.gameObject.layer}, mats {string.Join("/", rd.sharedMaterials.Select(m => m != null ? m.name + "(" + (m.shader != null ? m.shader.name : "?") + ")" : "null"))}] eye-frame centre ({c.x:F2},{c.y:F2},{c.z:F2}) half ({Mathf.Abs(e.x):F2},{Mathf.Abs(e.y):F2},{Mathf.Abs(e.z):F2}), meets the axis at {at:F2} mm behind the apex\n");
+                }
+                return sb.Length > 0 ? sb.ToString().TrimEnd() : "nothing on the axis";
             }
             case "show_iris_only":
             {   // hide everything except the eye itself (cornea, iris, sclera, pupil); "off" restores what this command hid
