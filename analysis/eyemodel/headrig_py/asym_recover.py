@@ -5,7 +5,7 @@ deg) is run on both; recovered(theta) = edge_asym - edge_sym (px), which cancels
 both. Expected(theta) = injected (mm) x the camera's px per mm of TRUE margin at the pupil (m_px = apparent margin radius in
 the symmetric render / r0), Eye angle phi -> picture angle theta = 180 - phi (picture mirrored: Eye +x = picture left).
 The k = 1 term shifts the blob centre too, so the comparison uses the radii about the SYMMETRIC render's centre for both.
-Angles whose edge lies under the lid border (+5 px) are flagged occluded. usage: asym_recover.py sym.png asym.png job.json frame out.png"""
+Angles whose edge lies under the lid border (+5 px) are flagged occluded. usage: asym_recover.py sym_job/seed00/fNNNNN_full.png asym.png job.json frame out.png (sym job's frames.json is read)"""
 import sys, json, numpy as np, cv2
 import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
 ps, pa, jj, fr, out = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5]
@@ -20,7 +20,12 @@ def edges(g, c, r):
         pp = cv2.remap(g.astype(np.float32), X.astype(np.float32).reshape(1, -1), Y.astype(np.float32).reshape(1, -1), cv2.INTER_LINEAR)[0]
         pp = np.convolve(pp, np.ones(20) / 20, "same"); dd = np.gradient(pp); k = np.argmax(dd[20:-20]) + 20; R.append(rr[k])
     return np.array(R)
-gs, ga = load(ps), load(pa); (c, r) = blob(gs); Rs = edges(gs, c, r); Ra = edges(ga, c, r)
+gs, ga = load(ps), load(pa)
+# centre / radius: NOT the dark blob (it merges with the dark lid-margin band when the lid is near the pupil); the model's own
+# projected pupil centre (frames.json eyeProj of the symmetric job) and the frame's real pupil radius (sizes matched in step 1)
+import os, re; fj = json.load(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(ps))), "frames.json")))
+ep = [x for x in fj if x["frame"] == fr][0]["eyeProj"]; c = tuple(float(v) for v in re.match(r"pupil ([\d.]+),([\d.]+)", ep).groups())
+r = [d for d in json.load(open("D:/Komisaruk_Lab/Iris Study/LASH_MATCH/feynman/edge_vs_gap_fixedborder.json")) if d["frame"] == fr][0]["r"]; Rs = edges(gs, c, r); Ra = edges(ga, c, r)
 th = np.arange(0, 360, 3); ys = lambda x: np.interp(x, F["lidX"], F["lidY"])
 occ = np.array([c[1] - Rs[i] * np.sin(np.radians(t)) < ys(c[0] + Rs[i] * np.cos(np.radians(t))) + 5 for i, t in enumerate(th)])
 mpx = np.median(Rs[~occ]) / r0mm   # px per mm of TRUE margin radius (refraction + camera)
