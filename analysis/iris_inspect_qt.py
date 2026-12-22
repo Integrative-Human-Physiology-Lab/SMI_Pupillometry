@@ -985,6 +985,20 @@ class Main(W.QMainWindow):
                               "(each pair is a ray to an LED: it fixes the light positions and the lash depth).")
         self.lblPair=W.QLabel("pairs: 0"); self._add(f4,"lash shadows",self._row2(self.bPair,self.lblPair))
         self.pairs={}; self._pairPend=None
+        # REVIEW QUEUE (2026-12-22): flagged frames from the corrected lid border; the lid is pre-filled from the
+        # automatic border, you accept it or fix it (drag / re-click), verdicts saved to GUI_RECORDS/_review_queue/
+        self.queue=[]; self.qi=-1; self.qprog={}; self._prefilling=False; self._lidSource="hand"
+        bq=W.QPushButton("load queue"); bq.clicked.connect(self._qLoad)
+        bqp=W.QPushButton("◀ prev"); bqp.clicked.connect(lambda: self._qGo(self.qi-1))
+        bqn=W.QPushButton("next ▶"); bqn.clicked.connect(lambda: self._qGo(self._qNextOpen(self.qi)))
+        self._add(f4,"review queue",self._row2(bq,self._row2(bqp,bqn)))
+        bqa=W.QPushButton("✓ border OK"); bqa.clicked.connect(lambda: self._qVerdict("ok"))
+        bqf=W.QPushButton("✎ fixed it"); bqf.clicked.connect(lambda: self._qVerdict("fixed"))
+        bqu=W.QPushButton("? can't tell"); bqu.clicked.connect(lambda: self._qVerdict("unsure"))
+        bqa.setToolTip("the pre-filled (automatic) lid border is on the lid edge: accept, go to the next frame")
+        bqf.setToolTip("you corrected the lid (drag it, or clear + place lid): save your version, go to the next frame")
+        self._add(f4,None,self._row2(bqa,self._row2(bqf,bqu)))
+        self.lblQ=W.QLabel("queue: not loaded"); self.lblQ.setWordWrap(True); self._add(f4,None,self.lblQ)
         self.cbUseManual=W.QCheckBox("use manual lid (overrides auto)"); self.cbUseManual.setChecked(True); self.cbUseManual.stateChanged.connect(self.redraw)
         self._add(f4,None,self.cbUseManual)
         self.cbTrackLid=W.QCheckBox("   track manual lid with eyelid"); self.cbTrackLid.setChecked(True); self.cbTrackLid.stateChanged.connect(self.redraw)
@@ -1507,6 +1521,47 @@ class Main(W.QMainWindow):
     def _manualToggle(self,on):
         if on and getattr(self,'bPlaceLo',None) is not None and self.bPlaceLo.isChecked(): self.bPlaceLo.setChecked(False)
         self.bPlaceLid.setText("✎ placing… (click pts)" if on else "✎ place lid (click pts)")
+    QUEUE_FILE=os.environ.get("IRIS_QUEUE","D:/Komisaruk_Lab/Iris Study/LID_COVARIATE/review_queue/queue.json")
+    def _qProgFile(self):
+        return os.path.join(self.REC_ROOT,"_review_queue","progress.json")
+    def _qLoad(self,*_):
+        try:
+            self.queue=json.load(open(self.QUEUE_FILE))["items"]
+            f=self._qProgFile(); self.qprog=json.load(open(f)) if os.path.exists(f) else {}
+        except Exception as ex: self.lblQ.setText("queue not loaded: %s"%ex); return
+        self._qGo(self._qNextOpen(-1))
+    def _qNextOpen(self,i):
+        for k in range(i+1,len(self.queue)):
+            if str(self.queue[k]["id"]) not in self.qprog: return k
+        return min(i+1,len(self.queue)-1)
+    def _qGo(self,k):
+        if not self.queue or k<0 or k>=len(self.queue): return
+        self.qi=k; it=self.queue[k]
+        if os.path.normcase(os.path.abspath(str(self.path or "")))!=os.path.normcase(os.path.abspath(it["clip"])):
+            if not os.path.exists(it["clip"]): self.lblQ.setText("clip missing: %s"%it["clip"]); return
+            self.load(it["clip"])
+        self.goto(int(it["frame"]))
+        a,b,c=it["border"]; cx,cy,R=it["pupil"]
+        xs=np.linspace(cx-1.3*R,cx+1.3*R,7)
+        self._prefilling=True
+        try:
+            if self.bPlaceLid.isChecked(): self.bPlaceLid.setChecked(False)
+            self.cbLidCurve.setCurrentIndex(0); self.cbUseManual.setChecked(True)
+            self.manual_pts=[(float(x),float(a*x*x+b*x+c)) for x in xs]; self._fitManual(); self._lidSource="auto_prefill"
+        finally: self._prefilling=False
+        done=sum(1 for q in self.queue if str(q["id"]) in self.qprog)
+        v=self.qprog.get(str(it["id"]),{}).get("verdict")
+        self.lblQ.setText("item %d/%d (reviewed %d)  P%d  %s %s %s  frame %d  t=%+.1f s from onset\nwhy: %s%s"%(
+            k+1,len(self.queue),done,it["priority"],it["subject"],it["eye"],it["task"],it["frame"],it["t_from_onset"],it["why"],
+            "   [already: %s]"%v if v else ""))
+        self.redraw()
+    def _qVerdict(self,verdict):
+        if not self.queue or self.qi<0: return
+        it=self.queue[self.qi]
+        self.qprog[str(it["id"])]=dict(verdict=verdict,time=__import__("datetime").datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),clip=os.path.basename(it["clip"]),
+                                         frame=it["frame"],source=self._lidSource,pts=[[round(x,1),round(y,1)] for x,y in self.manual_pts])
+        f=self._qProgFile(); os.makedirs(os.path.dirname(f),exist_ok=True); json.dump(self.qprog,open(f,"w"),indent=0)
+        self._qGo(self._qNextOpen(self.qi))
     def _pairToggle(self,on):
         if on and self.bPlaceLid.isChecked(): self.bPlaceLid.setChecked(False)
         if on and self.bPlaceLo.isChecked(): self.bPlaceLo.setChecked(False)
@@ -1552,7 +1607,8 @@ class Main(W.QMainWindow):
                      video=str(self.path),pts=np.array(self.manual_pts,float),kind=self._lidKind())
             if self.path:
                 d=self._recDir(); os.makedirs(d,exist_ok=True)
-                np.savez(os.path.join(d,"lidref_f%06d.npz"%self.fi),patch=self.lid_ref['patch'],x0=x0,y0=y0,frame=self.fi,pts=np.array(self.manual_pts,float),kind=self._lidKind())
+                np.savez(os.path.join(d,"lidref_f%06d.npz"%self.fi),patch=self.lid_ref['patch'],x0=x0,y0=y0,frame=self.fi,pts=np.array(self.manual_pts,float),kind=self._lidKind(),
+                         source=getattr(self,'_lidSource','hand'))   # 'auto_prefill' = review-queue prefill, not a hand tracing
         except Exception: pass
     def _loadLidRef(self,video):
         """Reuse the saved click-frame patch on restore, if it belongs to these exact points on this video."""
@@ -1583,6 +1639,7 @@ class Main(W.QMainWindow):
     def _lidKind(self):
         return getattr(self.manual_up,'kind','poly') if self.manual_up is not None else None
     def _fitManual(self):
+        if not getattr(self,'_prefilling',False): self._lidSource="hand"   # any click/drag/restore = your lid
         mode=self.cbLidCurve.currentIndex() if getattr(self,'cbLidCurve',None) is not None else 0
         if mode==0 and len(self.manual_pts)>=3:            # flexible arc (default)
             try: self.manual_up=ArcCurve(self.manual_pts)
