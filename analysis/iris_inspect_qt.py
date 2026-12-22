@@ -978,6 +978,13 @@ class Main(W.QMainWindow):
                                    "spline: passes exactly through every click (follows any shape, also stray clicks)")
         self.cbLidCurve.currentIndexChanged.connect(lambda *_: (self._fitManual(), self.redraw()))
         self._add(f4,"   lid curve",self.cbLidCurve)
+        self.bPair=W.QPushButton("✎ lash → shadow pairs"); self.bPair.setCheckable(True); self.bPair.toggled.connect(self._pairToggle)
+        self.bPair.setToolTip("Click a point on a LASH (tip or a bend), then the SAME point on its SHADOW (on the eye).\n"
+                              "Yellow = lash point, blue = its shadow, joined by a line. Right-click: cancel the open point,\n"
+                              "or remove this frame's last pair. Saved per frame in GUI_RECORDS/<clip>/lash_shadow_pairs.json\n"
+                              "(each pair is a ray to an LED: it fixes the light positions and the lash depth).")
+        self.lblPair=W.QLabel("pairs: 0"); self._add(f4,"lash shadows",self._row2(self.bPair,self.lblPair))
+        self.pairs={}; self._pairPend=None
         self.cbUseManual=W.QCheckBox("use manual lid (overrides auto)"); self.cbUseManual.setChecked(True); self.cbUseManual.stateChanged.connect(self.redraw)
         self._add(f4,None,self.cbUseManual)
         self.cbTrackLid=W.QCheckBox("   track manual lid with eyelid"); self.cbTrackLid.setChecked(True); self.cbTrackLid.stateChanged.connect(self.redraw)
@@ -1500,6 +1507,26 @@ class Main(W.QMainWindow):
     def _manualToggle(self,on):
         if on and getattr(self,'bPlaceLo',None) is not None and self.bPlaceLo.isChecked(): self.bPlaceLo.setChecked(False)
         self.bPlaceLid.setText("✎ placing… (click pts)" if on else "✎ place lid (click pts)")
+    def _pairToggle(self,on):
+        if on and self.bPlaceLid.isChecked(): self.bPlaceLid.setChecked(False)
+        if on and self.bPlaceLo.isChecked(): self.bPlaceLo.setChecked(False)
+        self._pairPend=None
+        self.bPair.setText("✎ pairing… (lash, then shadow)" if on else "✎ lash → shadow pairs"); self.redraw()
+    def _pairFile(self):
+        d=self._recDir(); return os.path.join(d,"lash_shadow_pairs.json") if d else None
+    def _pairSave(self):
+        f=self._pairFile(); n=sum(len(v) for v in self.pairs.values())
+        self.lblPair.setText("pairs: %d (this frame %d)"%(n,len(self.pairs.get(self.fi,[]))))
+        if not f: return
+        os.makedirs(os.path.dirname(f),exist_ok=True)
+        json.dump({"what":"lash point (lx,ly) and the same point on its shadow (sx,sy), full-frame px, per clip frame",
+                   "video":self.path,"pairs":{str(k):v for k,v in sorted(self.pairs.items())}},open(f,"w"),indent=1)
+    def _pairLoad(self):
+        self.pairs={}; self._pairPend=None; f=self._pairFile()
+        try:
+            if f and os.path.exists(f): self.pairs={int(k):v for k,v in json.load(open(f))["pairs"].items()}
+        except Exception as ex: self.lblStat.setText("pairs not loaded: %s"%ex)
+        self.lblPair.setText("pairs: %d"%sum(len(v) for v in self.pairs.values()))
     def _manualClear(self,*_):
         self.manual_pts=[]; self.manual_up=None; self.manual_base=0.0; self._need_base=False; self.lid_ref=None; self.redraw()
     # ---- manual lid TRACKING by image registration ----
@@ -1585,6 +1612,15 @@ class Main(W.QMainWindow):
             self._panstart=(e.pos().x(),e.pos().y(),cx,cy); return
         ix,iy=self._labelToImg(e.pos().x(),e.pos().y())
         if ix is None: return
+        if self.bPair.isChecked():                             # lash -> shadow pairs
+            L=self.pairs.setdefault(self.fi,[])
+            if e.button()==C.Qt.RightButton:
+                if self._pairPend is not None: self._pairPend=None
+                elif L: L.pop()
+            elif self._pairPend is None: self._pairPend=(ix,iy)
+            else: L.append([round(self._pairPend[0],1),round(self._pairPend[1],1),round(ix,1),round(iy,1)]); self._pairPend=None
+            if not L: self.pairs.pop(self.fi,None)
+            self._pairSave(); self.redraw(); return
         if self.bPlaceLo.isChecked():                          # placing the LOWER lid
             if e.button()==C.Qt.RightButton:
                 if self.manual_lo_pts: self.manual_lo_pts.pop()
@@ -1647,6 +1683,7 @@ class Main(W.QMainWindow):
         self.fps=self.cap.get(cv2.CAP_PROP_FPS) or 30; self.lblFile.setText(os.path.basename(p))
         self._clipInfo(p)                              # task, LabChart times, stimulus, comments (needs fps)
         self._samLoad()                                # SAM masks of the source recording, if computed
+        self._pairLoad()                               # lash -> shadow pairs clicked for this clip
         self.slFrame.setRange(0,max(1,self.n-1))
         self._ensureDeadmap(p)                         # dead/hot-pixel map (cached per video)
         self._loadCalib(p)                             # blinks + whole-recording pixel map, if computed
@@ -2172,6 +2209,13 @@ class Main(W.QMainWindow):
             "   (locator: carried from frame %d)"%self._lastEl[0] if a.get('ok') and a.get('locator')=='carried' and getattr(self,'_lastEl',None) else
             ("   (%s)"%a['reject'] if a.get('reject') else "")))
         self.lblGaze.setText(self._gazeText(self.fi))
+        for lx,ly,sx,sy in self.pairs.get(self.fi,[]):    # lash -> shadow pairs (yellow lash point, blue shadow point)
+            cv2.line(vis,(int(lx),int(ly)),(int(sx),int(sy)),(255,255,255),1)
+            cv2.circle(vis,(int(lx),int(ly)),5,(0,230,255),2); cv2.circle(vis,(int(sx),int(sy)),5,(255,140,0),2)
+        if self._pairPend is not None and self.bPair.isChecked():
+            cv2.circle(vis,(int(self._pairPend[0]),int(self._pairPend[1])),8,(0,230,255),2)
+            cv2.putText(vis,"now click the SAME point on its shadow",(30,110),cv2.FONT_HERSHEY_SIMPLEX,1.0,(0,0,0),5)
+            cv2.putText(vis,"now click the SAME point on its shadow",(30,110),cv2.FONT_HERSHEY_SIMPLEX,1.0,(0,230,255),2)
         bk=self._blinkAt(self.fi)
         if bk:                                          # blink from the calibration pass: say so on the frame
             txt={2:"BLINK (excluded from measures)",1:"PARTIAL BLINK (lid over pupil; masked, flagged)",
