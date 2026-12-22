@@ -155,21 +155,23 @@ public static class AnatomicalEye
 [InitializeOnLoad]
 public static class AnatomicalPreviewKeeper
 {
+    static int wait;
     static AnatomicalPreviewKeeper()
     {
         if (Application.isBatchMode) return;
-        EditorApplication.delayCall += Reapply;
-        EditorSceneManager.sceneOpened += (scene, mode) => EditorApplication.delayCall += Reapply;
+        Schedule();
+        EditorSceneManager.sceneOpened += (scene, mode) => Schedule();
     }
+    // run a few Editor update ticks AFTER the reload / scene open (scene objects, materials and HeadRigState are loaded by then)
+    public static void Schedule() { wait = 3; EditorApplication.update -= Tick; EditorApplication.update += Tick; }
+    static void Tick() { if (--wait > 0) return; EditorApplication.update -= Tick; Reapply(); }
+    // EXACTLY what 'anatomical_eye off' + 'anatomical_eye on' does (the sequence that is known to give the right preview)
     public static void Reapply()
     {
         if (Application.isBatchMode || !AnatomicalEye.On || EditorApplication.isPlayingOrWillChangePlaymode) return;
         var st = Object.FindFirstObjectByType<HeadRigState>(); if (st == null || st.eye == null) return;
-        // a ScanEye whose runtime meshes were lost in the reload is rebuilt
-        var se = st.eye.Find("ScanEye");
-        if (se != null && se.GetComponentsInChildren<MeshFilter>(true).Any(mf => mf.sharedMesh == null)) Object.DestroyImmediate(se.gameObject);
-        AnatomicalEye.Apply(st, true);   // display-only objects rebuilt; the scene is not marked dirty or saved
-        Debug.Log("AnatomicalPreviewKeeper: anatomical preview re-applied");
+        AnatomicalEye.Apply(st, false); AnatomicalEye.Apply(st, true);   // display-only objects rebuilt; nothing saved
+        Debug.Log("AnatomicalPreviewKeeper: anatomical preview re-applied (off -> on)");
     }
 }
 

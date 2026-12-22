@@ -13,7 +13,7 @@
 //   anatomical_eye on|off                 iris_pupil_radius <mm>          iris_model <population_mean|person_...>
 //   play_morph on|off [period s]          section_view on|off [plane mm, - = nasal]
 //   renderers_at [len mm = 25] [radius mm = 1.5]   (enabled renderers meeting the eye axis behind the corneal apex)
-//   show_iris_only on|off (hide all but the eye)   preview_look (display-only iris/cornea materials, anatomical sclera)   section_rays on|off
+//   simulate_reload (runs the AnatomicalPreviewKeeper path)   show_iris_only on|off (hide all but the eye)   preview_look (display-only iris/cornea materials, anatomical sclera)   section_rays on|off
 //   overlay_bn on|off [opacity]           screenshot scene|game [width height]  -> _live/scene.png | game.png
 //   set_component_field <object> <Component> <field> <value>   (SerializedProperty: float/int/bool/string/enum/Vector3 "x,y,z"/Color "r,g,b,a")
 //   open_scene <Assets/...unity> [discard]    save_scene
@@ -166,6 +166,7 @@ public static class LiveCommand
                 int n = 0; foreach (var rd in hiddenByIrisOnly) if (rd != null) { rd.enabled = true; n++; }
                 hiddenByIrisOnly.Clear(); SceneView.RepaintAll(); return $"{n} renderers shown again";
             }
+            case "simulate_reload": { AnatomicalPreviewKeeper.Schedule(); return "keeper scheduled (runs after 3 Editor ticks, as after a domain reload / scene open)"; }
             case "preview_look": { AnatomicalEye.PreviewLook(st); return "display-only iris/cornea materials + anatomical sclera shell applied"; }
             case "section_rays": { if (SectionView.ShowRays != On(0)) SectionView.ToggleRays(); return "section rays " + (SectionView.ShowRays ? "ON" : "OFF"); }
             case "anatomical_eye": { bool on = On(0); AnatomicalEye.On = on; AnatomicalEye.Apply(st, on); return "anatomical eye " + (on ? "ON" : "OFF"); }
