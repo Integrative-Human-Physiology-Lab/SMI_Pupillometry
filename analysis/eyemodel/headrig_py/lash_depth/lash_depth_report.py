@@ -2,7 +2,7 @@
 usage: lash_depth_report.py"""
 import sys, os, json, numpy as np, cv2
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import geom_bn as G, lash_depth as LDp
+import geom_bn as G, lash_depth as LDp, lash_smooth as SM
 import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
 OUT = LDp.OUT; R = LDp.R_LIMBUS; PXMM = 68.9
 A = json.load(open(f"{OUT}/_stageA.json")); C = json.load(open(f"{OUT}/_stageC.json")); D = json.load(open(f"{OUT}/_stageD.json"))
@@ -57,9 +57,13 @@ def main():
     for r in A:
         cx = A[r]["pupil"][0]; LL = []
         for li in range(len(A[r]["lashes"])):
-            l, c, pts, P3 = lash_3d(r, li); st = stats_of(P3); sg = segment(l["root_col"], cx)
+            l, c, pts, P3raw = lash_3d(r, li); sg = segment(l["root_col"], cx)
+            q = np.array([p["px"] for p in pts]); lam = np.array([p["lam_combined"] for p in pts]); sdr = np.array([p["sd_defocus_random"] for p in pts]); sds = np.array([p["sd_defocus_systematic"] for p in pts])
+            st, P3, lam_s = SM.lash_v2(np.array(l["A"]) if l["rooted"] else None, q, lam, sdr, sds)
+            for p, v in zip(pts, lam_s): p["lam_smoothed"] = round(float(v), 3)
+            st.pop("raw_points_lam", None)
             LL.append(dict(id=f"f{r}_L{li:02d}", segment=sg, rooted=l["rooted"], root_gap_px=round(l["root_gap_px"], 1), root_xyz_mm=[round(v, 3) for v in l["A"]],
-                           polyline_xyz_mm=[[round(float(v), 3) for v in p] for p in P3], points=pts, stats=st))
+                           polyline_xyz_mm=[[round(float(v), 3) for v in p] for p in P3], polyline_raw_xyz_mm=[[round(float(v), 3) for v in p] for p in P3raw], points=pts, stats=st))
             if st and l["rooted"] and sum(p["profile_ok"] for p in pts) >= 0.6 * len(pts): rows.append(dict(frame=int(r), segment=sg, **st))
         lashes_out[r] = dict(pupil_px=A[r]["pupil"], lashes=LL)
     meta = dict(subject="BN_070622", eye="LEFT", clip="L Scratch", units="mm, eye frame: origin = globe centre, +y up, -z toward the camera, nasal = -x",
@@ -72,13 +76,15 @@ def main():
     json.dump(dict(meta=meta, frames=lashes_out), open(f"{OUT}/BN_lashes_3d.json", "w"))
     # ---- per-segment statistics (ABC priors)
     S = {}
-    keys = ("length_mm", "takeoff_sag_deg", "tip_sag_deg", "curl_deg", "curl_deg_per_mm", "yaw_deg", "forward_reach_mm", "up_reach_mm")
+    keys = ("length_mm", "length_capped_mm", "length_sd_mm", "takeoff_sag_deg", "tip_sag_deg", "arc_curl_deg", "arc_curv_deg_per_mm", "arc_radius_mm", "yaw_deg", "forward_reach_mm", "up_reach_mm")
     for sg in ("temporal", "central", "nasal", "all"):
         rr = [x for x in rows if sg == "all" or x["segment"] == sg]
         if not rr: continue
-        S[sg] = dict(n_lashes=len(rr), n_frames=len({x["frame"] for x in rr}))
+        S[sg] = dict(n_lashes=len(rr), n_frames=len({x["frame"] for x in rr}), n_implausible_gt_cap=int(sum(x["length_implausible"] for x in rr)), n_with_arc=int(sum("arc_curl_deg" in x for x in rr)))
         for k in keys:
-            v = np.array([x[k] for x in rr]); S[sg][k] = dict(median=float(np.median(v)), q10=float(np.percentile(v, 10)), q25=float(np.percentile(v, 25)), q75=float(np.percentile(v, 75)), q90=float(np.percentile(v, 90)), mean=float(v.mean()), sd=float(v.std()), values=[round(float(a), 3) for a in v])
+            v = np.array([x.get(k, np.nan) for x in rr], float); v = v[np.isfinite(v)]
+            if not len(v): continue
+            S[sg][k] = dict(median=float(np.median(v)), q10=float(np.percentile(v, 10)), q25=float(np.percentile(v, 25)), q75=float(np.percentile(v, 75)), q90=float(np.percentile(v, 90)), mean=float(v.mean()), sd=float(v.std()), values=[round(float(a), 3) for a in v])
     # density: rooted lashes per mm of lash line, per segment and frame (3D length of the anterior margin curve in the segment)
     for sg in ("temporal", "central", "nasal"):
         dens = []
@@ -90,12 +96,15 @@ def main():
             if Lmm > 1: dens.append(n / Lmm)
         if sg in S: S[sg]["density_detected_per_mm"] = dict(per_frame=[round(v, 3) for v in dens], median=float(np.median(dens)) if dens else None,
                                                           note="detected rooted lashes per mm of anterior lid margin: a LOWER bound (merged / blurred / out-of-focus lashes are missed)")
-    S["note"] = ("pooled over the 6 reference frames (1096, 1253, 795, 1564, 200, 480): the SAME physical lashes recur across frames, so n counts "
-                 "lash detections, not independent lashes. Angles: sagittal angle of the 3D direction, 0 = straight up in the frontal plane, 90 = straight "
-                 "toward the camera; curl = tip - takeoff (+ = turning toward the camera); yaw = nasal(+)/temporal(-) lean of the root->tip chord. "
-                 "Length = 3D arc length from the anterior lid-margin root to the last DETECTED point (lower bound where the detector loses the blurred tip).")
+    S["note"] = ("v2 (2026-12-22): pooled over the 9 reference frames (1096, 1253, 795, 1564, 200, 480, 305, 313, 531); the SAME physical lashes recur "
+                 "across frames, so n counts detections, not independent lashes. Geometry from the SMOOTHED depth profile (lash_smooth.py: depth along the "
+                 "rays = weighted polynomial in projected arc length) - v1 summed the per-point depth zig-zag into the length. length_capped_mm caps at 14 mm "
+                 "(n_implausible_gt_cap flagged); length_sd_mm = Monte Carlo (random + calibration). Angles: sagittal, 0 = straight up in the frontal plane, "
+                 "90 = straight toward the camera, take-off measured 0.5-1.5 mm from the root. arc_curl_deg: ONE arc (parabola) fitted in the SAGITTAL plane (forward, up) "
+                 "to the lash beyond its first 0.5 mm, tangent turning over the fitted span, + = turns UPWARD; arc_curv_deg_per_mm its curvature at mid-span. yaw: + nasal. "
+                 "Length = root (anterior margin) to the last DETECTED point: a lower bound where the blurred tip is lost.")
     json.dump(S, open(f"{OUT}/BN_lash_segment_stats.json", "w"), indent=1)
-    print(json.dumps({sg: {k: (round(S[sg][k]["median"], 2), round(S[sg][k]["q25"], 2), round(S[sg][k]["q75"], 2)) for k in keys} | {"n": S[sg]["n_lashes"]} for sg in S if sg != "note"}, indent=0))
+    print(json.dumps({sg: {k: (round(S[sg][k]["median"], 2), round(S[sg][k]["q25"], 2), round(S[sg][k]["q75"], 2)) for k in keys if k in S[sg]} | {"n": S[sg]["n_lashes"]} for sg in S if sg != "note"}, indent=0))
     for sg in ("temporal", "central", "nasal"):
         if sg in S: print(sg, "density", S[sg].get("density_detected_per_mm"))
     export_job(lashes_out); overlay_test(lashes_out)
@@ -196,8 +205,12 @@ def export_job(L):
         for l in fr["lashes"]:
             if not l["rooted"] or len(l["polyline_xyz_mm"]) < 3: continue
             w = [(p["width_px"] * np.linalg.norm(np.array(p["xyz_mm"]) - G.C) / G.F) for p in l["points"] if p["profile_ok"] and p["width_px"]]
-            out.append(dict(frame=int(r), id=l["id"], points=l["polyline_xyz_mm"], width_mm=float(np.median(w[:max(len(w) // 3, 1)])) if w else 0.09, width_tip=float(np.median(w[-max(len(w) // 3, 1):])) if w else 0.05, transmit=0.0,
-                            segment=l["segment"], sd_along_ray_mm=[0.0] + [p["sd_combined"] for p in l["points"]]))
+            Pp = np.array(l["polyline_xyz_mm"]); cum = np.r_[0, np.cumsum(np.linalg.norm(np.diff(Pp, axis=0), axis=1))]
+            if cum[-1] > SM.CAP_MM:   # implausible length: cut at the cap (flagged)
+                k = int(np.searchsorted(cum, SM.CAP_MM)); f_ = (SM.CAP_MM - cum[k - 1]) / (cum[k] - cum[k - 1]); Pp = np.vstack([Pp[:k], Pp[k - 1] + f_ * (Pp[k] - Pp[k - 1])])
+            out.append(dict(frame=int(r), id=l["id"], points=Pp.round(3).tolist(), length_mm=round(l["stats"]["length_mm"], 2), length_sd_mm=round(l["stats"]["length_sd_mm"], 2),
+                            length_implausible_capped=bool(l["stats"]["length_implausible"]), arc_curl_deg=l["stats"].get("arc_curl_deg"), width_mm=float(np.median(w[:max(len(w) // 3, 1)])) if w else 0.09, width_tip=float(np.median(w[-max(len(w) // 3, 1):])) if w else 0.05, transmit=0.0,
+                            segment=l["segment"]))
     json.dump(dict(space="rig", source="LASH_MATCH/depth/lash_depth.py (defocus + root on lash line; camera = margin_fix/raster render camera)", lashes=out), open(f"{OUT}/BN_lashes_3d_for_job.json", "w"))
     print("job export:", len(out), "lashes")
 

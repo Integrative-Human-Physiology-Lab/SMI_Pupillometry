@@ -5,9 +5,9 @@ Code: `code/` (also in the repo under `analysis/eyemodel/headrig_py/lash_depth/`
 
 ## Result in one paragraph
 
-Defocus says the upper lashes are long and point mostly toward the camera. The median detected lash is 8.2 mm long in 3D
-(IQR 5.3-11.3 mm). It reaches 5.8 mm (IQR 4.3-7.4 mm) forward of its root on the lash line. Nasal lashes reach furthest
-(6.9 mm) and temporal lashes least (4.8 mm). The old seeded lashes, which came out about 1 mm long, were far too short.
+Defocus says the upper lashes are long and point mostly toward the camera. The median detected lash is **6.5 mm** long
+in 3D (IQR 4.8-7.8 mm, v2). It reaches 5.5 mm forward of its root on the lash line. Nasal lashes reach furthest (6.4 mm)
+and temporal lashes least (4.1 mm). The old seeded lashes, which came out about 1 mm long, were far too short.
 Most of the uncertainty is systematic and comes from the focus distance. Each mm of focus shifts the lash depths by about
 2.5-3 mm (see "Sensitivity" below).
 
@@ -18,12 +18,44 @@ the defocus depths. It cannot refute them either, because the fitted lid rotatio
 
 The third cue, the GUI shadow pairs, has no file yet. `stage_E` will use it when it appears.
 
+## v2 (2026-12-22 follow-up)
+
+The v1 outputs are kept as `*_v1`.
+
+- **Lengths over 18 mm in v1** (18 of 163, up to 29 mm). The tips were not chained across crossing lashes: the maximum
+  image turn was under 40 deg on all of them except one. The depth grid did not run off either: the minimum depth was 60 mm
+  against a grid edge of 50. The cause was the per-point depth **zig-zagging along the view ray**. On those lashes the sum
+  of |d lam| was about 3x the net depth change, and v1's 3D arc length counted every zig-zag.
+  - v2 models the depth along the rays as a **smooth** function of projected arc length. It is a weighted polynomial of
+    degree 2 (1 when there are fewer than 8 points). Length, take-off and curl are taken from that curve (`lash_smooth.py`).
+  - Per-lash `length_sd_mm` comes from Monte Carlo: the fit-residual noise per point, plus the calibration spread as a
+    common scaling of the forward offsets. Its median is 3.0 mm.
+  - Lengths over 14 mm are flagged `length_implausible` and capped. Three remain (14.1, 14.9 and 18.2 mm, all nasal,
+    sd 5-6 mm); the job export cuts their polylines at 14 mm.
+  - The new distribution is in the table below and in `BN_lash_stats_v2.png`.
+- **Width.** The v1 README said 6 px (about 0.085 mm). That came from an early f1096 sample with a looser filter. Over all
+  2992 good points the dip area is **4.3 px median (IQR 2.8-6.1)**, about 0.058 mm at the lash depth. The job export gives
+  0.056 mm at the root and 0.055 mm at the tip.
+  - The area equals the width only for an opaque hair. In general it measures width x (1 - NIR transmission).
+  - Anatomical lash diameters are 0.08-0.12 mm, which implies either about 30-50 % NIR transmission or a sample dominated
+    by the thinner distal parts.
+  - The two cannot be separated here, so `transmit` stays 0 with the opaque-equivalent width.
+- **Curl.** There is one arc per lash, fitted in the **sagittal plane** (forward, up) to the smoothed lash beyond its first
+  0.5 mm (`arc_curl_deg`, `arc_curv_deg_per_mm`, `arc_curl_sd_deg`).
+  - A free 3D circle was tried first and is ill-posed: the lashes run almost along the view rays, so the best-fit plane is
+    undefined and the circle fitted the in-image wiggles.
+  - Result: the curl is **not resolved**. The median is about 0 (temporal -10, central +8, nasal +3 deg), the IQR is about
+    +-15-20 deg, and the per-lash Monte Carlo sd is about 13 deg.
+  - The image constrains only about 0.5 mm of upward travel against 5 mm forward. For the Unity population, use the
+    anatomical upward curl as the prior, with this measurement as an upper bound on how strong it can be.
+
 ## Files
 
 | file | content |
 |---|---|
 | `BN_lashes_3d.json` | Per reference frame (1096, 1253, 795, 1564, 200, 480, 305, 313, 531), per lash: picture px, the rig-frame 3D polyline (root = anterior-margin point A, then the detected points), and per point `lam_defocus` with `sd_defocus_random` and `sd_defocus_systematic`, the parallax depth (fitted and border rotation) with its sd, and `lam_combined`/`sd_combined`. Also the blur sigma, the width and the profile-ok flag. |
 | `BN_lashes_3d_for_job.json` | **Input for `lash3d_to_job.py`** (checked: it reads all 192 rooted lashes, in the rig space, root first, none reversed). Each lash also has `frame`, `width_mm`, `width_tip`, `transmit` 0 and `sd_along_ray_mm`. |
+| `BN_lash_stats_v2.png` | Length (v2 vs v1), sagittal curl and take-off distributions per segment. |
 | `BN_lash_segment_stats.json` | ABC priors per temporal / central / nasal segment: length, take-off, tip angle, curl, curl per mm, yaw, forward reach, up reach and density. Each has the median, quartiles, deciles and all values. |
 | `BN_lashes_depth_on_frame.png` | Real f1096 and f1253 with the lashes coloured by recovered forward distance from the root. |
 | `BN_lashes_side_view.png` | f1096 lashes over the globe, cornea, lid border and lash line, sagittal and front views, **true scale**. Thin lines are +-1 sd along the ray. |
@@ -52,7 +84,7 @@ The third cue, the GUI shadow pairs, has no file yet. `stage_E` will use it when
 1. **Blur per lash point.** Take the cross-section on the linear grey image (5 rows along the lash). Fit
    B0 + B1 u - a exp(-u^2/2s^2) to it.
    - The dip's **area** a s sqrt(2 pi)/B is unchanged by blur. For an opaque hair it is the projected width. The measured
-     median is 6 px, about 0.085 mm, which matches lash diameter.
+     median is 4.3 px, about 0.058 mm: the opaque-equivalent width (see v2 above).
    - The second moment gives s^2 = sigma0^2 + w^2/12 + (c/4)^2. Here c is the blur-disc diameter, and a uniform disc has
      sigma = c/4.
 2. **Thin lens.** c = D f_px |z - s| / (z s), with z the axial distance, s the focus and D the aperture diameter.
@@ -80,8 +112,8 @@ values from 72 mm upward are invalid because D diverges as s approaches the pupi
 
 | statistic | focus 70 mm | focus 71 mm |
 |---|---|---|
-| length (median) | 8.2 mm | 6.2 mm (IQR 3.8-9.5) |
-| forward reach (median) | 5.8 mm | 3.3 mm (IQR 2.1-5.1) |
+| length (median), v2 | 6.5 mm | 4.2 mm (IQR 3.1-5.6) |
+| forward reach (median), v2 | 5.5 mm | 2.9 mm (IQR 2.0-4.4) |
 
 Lashes are long and forward in both cases. Their absolute scale is only as good as the focus distance.
 
@@ -121,17 +153,17 @@ This is the anchor prior above. Rooted lashes: 192 over the 9 frames.
 
 ## ABC priors (`BN_lash_segment_stats.json`, focus 70)
 
-Angles are sagittal: 0 = straight up in the frontal plane, 90 = straight at the camera. Curl = tip - take-off, so a
-negative curl means the lash turns upward.
+Angles are sagittal: 0 = straight up in the frontal plane, 90 = straight at the camera. In v2 the curl is the sagittal
+arc fit, and **+ means the lash turns UPWARD** (in v1 a negative curl meant upward). Lengths are at focus 70 mm.
 
-| segment | n | length mm | forward reach mm | take-off deg | curl deg | yaw deg (+ nasal) | density per mm (lower bound) |
-|---|---|---|---|---|---|---|---|
-| temporal | 11 | 7.2 (5.5-9.0) | 4.8 | 83 | -25 | +13 | 0.35 |
-| central | 82 | 7.0 (5.1-9.8) | 5.3 | 91 | -19 | 0 | 1.5 |
-| nasal | 70 | 9.6 (6.5-12.7) | 6.9 | 91 | -35 | -12 | 1.2 |
+| segment | n | length mm, v2 median (IQR) [v1] | over 14 mm | forward reach mm | take-off deg | sagittal curl deg, median (IQR) | yaw deg (+ nasal) | density per mm (lower bound) |
+|---|---|---|---|---|---|---|---|---|
+| temporal | 11 | 5.8 (4.6-6.4) [7.2] | 0 | 4.1 | 85 | -10 (-15..+4), n 6 | +13 | 0.35 |
+| central | 82 | 5.9 (4.7-6.9) [7.0] | 0 | 5.1 | 91 | +8 (-13..+30), n 69 | 0 | 1.5 |
+| nasal | 70 | 7.4 (5.7-8.7) [9.6] | 3 | 6.4 | 91 | +3 (-14..+15), n 55 | -12 | 1.2 |
+| all | 163 | 6.5 (4.8-7.8) [8.2] | 3 | 5.5 | 91 | +5 (-15..+23), n 130 | -7 | |
 
-The **n** counts detections over 9 frames, so the same lashes recur. The curl spread is wide (IQR -167 to -3 deg)
-because the depth noise along the lash makes it zig-zag.
+The **n** counts detections over 9 frames, so the same lashes recur.
 
 ## Open problems
 
