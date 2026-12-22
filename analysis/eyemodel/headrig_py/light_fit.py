@@ -10,11 +10,14 @@ Each region's rows are normalised (pixel count, target scale). Weights w >= 0, L
 coordinate descent; lambda chosen as the largest value whose fit is within 5 % of the NNLS residual. Reports the sources that
 carry weight (label, rig-frame position), the per-region explained variance (smooth / streak high-pass / reflection), residual maps.
 usage: light_fit.py basis_dir input.json sources.json frames(comma) gamma out_prefix"""
-import sys, json, numpy as np, cv2
+import sys, os, json, numpy as np, cv2
 bd, ij, sj, frs, gam, outp = sys.argv[1], sys.argv[2], sys.argv[3], [int(v) for v in sys.argv[4].split(",")], float(sys.argv[5]), sys.argv[6]
 J = json.load(open(ij)); S = json.load(open(sj)); lab = S["labels"]; pos = np.array(S["pos_rig_mm"]); W, H = J["width"], J["height"]; NB = len(lab)
 FR = {f["frame"]: f for f in J["frames"]}; B = "D:/Komisaruk_Lab/Iris Study/UNITY_RENDERS/lash3d/BN"; sx, sy = W / 1451, H / 1080
 def real(f):
+    if os.environ.get("SHADOWQ") and os.path.exists(f"{os.environ['SHADOWQ']}/shadowq_f{f}_frame.npy"): return np.load(f"{os.environ['SHADOWQ']}/shadowq_f{f}_frame.npy")   # full-width video frame
+    return real0(f)
+def real0(f):
     if f == 531: return cv2.imread("D:/Komisaruk_Lab/Iris Study/LASH_MATCH/BN_f531_raw_frame.png", 0).astype(np.float32)
     z = np.load(f"{B}/frames/f{f:05d}.npz", allow_pickle=False); g = z["gray"].astype(np.float32); x0, y0 = z["crop"][:2]
     full = np.full((1080, 1451), np.nan, np.float32); full[y0:y0 + g.shape[0], x0:x0 + g.shape[1]] = g[:1080 - y0, :1451 - x0]; return full
@@ -27,12 +30,16 @@ for f in frs:
     glint = np.nan_to_num(R, nan=0) > 200   # glints AND wet specular highlights (in linear light they would dominate the squared error)
     Y = np.clip(np.nan_to_num(R, nan=14) - 14.0, 0, None) ** (1 / gam); Y = cv2.resize(Y, (W, H), interpolation=cv2.INTER_AREA)
     yy, xx = np.mgrid[0:1080, 0:1451]; bord = np.interp(xx, fr["lidX"], fr["lidY"]); rr = np.hypot(xx - cx, yy - cy)
-    mS = valid & (xx > cx + 250) & (yy > bord + 3) & (yy < bord + 120) & (rr > 446) & ~cv2.dilate(glint.astype(np.uint8), np.ones((9, 9))).astype(bool)
+    mS = valid & (xx > cx + 250) & (xx < max(fr["lidX"]) - 10) & (yy > bord + 3) & (yy < bord + 120) & (rr > 446) & ~cv2.dilate(glint.astype(np.uint8), np.ones((9, 9))).astype(bool)
     mC = valid & (rr < rp - 8) & (yy < cy) & ~cv2.dilate(glint.astype(np.uint8), np.ones((9, 9))).astype(bool)
+    mQ = None
+    if os.environ.get("SHADOWQ"):   # streak term only on the qualified LID-BORNE streak pixels (shadow_qualify.py), dilated 4 px
+        q = np.load(f"{os.environ['SHADOWQ']}/shadowq_f{f}_mask.npy"); mQ = cv2.dilate(q.astype(np.uint8), np.ones((9, 9), np.uint8)).astype(bool) & mS
+        mQ = cv2.resize(mQ.astype(np.uint8), (W, H), interpolation=cv2.INTER_NEAREST).astype(bool)
     mS = cv2.resize(mS.astype(np.uint8), (W, H), interpolation=cv2.INTER_NEAREST).astype(bool); mC = cv2.resize(mC.astype(np.uint8), (W, H), interpolation=cv2.INTER_NEAREST).astype(bool)
     Bs = [basis(f, i) for i in range(NB)]
     import os; WST = float(os.environ.get("WSTREAK", "3"))   # weight of the streak (high-pass) term; 0 = report only
-    for name, msk, fn, wt in (("S_smooth", mS, lambda a: a, 1.0), ("S_streak", mS, hp, max(WST, 1e-6)), ("C_reflection", mC, lambda a: a, 1.0)):
+    for name, msk, fn, wt in (("S_smooth", mS, lambda a: a, 1.0), ("S_streak", mQ if mQ is not None else mS, hp, max(WST, 1e-6)), ("C_reflection", mC, lambda a: a, 1.0)):
         if os.environ.get("REGIONS") and name not in os.environ["REGIONS"].split(","): continue
         y = fn(Y)[msk]; sc = np.sqrt(np.mean(y ** 2)) + 1e-12; A = np.stack([fn(b)[msk] for b in Bs], 1)
         nrm = wt / (sc * np.sqrt(msk.sum())); rows_A.append(A * nrm); rows_b.append(y * nrm); meta.append((f, name, int(msk.sum()), msk, fn))
