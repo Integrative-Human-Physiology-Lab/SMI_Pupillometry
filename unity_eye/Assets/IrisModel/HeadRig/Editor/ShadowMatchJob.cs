@@ -740,7 +740,7 @@ public class ShadowMatchJob : IIrisJob
     }
 
     public static ForwardIris.Eye MakeEyePublic(In a, HeadRigState st) => MakeEye(a, st);
-    public static GameObject MarginGo => marginGo;
+    public static GameObject MarginGo => marginGo; public static GameObject MeniscusGo => meniscusGo;
     public static Transform IrisT => irisGeoT; public static Transform PupilT => pupT;
     public static List<(string, Vector3)> LastLeds = new List<(string, Vector3)>();
     static ForwardIris.Eye MakeEye(In a, HeadRigState st)

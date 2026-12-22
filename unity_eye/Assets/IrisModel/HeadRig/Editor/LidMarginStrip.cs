@@ -1,4 +1,4 @@
-// LidMarginStrip: an explicit upper-lid MARGIN built from the measured lid border (Valentin's first complaint about the
+﻿// LidMarginStrip: an explicit upper-lid MARGIN built from the measured lid border (Valentin's first complaint about the
 // model: the lid floats off the eye). The Gawain lid's lowest visible point is its anterior surface ~2.5-3 mm off the globe
 // (edge diagnostic 2026-12-22), so no posterior border exists to match. Per column of the measured border (picture px):
 //   P = camera ray through the border pixel, first entry into the globe (union of sclera sphere r 12 about the eye centre and
@@ -35,11 +35,15 @@ using UnityEngine.Rendering;
             bool useC = hc && (!hs || tc < ts); float t = useC ? tc : ts; p = r.GetPoint(t); n = (p - (useC ? cc : cs)).normalized; return true;
         }
 
-        public class Result { public GameObject go; public MeshCollider col; public List<float> xs = new List<float>(); public List<Vector3> P = new List<Vector3>(), A = new List<Vector3>(), U = new List<Vector3>(); }
+        public class Result { public GameObject go; public MeshCollider col; public List<float> xs = new List<float>(); public List<Vector3> P = new List<Vector3>(), A = new List<Vector3>(), U = new List<Vector3>(); public List<Vector2> uv = new List<Vector2>(); public int flipped; }
 
-        /// <param name="headEdge">x (picture px) -> head occluding-edge hit (point) or null</param>
+        /// <param name="headEdge">x (picture px) -> head occluding-edge hit (point + head-mesh texture coordinate) or null</param>
+        /// The strip's UVs are the head skin's texture coordinate at the head edge of each column (the lid skin right at the
+        /// lash line), so a copy of the skin material draws the margin with the ADJACENT LID TISSUE's own albedo (2026-12-22:
+        /// the strip had no UVs, the skin material sampled texel (0,0) -> 'lit white slab'; the replacement flat 0.13 grey
+        /// was a guess).
         public static Result Build(Camera cam, Transform eye, Transform parent, float[] bx, float[] by, float pupilX, float fissureHalfPx,
-                                   int w, int h, Material mat, Func<float, Vector3?> headEdge, int cols = 60)
+                                   int w, int h, Material mat, Func<float, RaycastHit?> headEdge, int cols = 60)
         {
             var R = new Result(); float s = eye.lossyScale.x;
             float x0 = Mathf.Max(Min(bx), pupilX - fissureHalfPx), x1 = Mathf.Min(Max(bx), pupilX + fissureHalfPx);
@@ -49,26 +53,51 @@ using UnityEngine.Rendering;
                 var sc = PicToScreen(new Vector2(x, y), w, h); var ray = cam.ScreenPointToRay(new Vector3(sc.x, sc.y, 0));
                 if (!GlobeHit(ray, eye, out var p, out var n)) continue;
                 var a = p + n * ThickMm * s; p = p + ray.direction * InsetMm * s;   // inset ALONG THE RAY: projection stays on the border (normal inset put it 5 px low)
-                var u = headEdge(x); Vector3 uu = a;
-                if (u.HasValue && cam.WorldToScreenPoint(u.Value).y > cam.WorldToScreenPoint(a).y) uu = u.Value;   // head edge above A on screen
-                R.xs.Add(x); R.P.Add(p); R.A.Add(a); R.U.Add(uu);
+                var u = headEdge(x); Vector3 uu = a; Vector2 tc = new Vector2(float.NaN, 0);
+                if (u.HasValue) { tc = u.Value.textureCoord; if (cam.WorldToScreenPoint(u.Value.point).y > cam.WorldToScreenPoint(a).y) uu = u.Value.point; }   // head edge above A on screen
+                R.xs.Add(x); R.P.Add(p); R.A.Add(a); R.U.Add(uu); R.uv.Add(tc);
             }
             int m = R.xs.Count; if (m < 2) return R;
-            var v = new List<Vector3>(); var tri = new List<int>(); var pinv = parent.worldToLocalMatrix;
-            for (int k = 0; k < m; k++) { v.Add(pinv.MultiplyPoint3x4(R.P[k])); v.Add(pinv.MultiplyPoint3x4(R.A[k])); v.Add(pinv.MultiplyPoint3x4(R.U[k])); }
+            // columns without a head hit take the nearest column's skin coordinate
+            for (int k = 0; k < m; k++) if (float.IsNaN(R.uv[k].x)) { for (int d = 1; d < m; d++) { if (k - d >= 0 && !float.IsNaN(R.uv[k - d].x)) { R.uv[k] = R.uv[k - d]; break; } if (k + d < m && !float.IsNaN(R.uv[k + d].x)) { R.uv[k] = R.uv[k + d]; break; } } if (float.IsNaN(R.uv[k].x)) R.uv[k] = Vector2.zero; }
+            var v = new List<Vector3>(); var uvs = new List<Vector2>(); var tri = new List<int>(); var pinv = parent.worldToLocalMatrix;
+            for (int k = 0; k < m; k++) { v.Add(pinv.MultiplyPoint3x4(R.P[k])); v.Add(pinv.MultiplyPoint3x4(R.A[k])); v.Add(pinv.MultiplyPoint3x4(R.U[k])); uvs.Add(R.uv[k]); uvs.Add(R.uv[k]); uvs.Add(R.uv[k]); }
             for (int k = 0; k + 1 < m; k++)
             {
                 int a0 = 3 * k, b0 = 3 * (k + 1);
                 for (int r = 0; r < 2; r++) { tri.AddRange(new[] { a0 + r, b0 + r, a0 + r + 1 }); tri.AddRange(new[] { a0 + r + 1, b0 + r, b0 + r + 1 }); }
             }
-            // both windings on SEPARATE vertex copies (shared vertices made RecalculateNormals average opposite faces to ~0 ->
-            // bright / black blotches along the margin)
-            int nv = v.Count, nt = tri.Count; v.AddRange(v.GetRange(0, nv)); for (int i = 0; i < nt; i += 3) tri.AddRange(new[] { tri[i] + nv, tri[i + 2] + nv, tri[i + 1] + nv });
-            var mesh = new Mesh { name = "LidMarginStrip" }; mesh.SetVertices(v); mesh.SetTriangles(tri, 0); mesh.RecalculateNormals(); mesh.RecalculateBounds();
+            // RENDER mesh: ONE winding, front face toward the camera, drawn with a DOUBLE-SIDED material (2026-12-22). Until then
+            // both windings were coincident copies: in the path tracer (and the ray-traced shadows) a ray leaving one copy could
+            // hit its twin at distance ~0 -> the margin came out black in PT. Winding chosen per triangle from the camera side.
+            var camW = cam.transform.position; int flipped = 0;
+            for (int i = 0; i < tri.Count; i += 3)
+            {
+                Vector3 q0 = parent.TransformPoint(v[tri[i]]), q1 = parent.TransformPoint(v[tri[i + 1]]), q2 = parent.TransformPoint(v[tri[i + 2]]);
+                var nn = Vector3.Cross(q1 - q0, q2 - q0); if (nn.sqrMagnitude < 1e-14f) continue;
+                if (Vector3.Dot(nn, camW - q0) < 0) { int t = tri[i + 1]; tri[i + 1] = tri[i + 2]; tri[i + 2] = t; flipped++; }
+            }
+            R.flipped = flipped;
+            var mesh = new Mesh { name = "LidMarginStrip" }; mesh.SetVertices(v); mesh.SetUVs(0, uvs); mesh.SetTriangles(tri, 0); mesh.RecalculateNormals(); mesh.RecalculateBounds();
+            // COLLIDER mesh: both windings (PhysX queries do not hit back faces), separate from the render mesh
+            var tc2 = new List<int>(tri); for (int i = 0; i < tri.Count; i += 3) tc2.AddRange(new[] { tri[i], tri[i + 2], tri[i + 1] });
+            var cmesh = new Mesh { name = "LidMarginStrip_collider" }; cmesh.SetVertices(v); cmesh.SetTriangles(tc2, 0); cmesh.RecalculateBounds();
             R.go = new GameObject("LidMarginStrip"); R.go.transform.SetParent(parent, false);
             R.go.AddComponent<MeshFilter>().sharedMesh = mesh; var mr = R.go.AddComponent<MeshRenderer>(); mr.sharedMaterial = mat; mr.shadowCastingMode = ShadowCastingMode.TwoSided;
-            R.col = R.go.AddComponent<MeshCollider>(); R.col.sharedMesh = mesh; Physics.SyncTransforms();
+            R.col = R.go.AddComponent<MeshCollider>(); R.col.sharedMesh = cmesh; Physics.SyncTransforms();
             return R;
+        }
+
+        /// <summary>Margin material: the head skin material (same lid tissue, its own albedo map through the strip's UVs) wetted by the
+        /// tear film: smoothness 0.9 (water surface), no normal map (the UVs are constant across the strip, so a skin normal map
+        /// would be sampled at one texel with undefined tangents).</summary>
+        public static Material WetMarginMaterial(Material skin)
+        {
+            var m = new Material(skin) { name = "LidMargin_wetSkin" };
+            m.SetTexture("_NormalMap", null); m.SetFloat("_Smoothness", 0.9f);
+            if (m.HasProperty("_SmoothnessRemapMin")) { m.SetFloat("_SmoothnessRemapMin", 0.9f); m.SetFloat("_SmoothnessRemapMax", 0.9f); }
+            m.SetFloat("_DoubleSidedEnable", 1f); UnityEngine.Rendering.HighDefinition.HDMaterial.ValidateMaterial(m);
+            return m;
         }
 
         /// <summary>Lash line (the strip's top row) at picture column x, with the strip's front-face normal (toward the camera).</summary>

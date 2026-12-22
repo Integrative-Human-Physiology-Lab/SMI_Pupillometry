@@ -217,16 +217,17 @@ public class AnatomicalSceneJob : IIrisJob
             var cam = st.virtualCam; var rt0 = cam.targetTexture; var rtS = new RenderTexture(1451, 1080, 24); cam.targetTexture = rtS;
             var baked = new Mesh(); st.head.BakeMesh(baked, false); var tmpGo = new GameObject("tmpHeadCol"); tmpGo.transform.SetPositionAndRotation(st.head.transform.position, st.head.transform.rotation); tmpGo.transform.localScale = st.head.transform.lossyScale;
             var hc = tmpGo.AddComponent<MeshCollider>(); hc.sharedMesh = baked; Physics.SyncTransforms();
-            System.Func<float, Vector3?> headEdge = x => {
+            System.Func<float, RaycastHit?> headEdge = x => {
                 float yb = LidMarginStrip.Interp(a.borderX, a.borderY, x) + 1.5f * a.pxPerMm;
-                for (float y = yb; y > yb - 6f * a.pxPerMm; y -= 1f) { var sc = LidMarginStrip.PicToScreen(new Vector2(x, y), 1451, 1080); if (hc.Raycast(cam.ScreenPointToRay(new Vector3(sc.x, sc.y, 0)), out var h, 500f)) return h.point; }
+                for (float y = yb; y > yb - 6f * a.pxPerMm; y -= 1f) { var sc = LidMarginStrip.PicToScreen(new Vector2(x, y), 1451, 1080); if (hc.Raycast(cam.ScreenPointToRay(new Vector3(sc.x, sc.y, 0)), out var h, 500f)) return h; }
                 return null; };
-            var R = LidMarginStrip.Build(cam, st.eye, st.transform, a.borderX, a.borderY, a.pupilX, 1.25f * 6.12f * a.pxPerMm, 1451, 1080, st.head.sharedMaterials[0], headEdge);
+            var R = LidMarginStrip.Build(cam, st.eye, st.transform, a.borderX, a.borderY, a.pupilX, 1.25f * 6.12f * a.pxPerMm, 1451, 1080, LidMarginStrip.WetMarginMaterial(st.head.sharedMaterials[0]), headEdge);
             Object.DestroyImmediate(tmpGo); cam.targetTexture = rt0; rtS.Release();
             if (R.go != null)
             {   // persist the strip mesh as an asset so the saved scene keeps it; no collider in the scene
                 Object.DestroyImmediate(R.col); var mf = R.go.GetComponent<MeshFilter>(); System.IO.Directory.CreateDirectory("Assets/IrisModel/HeadRig/Generated");
-                string ap = "Assets/IrisModel/HeadRig/Generated/LidMarginStrip_ref.asset"; AssetDatabase.DeleteAsset(ap); AssetDatabase.CreateAsset(mf.sharedMesh, ap); AssetDatabase.SaveAssets();
+                string ap = "Assets/IrisModel/HeadRig/Generated/LidMarginStrip_ref.asset"; AssetDatabase.DeleteAsset(ap); AssetDatabase.CreateAsset(mf.sharedMesh, ap);
+                string mp = "Assets/IrisModel/HeadRig/Generated/LidMarginStrip_wetSkin.mat"; var smr = R.go.GetComponent<MeshRenderer>(); AssetDatabase.DeleteAsset(mp); AssetDatabase.CreateAsset(smr.sharedMaterial, mp); AssetDatabase.SaveAssets();
                 stripInfo = $"{R.xs.Count} columns";
             }
         }
