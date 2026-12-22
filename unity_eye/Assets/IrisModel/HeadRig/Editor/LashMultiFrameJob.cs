@@ -21,6 +21,8 @@ using UnityEngine.Rendering.HighDefinition;
 public class LashMultiFrameJob : IIrisJob
 {
     [Serializable] public class Frame { public int frame; public float pupilX, pupilY; public float[] lidX, lidY; public float squint = -1f, weight = -999f; }   // squint/weight >= given: lid pose fixed (no refit)
+    // a detected real lash (strands3): picture-px polyline from the ROOT (on the lash line) outward
+    [Serializable] public class SeedLash { public int frame; public float[] x, y; }
     [Serializable] public class In
     {
         public string outDir = "D:/Komisaruk_Lab/Iris Study/UNITY_RENDERS/lash3d/BN/model";
@@ -34,7 +36,7 @@ public class LashMultiFrameJob : IIrisJob
                        curl = { 35f, 35f, 35f, 30f, 20f }, yaw = { -25f, -10f, 0f, 10f, 25f }, lashWidth = { 0.08f, 0.09f, 0.09f, 0.09f, 0.08f };
         public float[] hangFrac = { 0.05f, 0f, 0f, 0.1f, 0.15f };   // measured: segments 1, 4, 5 strands point DOWN in the image (BN, event-gated maps)   // fraction of lashes hanging (take-off drawn ~ -40 deg) per segment
         public float[] squintGrid = { 20f, 40f, 60f, 80f, 100f };
-        public bool reflections = true; public bool marginStrip = true, stripShadows = true, stripPullUp = true; public bool marginCorrect = false; public float marginMaxMm = 4f, marginFalloffMm = 4f;   // per-column lid-margin correction (see MarginCorrect)
+        public SeedLash[] seedLashes = new SeedLash[0]; public float seedWidthMm = 0.09f, seedTakeoffDeg = 20f; public bool reflections = true; public bool marginStrip = true, stripShadows = true, stripPullUp = true; public bool marginCorrect = false; public float marginMaxMm = 4f, marginFalloffMm = 4f;   // per-column lid-margin correction (see MarginCorrect)
         public bool ledShadows = true, ledRtShadows = true; public string noShadowFrom = "";   // diagnostics: comma list of object-name substrings whose renderers stop casting shadows   // diagnostics: LED shadows off / shadow maps instead of ray tracing
         public float bandDepthMm = 1.2f, alongJitter = 0.45f, lengthJitter = 0.18f, angleJitterDeg = 8f, albedo = 0.05f;
     }
@@ -262,7 +264,11 @@ public class LashMultiFrameJob : IIrisJob
                     lashes.Add((root, rn, s, (float)rng.NextDouble()));
                 }
             }
-            BuildLashes(lmf, kmf, lashes, a, st, cam, rng, lidRot); lashCol.sharedMesh = null; lashCol.sharedMesh = lmf.sharedMesh; Physics.SyncTransforms();
+            var seeds = a.seedLashes == null ? new List<SeedLash>() : a.seedLashes.Where(q => q.frame == fr.frame && q.x != null && q.x.Length >= 3).ToList();
+            string seedInfo = "";
+            if (seeds.Count > 0 && strip != null) { var r3 = BuildSeedLashes(lmf, kmf, seeds, a, st, cam, strip); seedInfo = r3; lashes.Clear(); }
+            else BuildLashes(lmf, kmf, lashes, a, st, cam, rng, lidRot);
+            lashCol.sharedMesh = null; lashCol.sharedMesh = lmf.sharedMesh; Physics.SyncTransforms();
             // 2d renders: full (lashes) | no lashes | mask
             cam.cullingMask = mainMask; lmr.enabled = true; kmr.enabled = false; Shot(cam, $"{a.outDir}/f{fr.frame:D5}_full.png", a.width, a.height, false);
             lmr.enabled = false; Shot(cam, $"{a.outDir}/f{fr.frame:D5}_nolash.png", a.width, a.height, false);
@@ -282,7 +288,7 @@ public class LashMultiFrameJob : IIrisJob
                 float dep = Mathf.Min((eh2.point - st.eye.position).magnitude / st.eye.lossyScale.x - LidMarginStrip.ScleraR, (eh2.point - st.eye.TransformPoint(new Vector3(0, 0, LidMarginStrip.CorneaZ))).magnitude / st.eye.lossyScale.x - LidMarginStrip.CorneaR), fac = Vector3.Dot(eh2.normal, (cam.transform.position - eh2.point).normalized);
                 edgeD.Add($"[{x:F1},{ym:F1},{Interp(fr.lidX, fr.lidY, x):F1},{dep:F3},{fac:F2},{(stripCol != null && eh2.collider == stripCol ? 1 : 0)}]");   // last: 1 = the strip was hit
             }
-            log.Append((log.Length > 1 ? "," : "") + $"{{\"seed\":{seed},\"squint\":{st.squintL:F0},\"marginResidual\":\"{corrLog}\",\"strip\":\"{stripDbg}\",\"edge\":[{string.Join(",", edgeD)}],\"shapeErr\":{bestErrSh:F1},\"frame\":{fr.frame},\"lidWeight\":{wgt:F2},\"lidTarget\":{yT:F1},\"lidFit\":{yFit:F1},\"gazeX\":{st.gazeX:F2},\"gazeY\":{st.gazeY:F2},\"lashes\":{lashes.Count},\"roots\":[{string.Join(",", rootsPic)}]}}");
+            log.Append((log.Length > 1 ? "," : "") + $"{{\"seed\":{seed},\"squint\":{st.squintL:F0},\"marginResidual\":\"{corrLog}\",\"seeded\":\"{seedInfo}\",\"strip\":\"{stripDbg}\",\"edge\":[{string.Join(",", edgeD)}],\"shapeErr\":{bestErrSh:F1},\"frame\":{fr.frame},\"lidWeight\":{wgt:F2},\"lidTarget\":{yT:F1},\"lidFit\":{yFit:F1},\"gazeX\":{st.gazeX:F2},\"gazeY\":{st.gazeY:F2},\"lashes\":{lashes.Count},\"roots\":[{string.Join(",", rootsPic)}]}}");
             yield return null;
         }
         a.outDir = outRoot; File.WriteAllText($"{a.outDir}/frames.json", log + "]");
@@ -344,6 +350,41 @@ public class LashMultiFrameJob : IIrisJob
         }
         var m = new Mesh { indexFormat = IndexFormat.UInt32 }; m.SetVertices(V.Select(v => lit.transform.InverseTransformPoint(v)).ToList()); m.SetTriangles(T, 0); m.RecalculateNormals(); m.RecalculateBounds();
         lit.sharedMesh = m; mask.sharedMesh = m;
+    }
+    // SEEDED lashes (3D triangulation of detected real lashes): the root lies on the camera ray of the root pixel at the depth of
+    // the strip's lash-line point there; every further pixel's 3D point is the point on ITS camera ray closest to the smooth
+    // continuation of the lash so far (step = the pixel step in mm x 1.2, direction blended 60/40 old/new), starting from a
+    // take-off prior (the lash-line normal tilted seedTakeoffDeg up). Depth along each ray is thus set by continuity from the
+    // root; the image path is reproduced exactly. Ribbons facing the camera, width seedWidthMm tapering to 25 %.
+    static string BuildSeedLashes(MeshFilter lit, MeshFilter mask, List<SeedLash> seeds, In a, HeadRigState st, Camera cam, LidMarginStrip.Result strip)
+    {
+        var V = new List<Vector3>(); var T = new List<int>(); float sc = st.eye.lossyScale.x; int made = 0; float lenSum = 0;
+        foreach (var sd in seeds)
+        {
+            Vector3 Ray0(float px, float py, out Vector3 o) { var s2 = LidMarginStrip.PicToScreen(new Vector2(px, py), a.width, a.height); var r = cam.ScreenPointToRay(new Vector3(s2.x, s2.y, 0)); o = r.origin; return r.direction; }
+            if (!LidMarginStrip.AnteriorAt(strip, cam, sd.x[0], out var A, out var nA)) continue;
+            var dr0 = Ray0(sd.x[0], sd.y[0], out var o0); var P = o0 + dr0 * Vector3.Dot(A - o0, dr0);
+            float to = a.seedTakeoffDeg * Mathf.Deg2Rad; var d = (Mathf.Cos(to) * nA + Mathf.Sin(to) * st.eye.up).normalized;
+            var pts = new List<Vector3> { P };
+            for (int i = 1; i < sd.x.Length; i++)
+            {
+                float pd = Mathf.Sqrt((sd.x[i] - sd.x[i - 1]) * (sd.x[i] - sd.x[i - 1]) + (sd.y[i] - sd.y[i - 1]) * (sd.y[i] - sd.y[i - 1])) / a.pxPerMm * sc * 1.2f;
+                var dr = Ray0(sd.x[i], sd.y[i], out var o); var Q = P + d * pd; var Pi = o + dr * Vector3.Dot(Q - o, dr);
+                var dn = (Pi - P).normalized; d = (0.6f * d + 0.4f * dn).normalized; lenSum += (Pi - P).magnitude / sc; P = Pi; pts.Add(P);
+            }
+            int b = V.Count; float w = a.seedWidthMm * sc;
+            for (int i = 0; i < pts.Count; i++)
+            {
+                float t = i / (float)(pts.Count - 1); var tang = (pts[Mathf.Min(i + 1, pts.Count - 1)] - pts[Mathf.Max(i - 1, 0)]).normalized;
+                var view = (cam.transform.position - pts[i]).normalized; var wv = Vector3.Cross(tang, view).normalized * (0.5f * w * (1 - 0.75f * t));
+                V.Add(pts[i] - wv); V.Add(pts[i] + wv);
+                if (i > 0) { int q = b + 2 * (i - 1); T.AddRange(new[] { q, q + 1, q + 2, q + 1, q + 3, q + 2 }); }
+            }
+            made++;
+        }
+        var m = new Mesh { indexFormat = IndexFormat.UInt32 }; m.SetVertices(V.Select(v => lit.transform.InverseTransformPoint(v)).ToList()); m.SetTriangles(T, 0); m.RecalculateNormals(); m.RecalculateBounds();
+        lit.sharedMesh = m; mask.sharedMesh = m;
+        return $"{made}/{seeds.Count} lashes, mean 3D length {(made > 0 ? lenSum / made : 0):F2} mm";
     }
     static void Shot(Camera cam, string path, int w, int h, bool black)
     {
