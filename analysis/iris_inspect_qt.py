@@ -1582,6 +1582,15 @@ class Main(W.QMainWindow):
             if f and os.path.exists(f): self.pairs={int(k):v for k,v in json.load(open(f))["pairs"].items()}
         except Exception as ex: self.lblStat.setText("pairs not loaded: %s"%ex)
         self.lblPair.setText("pairs: %d"%sum(len(v) for v in self.pairs.values()))
+        # SUGGESTED pairs from the lash-depth analysis (read only; shown thin orange, for you to confirm by clicking your own)
+        self.sugg={}; base=os.path.splitext(os.path.basename(str(self.path or "")))[0]
+        root=os.environ.get("IRIS_SUGG","D:/Komisaruk_Lab/Iris Study/LASH_MATCH/depth")
+        files=glob.glob(os.path.join(root,"**","suggested_pairs_%s.json"%base),recursive=True)
+        if base=="BN_070622_LEFT_V0215_20780207_165810_06_L_Scratch": files+=glob.glob(os.path.join(root,"auto_pairs_f531_v3.json"))
+        for f in files:
+            try:
+                for k,v in json.load(open(f))["pairs"].items(): self.sugg.setdefault(int(k),[]).extend(v)
+            except Exception: pass
     def _manualClear(self,*_):
         self.manual_pts=[]; self.manual_up=None; self.manual_base=0.0; self._need_base=False; self.lid_ref=None; self.redraw()
     # ---- manual lid TRACKING by image registration ----
@@ -2266,6 +2275,10 @@ class Main(W.QMainWindow):
             "   (locator: carried from frame %d)"%self._lastEl[0] if a.get('ok') and a.get('locator')=='carried' and getattr(self,'_lastEl',None) else
             ("   (%s)"%a['reject'] if a.get('reject') else "")))
         self.lblGaze.setText(self._gazeText(self.fi))
+        if self.bPair.isChecked():                        # suggested pairs (analysis), only while pairing: thin orange
+            for lx,ly,sx,sy in getattr(self,'sugg',{}).get(self.fi,[]):
+                cv2.line(vis,(int(lx),int(ly)),(int(sx),int(sy)),(0,140,255),1)
+                cv2.circle(vis,(int(lx),int(ly)),3,(0,140,255),-1); cv2.circle(vis,(int(sx),int(sy)),3,(0,140,255),1)
         for lx,ly,sx,sy in self.pairs.get(self.fi,[]):    # lash -> shadow pairs (yellow lash point, blue shadow point)
             cv2.line(vis,(int(lx),int(ly)),(int(sx),int(sy)),(255,255,255),1)
             cv2.circle(vis,(int(lx),int(ly)),5,(0,230,255),2); cv2.circle(vis,(int(sx),int(sy)),5,(255,140,0),2)
