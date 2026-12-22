@@ -427,3 +427,37 @@ Results:
   They have too little contrast for my automatic pick.
 - **Next step: Valentin clicks 3-5 streak centres in one frame (e.g. f95).** The tracker, the lash matching and the solver are
   ready for them.
+
+## v8: eye-picked shadows S1 / S2 (coordinator's seeds), casting lashes, light solved (`code/v8_seeded.py`, `v4/v8_seeded_focus70|71.json`, `v4/BN_v8_seeded_focus70|71.png`)
+
+**Borders.** The tracked lid borders on f90-100 were checked by eye on CLAHE crops (`v4/_border_check_90_100.png`). f91-100
+follow the lid edge; f90 is marginal.
+
+**Shadow tracks.** Positions are full-frame px.
+- S1 (template on the band-passed image, sigma 2 - sigma 25, from f96) is tracked f91-f100 and agrees with the seeds within
+  about 20 px: f92 (1220, 384), f94 (1218, 319), f96 (1220, 290), f98 (1233, 294).
+- S2 is tracked f92-f96, from (1340, 425) to (1310, 348). Its frame-to-frame predictor is S1's displacement; the border
+  displacement at S2's column had thrown the template onto the margin.
+
+**Casters.**
+- S1 cluster: reference lashes 2, 6, 10, 13, 14 and 15 (picture x 915-1065, above S1).
+- S2: lash 14, chosen as the best single caster for its track.
+- The S1 loop-shape correspondence was not used as a term. Only the centroid tracks were fitted.
+
+**Solve.** Grid search, then least squares on the source + the cluster lashes' height scales (together with their own
+parallax residuals and the defocus prior):
+
+| focus | source az | source el | source r | lash height scales s | S1 residual, f93-100 | S2 residual, f93-96 |
+|---|---|---|---|---|---|---|
+| 70 | -3 deg | +14 deg | about 180 mm | 0.88-0.98 | 3-14 px | 17-19 px |
+| 71 | -3 deg | +20 deg | about 130 mm | 0.87-0.99 | 4-10 px | 15-18 px |
+
+- f91 and f92 fit poorly (16-80 px): the cast falls on the lid.
+- **The light lies about straight ahead and 14-20 deg ABOVE the eye axis.** Leave-one-frame-out gives the same grid cell
+  for every frame: (-2, +12) at focus 70 and (-2, +20) at focus 71.
+- The rig rim LEDs (az +-45..-47, el -2..-7) and the camera (0, 0; 14-20 deg below the solution) do not fit.
+- The distance is only weakly constrained. Read as a direction, this is consistent with a goggle-fixed source near the camera
+  plane, about 20-30 mm above the lens. That is a hypothesis to check against the goggle photos.
+- Only 2 shadows and 6 short lash fragments carry this solution. It should be confirmed with more shadows and other blinks
+  before it changes the rig.
+- GUI pairs: `v4/suggested_pairs_<clip>_v8_seeded_focus70|71.json` (full-frame px).
