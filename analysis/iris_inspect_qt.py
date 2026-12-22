@@ -69,6 +69,29 @@ class LidCurve:
         return np.asarray(self.coef(), dtype=dtype if dtype is not None else float)
     def __repr__(self):
         return "LidCurve(%d clicks, dx=%.1f, dy=%.1f)" % (len(self.pts), self.dx, self.dy)
+class ArcCurve(LidCurve):
+    """Flexible ARC through hand clicks (Valentin 2026-12-22: "it should be an arc, just a flexible one"):
+    a least-squares smoothing cubic spline constrained to a single arch (y'' >= 0 in image coordinates, i.e. no
+    wiggle / inflection), so it can be lopsided (more bend nasal than temporal) but a stray click cannot make an S.
+    Smoothing starts at ~3 px click noise and is relaxed until the curve is a single arch; parabola as a last resort."""
+    kind = "arc"
+    def __init__(self, pts, dx=0.0, dy=0.0):
+        super().__init__(pts, dx, dy)
+        X, Y = self.X, self.Y
+        if len(X) < 4: return                              # 3 clicks: the exact parabola already (a single arch)
+        from scipy.interpolate import UnivariateSpline
+        xx = np.linspace(X[0], X[-1], 300); s = None
+        for f in (1, 2, 3, 5, 8, 13, 21, 34):
+            try: c = UnivariateSpline(X, Y, k=3, s=len(X) * (3.0 * f) ** 2)
+            except Exception: continue
+            if np.all(c.derivative(2)(xx) >= -1e-5): s = c; break
+        if s is None: s = np.poly1d(np.polyfit(X, Y, 2))
+        self._s = s; d = s.derivative() if hasattr(s, "derivative") else np.polyder(s)
+        c_ = self.MAX_SLOPE; self._m0 = float(np.clip(d(X[0]), -c_, c_)); self._m1 = float(np.clip(d(X[-1]), -c_, c_))
+        self.Y = np.array([float(s(X[0])), *Y[1:-1], float(s(X[-1]))])   # end values on the curve (extrapolation joins it)
+    def shifted(self, dx=0.0, dy=0.0):
+        n = object.__new__(ArcCurve); n.__dict__.update(self.__dict__); n.dx = self.dx + float(dx); n.dy = self.dy + float(dy)
+        return n
 def lid_eval(curve, x):
     """y of a lid at x: LidCurve (hand clicks) or legacy np.polyfit coefficients (exactly np.polyval)."""
     return curve(x) if isinstance(curve, LidCurve) else np.polyval(curve, x)
@@ -949,6 +972,12 @@ class Main(W.QMainWindow):
         bpl=W.QPushButton("✎ place lid (click pts)"); bpl.setCheckable(True); bpl.toggled.connect(self._manualToggle); self.bPlaceLid=bpl
         bcl=W.QPushButton("clear"); bcl.clicked.connect(self._manualClear)
         self._add(f4,"manual lid",self._row2(bpl,bcl))
+        self.cbLidCurve=W.QComboBox(); self.cbLidCurve.addItems(["arc (flexible, best fit)","parabola (best fit)","spline (through clicks)"])
+        self.cbLidCurve.setToolTip("arc: one smooth arch through your clicks, may bend more on one side, never wiggles (default)\n"
+                                   "parabola: least-squares through your clicks (smooth; a stray click barely bends it)\n"
+                                   "spline: passes exactly through every click (follows any shape, also stray clicks)")
+        self.cbLidCurve.currentIndexChanged.connect(lambda *_: (self._fitManual(), self.redraw()))
+        self._add(f4,"   lid curve",self.cbLidCurve)
         self.cbUseManual=W.QCheckBox("use manual lid (overrides auto)"); self.cbUseManual.setChecked(True); self.cbUseManual.stateChanged.connect(self.redraw)
         self._add(f4,None,self.cbUseManual)
         self.cbTrackLid=W.QCheckBox("   track manual lid with eyelid"); self.cbTrackLid.setChecked(True); self.cbTrackLid.stateChanged.connect(self.redraw)
@@ -1527,7 +1556,15 @@ class Main(W.QMainWindow):
     def _lidKind(self):
         return getattr(self.manual_up,'kind','poly') if self.manual_up is not None else None
     def _fitManual(self):
-        self.manual_up=lid_from_points(self.manual_pts)   # spline through ALL clicks (>= 3), so the whole contour is right
+        mode=self.cbLidCurve.currentIndex() if getattr(self,'cbLidCurve',None) is not None else 0
+        if mode==0 and len(self.manual_pts)>=3:            # flexible arc (default)
+            try: self.manual_up=ArcCurve(self.manual_pts)
+            except Exception: self.manual_up=None
+        elif mode==1 and len(self.manual_pts)>=3:
+            P=np.asarray(self.manual_pts,float)            # parabola: least-squares fit (legacy polyfit coefficients)
+            self.manual_up=np.polyfit(P[:,0],P[:,1],2) if np.ptp(P[:,0])>1 else None
+        else:
+            self.manual_up=lid_from_points(self.manual_pts)   # spline through ALL clicks (>= 3), so the whole contour is right
         self._need_base=True   # recompute the tracking baseline at THIS frame so the lid sits on the clicks here
     def _labelToImg(self,px,py):
         if not hasattr(self,'_visHW'): return None,None
@@ -2125,6 +2162,12 @@ class Main(W.QMainWindow):
                                   ("limbus: not found (He scale falls back to %.2f x pupil)"%IRIS_PER_PUPIL if self.cbLimb.isChecked() else "limbus: off")))
         else:
             self.lblNC.setText("non-circularity: --"); self.lblDia.setText("diameter: --"); self.lblCov.setText("coverage: -- (no pupil/blink)"); self.lblHi.setText("high-confidence: --")
+            # no pupil (blink / partial blink): still show the hand-placed lid, so tracing works on these frames
+            if self.manual_up is not None and self._manualOn():
+                xr=np.arange(0,vis.shape[1])
+                for x,y in zip(xr,np.asarray(lid_eval(self.manual_up,xr)).astype(int)):
+                    if 0<=y<vis.shape[0]: cv2.circle(vis,(x,y),1,(255,0,255),-1)
+            for (mx,my) in self.manual_pts: cv2.circle(vis,(int(mx),int(my)),3,(255,120,200),-1)
         self.lblConf.setText("confidence: %.2f%s"%(a['conf'],
             "   (locator: carried from frame %d)"%self._lastEl[0] if a.get('ok') and a.get('locator')=='carried' and getattr(self,'_lastEl',None) else
             ("   (%s)"%a['reject'] if a.get('reject') else "")))
