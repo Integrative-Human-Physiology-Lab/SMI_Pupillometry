@@ -117,6 +117,16 @@ public static class ForwardIris
         T = (1 - Fresnel(cosA, n0, e.nC)) * (1 - Fresnel(cos2, e.nC, e.nA));
         return true;
     }
+    // an air ray (Eye frame) through the anterior and posterior cornea into the aqueous: exit point on the back surface and
+    // direction (LashMultiFrameJob.RefractInterior: virtual image of the anterior chamber)
+    public static bool ThroughCornea(Eye e, Vector3 o, Vector3 d, out Vector3 p2, out Vector3 d2)
+    {
+        p2 = Vector3.zero; d2 = Vector3.zero;
+        if (!HitAnterior(e, o, d, out var tA, out var n1) || -Vector3.Dot(d, n1) <= 0) return false;
+        var p1 = o + d * tA; if (!Refract(d, n1, 1f, e.nC, out var d1)) return false;
+        if (!HitPosterior(e, p1, d1, out var t2, out var n2)) return false;
+        p2 = p1 + d1 * t2; return Refract(d1, n2, e.nC, e.nA, out d2) && d2.z > 1e-4f;
+    }
     public static Vector2 Uv(Eye e, Vector3 pEye)
     {
         var loc = e.iris.InverseTransformPoint(e.eye.TransformPoint(pEye));

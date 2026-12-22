@@ -36,7 +36,8 @@ public class LashMultiFrameJob : IIrisJob
                        curl = { 35f, 35f, 35f, 30f, 20f }, yaw = { -25f, -10f, 0f, 10f, 25f }, lashWidth = { 0.08f, 0.09f, 0.09f, 0.09f, 0.08f };
         public float[] hangFrac = { 0.05f, 0f, 0f, 0.1f, 0.15f };   // measured: segments 1, 4, 5 strands point DOWN in the image (BN, event-gated maps)   // fraction of lashes hanging (take-off drawn ~ -40 deg) per segment
         public float[] squintGrid = { 20f, 40f, 60f, 80f, 100f };
-        public float camMag = 1f, irisBase = 0.5f; public bool anatomicalEye = true; public string irisTexture = ""; public string hideRenderers = ""; public string irisModel = ""; public float eyeScale = 1f; public bool goggleDark = false; public SeedLash[] seedLashes = new SeedLash[0]; public float seedWidthMm = 0.09f, seedTakeoffDeg = 20f; public bool reflections = true; public bool marginStrip = true, stripShadows = true, stripPullUp = true; public bool marginCorrect = false; public float marginMaxMm = 4f, marginFalloffMm = 4f;   // per-column lid-margin correction (see MarginCorrect)
+        public bool refractIris = true; public float aimPupilX = -1f, aimPupilY = -1f;   // > 0: camera re-aimed ONCE (first frame) so the model's virtual pupil centre lands on this real pupil-blob centre (picture px)
+         public float camMag = 1f, irisBase = 0.5f; public bool anatomicalEye = true; public string irisTexture = ""; public string hideRenderers = ""; public string irisModel = ""; public float eyeScale = 1f; public bool goggleDark = false; public SeedLash[] seedLashes = new SeedLash[0]; public float seedWidthMm = 0.09f, seedTakeoffDeg = 20f; public bool reflections = true; public bool marginStrip = true, stripShadows = true, stripPullUp = true; public bool marginCorrect = false; public float marginMaxMm = 4f, marginFalloffMm = 4f;   // per-column lid-margin correction (see MarginCorrect)
         public bool ledShadows = true, ledRtShadows = true; public string noShadowFrom = "";   // diagnostics: comma list of object-name substrings whose renderers stop casting shadows   // diagnostics: LED shadows off / shadow maps instead of ray tracing
         public float bandDepthMm = 1.2f, alongJitter = 0.45f, lengthJitter = 0.18f, angleJitterDeg = 8f, albedo = 0.05f;
     }
@@ -152,7 +153,7 @@ public class LashMultiFrameJob : IIrisJob
         var lashCol = lashGo.AddComponent<MeshCollider>();
         var log = new System.Text.StringBuilder("["); refNormalElev = float.NaN; float prevW = -38f;
         var seedList = a.seeds != null && a.seeds.Length > 0 ? a.seeds : new[] { a.seed }; string outRoot = a.outDir;
-        string eyeDbg = "";
+        string eyeDbg = ""; bool aimed = false;
         LidMarginStrip.Result strip = null; MeshCollider stripCol = null; string stripDbg = ""; Material marginMat = null;
         foreach (var seed in seedList)
         foreach (var fr in a.frames)
@@ -172,6 +173,21 @@ public class LashMultiFrameJob : IIrisJob
                     .Select(r => $"{Path_(r.transform)} [{r.GetType().Name}] s{r.transform.lossyScale.x:F2}").Take(30)).Replace("\"", "'");
             }
             if (fr.pupilRmm > 0f) { var imP = st.eye.GetComponentInChildren<IrisMorph>(true); if (imP != null) { imP.pupilRadius = fr.pupilRmm; imP.Rebuild(); pupInfo = $"{imP.pupilRadius:F2}mm (model {imP.rpMin:F2}-{imP.rpMax:F2})"; } }
+            // 2a' AIM (once, first frame): the absolute camera aim is not measured (no checkerboard); rotate the camera so the model's
+            // virtual pupil centre (refracted, camera-exact) lands on the real pupil-blob centre, then keep it for all frames
+            if (a.aimPupilX > 0f && !aimed)
+            {
+                var imQ = st.eye.GetComponentInChildren<IrisMorph>(true);
+                if (imQ != null && imQ.mesh != null)
+                    for (int it = 0; it < 4; it++)
+                    {
+                        var Vw = st.eye.TransformPoint(a.refractIris ? new Virt(st, cam).Map(PupilCentreEye(st, imQ)) : PupilCentreEye(st, imQ));
+                        var tg = PicToScreen(new Vector2(a.aimPupilX, a.aimPupilY), a.width, a.height);
+                        var want = cam.ScreenPointToRay(new Vector3(tg.x, tg.y, 0)).direction; var have = (Vw - cam.transform.position).normalized;
+                        cam.transform.rotation = Quaternion.FromToRotation(want, have) * cam.transform.rotation;
+                    }
+                aimed = true;
+            }
             // 2b lid weight: occluding lid edge at the pupil column on the measured contour
             var colX = float.IsNaN(fr.pupilX) ? a.refPupilX : fr.pupilX; float yT = Interp(fr.lidX, fr.lidY, colX);
             void Pose(float w) { st.blinkL = Mathf.Max(0, w); st.upperLidUpL = Mathf.Max(0, -w); st.Apply(); st.head.BakeMesh(baked, false); headCol.sharedMesh = null; headCol.sharedMesh = baked; Physics.SyncTransforms(); }
@@ -287,8 +303,7 @@ public class LashMultiFrameJob : IIrisJob
             // EXPLICIT LID MARGIN (LidMarginStrip): posterior edge = the measured border back-projected onto the globe (touching
             // it), anterior edge 1.36 mm out, joined to the head lid's own edge; lash roots then sit on the anterior edge
             if (strip != null && strip.go != null) UnityEngine.Object.DestroyImmediate(strip.go);
-        st.eye.localScale = eyeScale0; if (cam.usePhysicalProperties) cam.focalLength = fl0; else cam.fieldOfView = fov0; cam.transform.rotation = camRot0; if (imM != null && !string.IsNullOrEmpty(a.irisModel)) { imM.modelPath = irisModel0; imM.Load(); imM.Rebuild(); }
-        foreach (var (ve, v) in veSaved) ve.skyType.Override(v); strip = null; stripCol = null;
+            strip = null; stripCol = null;
             if (a.marginStrip)
             {
                 Material skin = st.head.sharedMaterials[0];
@@ -343,6 +358,15 @@ public class LashMultiFrameJob : IIrisJob
             if (seeds.Count > 0 && strip != null) { var r3 = BuildSeedLashes(lmf, kmf, seeds, a, st, cam, strip); seedInfo = r3; lashes.Clear(); }
             else BuildLashes(lmf, kmf, lashes, a, st, cam, rng, lidRot);
             lashCol.sharedMesh = null; lashCol.sharedMesh = lmf.sharedMesh; Physics.SyncTransforms();
+            // 2c' REFRACTED ANTERIOR CHAMBER (refractIris): the raster cornea is a specular-only surface (HDRP screen-space refraction
+            // darkens and distorts), so the iris, pupil backdrop and limbal wall are drawn at their VIRTUAL IMAGE through the cornea
+            string refrInfo = a.refractIris ? RefractInterior(st, cam) : "off";
+            string eyeProj = "";
+            {   // picture px of the model's (virtual) pupil centre and of the visible limbus centre (axis point at the sclera opening's depth)
+                Vector2 Pic(Vector3 w) { var sp = cam.WorldToScreenPoint(w); return new Vector2(W0 - 1 - sp.x * W0 / a.width, H0 - sp.y * H0 / a.height); }
+                var imQ = st.eye.GetComponentInChildren<IrisMorph>(true);
+                if (imQ != null && imQ.mesh != null) { var pc = Pic(st.eye.TransformPoint(a.refractIris ? new Virt(st, cam).Map(PupilCentreEye(st, imQ)) : PupilCentreEye(st, imQ))); var lc = Pic(st.eye.TransformPoint(new Vector3(0, 0, -13.85f + ShadowMatchJob.DefaultLimbusDepth))); eyeProj = $"pupil {pc.x:F1},{pc.y:F1} limbus {lc.x:F1},{lc.y:F1}"; }
+            }
             // 2d renders: full (lashes) | no lashes | mask
             cam.cullingMask = mainMask; lmr.enabled = true; kmr.enabled = false; Shot(cam, $"{a.outDir}/f{fr.frame:D5}_full.png", a.width, a.height, false);
             lmr.enabled = false; Shot(cam, $"{a.outDir}/f{fr.frame:D5}_nolash.png", a.width, a.height, false);
@@ -362,16 +386,125 @@ public class LashMultiFrameJob : IIrisJob
                 float dep = Mathf.Min((eh2.point - st.eye.position).magnitude / st.eye.lossyScale.x - LidMarginStrip.ScleraR, (eh2.point - st.eye.TransformPoint(new Vector3(0, 0, LidMarginStrip.CorneaZ))).magnitude / st.eye.lossyScale.x - LidMarginStrip.CorneaR), fac = Vector3.Dot(eh2.normal, (cam.transform.position - eh2.point).normalized);
                 edgeD.Add($"[{x:F1},{ym:F1},{Interp(fr.lidX, fr.lidY, x):F1},{dep:F3},{fac:F2},{(stripCol != null && eh2.collider == stripCol ? 1 : 0)}]");   // last: 1 = the strip was hit
             }
-            log.Append((log.Length > 1 ? "," : "") + $"{{\"seed\":{seed},\"squint\":{st.squintL:F0},\"marginResidual\":\"{corrLog}\",\"seeded\":\"{seedInfo}\",\"pupil\":\"{pupInfo}\",\"eyeRenderers\":\"{eyeDbg}\",\"eyeParts\":\"{eyeLog}\",\"camMag\":\"{magInfo}\",\"strip\":\"{stripDbg}\",\"edge\":[{string.Join(",", edgeD)}],\"shapeErr\":{bestErrSh:F1},\"frame\":{fr.frame},\"lidWeight\":{wgt:F2},\"lidTarget\":{yT:F1},\"lidFit\":{yFit:F1},\"gazeX\":{st.gazeX:F2},\"gazeY\":{st.gazeY:F2},\"lashes\":{lashes.Count},\"roots\":[{string.Join(",", rootsPic)}]}}");
+            log.Append((log.Length > 1 ? "," : "") + $"{{\"seed\":{seed},\"squint\":{st.squintL:F0},\"marginResidual\":\"{corrLog}\",\"seeded\":\"{seedInfo}\",\"pupil\":\"{pupInfo}\",\"refract\":\"{refrInfo}\",\"eyeProj\":\"{eyeProj}\",\"eyeRenderers\":\"{eyeDbg}\",\"eyeParts\":\"{eyeLog}\",\"camMag\":\"{magInfo}\",\"strip\":\"{stripDbg}\",\"edge\":[{string.Join(",", edgeD)}],\"shapeErr\":{bestErrSh:F1},\"frame\":{fr.frame},\"lidWeight\":{wgt:F2},\"lidTarget\":{yT:F1},\"lidFit\":{yFit:F1},\"gazeX\":{st.gazeX:F2},\"gazeY\":{st.gazeY:F2},\"lashes\":{lashes.Count},\"roots\":[{string.Join(",", rootsPic)}]}}");
             yield return null;
         }
         a.outDir = outRoot; File.WriteAllText($"{a.outDir}/frames.json", log + "]");
         if (strip != null && strip.go != null) UnityEngine.Object.DestroyImmediate(strip.go);
         UnityEngine.Object.DestroyImmediate(lashGo); UnityEngine.Object.DestroyImmediate(maskGo); foreach (var g in ledGos) UnityEngine.Object.DestroyImmediate(g);
         cam.targetTexture = camRt0; rtCam.Release(); UnityEngine.Object.DestroyImmediate(proxyGo); st.head.shadowCastingMode = headSc0; st.head.enabled = headVis0;
+        // restore the job-level overrides (until 2026-12-22 this block sat INSIDE the frame loop - from 08e873d on, camMag, eyeScale,
+        // irisModel and goggleDark were undone before every frame was rendered: the raw scan's static 3.27 mm pupil was drawn
+        // whatever pupilRmm said, and the sky lit the pupil)
+        st.eye.localScale = eyeScale0; if (cam.usePhysicalProperties) cam.focalLength = fl0; else cam.fieldOfView = fov0; cam.transform.rotation = camRot0; if (imM != null && !string.IsNullOrEmpty(a.irisModel)) { imM.modelPath = irisModel0; imM.Load(); imM.Rebuild(); }
+        foreach (var (ve, v) in veSaved) ve.skyType.Override(v);
+        if (imM != null && imM.mesh != null) { var mfI = imM.GetComponent<MeshFilter>(); if (mfI != null) mfI.sharedMesh = imM.mesh; }   // un-refracted iris back
         ctx.Result($"{{\"dir\":\"{a.outDir}\",\"frames\":{a.frames.Length},\"noShadow\":\"{shadowLog}\",\"casters\":\"{string.Join(" ", UnityEngine.Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None).Where(r => r.enabled && r.shadowCastingMode != ShadowCastingMode.Off).Select(r => r.name).Distinct().Take(40))}\"}}");
     }
 
+    // VIRTUAL IMAGE OF THE ANTERIOR CHAMBER through the cornea, exact for the render camera (2026-12-22). The raster cornea is
+    // specular only, so without this the iris was drawn at its TRUE size and depth: the pupil came out 1.13-1.15x too small
+    // (eyesize_derive.py: raw scan 3.27 mm pupil 204 px straight vs 231 px through the cornea; rendered 205-208). For every
+    // vertex P inside the cornea (IrisMorph, pupil backdrop, the sclera shell's limbal wall) the camera ray that reaches P after
+    // refraction at the cornea front and back (ForwardIris.ThroughCornea: the same scan surfaces and 950 nm indices as the
+    // photon trace and RayValidation) is solved by Newton on its apex-plane aim point, from the camera and from a point 2 mm
+    // to its right; the virtual vertex is the closest approach of the two AIR rays (the virtual image the lens focuses on).
+    // Picture position is exact (the vertex lies on its true camera ray); depth is the virtual depth (DOF, occlusion order).
+    // Vertices no air ray reaches through the cornea (behind the limbus) stay where they are (hidden by the sclera).
+    // Lighting of the virtual iris is NOT refracted (the LED light is not bent): shading approximation, picture geometry exact.
+    static Vector3[] wallSrc; static Mesh wallMesh;
+    // camera-exact virtual image of eye-frame points inside the cornea (see RefractInterior)
+    class Virt
+    {
+        readonly ForwardIris.Eye e; readonly Vector3 C0, C1; public int ok, fail;
+        Vector2 prevA0 = new Vector2(float.NaN, 0), prevA1 = new Vector2(float.NaN, 0); Vector3 prevP;
+        public Virt(HeadRigState st, Camera cam)
+        {
+            e = new ForwardIris.Eye { eye = st.eye, apex = 13.85f, scan = ShadowMatchJob.Scan, irisRmm = st.irisR };
+            float mmW = st.eye.lossyScale.x; C0 = st.eye.InverseTransformPoint(cam.transform.position); C1 = st.eye.InverseTransformPoint(cam.transform.position + cam.transform.right * 2f * mmW);
+        }
+        Vector2 Straight(Vector3 C, Vector3 P) { float tz = (-e.apex - C.z) / (P.z - C.z); return new Vector2(C.x + (P.x - C.x) * tz, C.y + (P.y - C.y) * tz); }
+        bool Err(Vector3 C, Vector3 P, Vector2 A, out Vector2 er, out Vector3 dAir)
+        {
+            er = Vector2.zero; dAir = (new Vector3(A.x, A.y, -e.apex) - C).normalized;
+            if (!ForwardIris.ThroughCornea(e, C, dAir, out var p2, out var d2)) return false;
+            var q = p2 + d2 * ((P.z - p2.z) / d2.z); er = new Vector2(q.x - P.x, q.y - P.y); return true;
+        }
+        bool Aim(Vector3 C, Vector3 P, ref Vector2 prevA, out Vector3 dAir)
+        {
+            dAir = Vector3.zero; var S = Straight(C, P);
+            var A = (!float.IsNaN(prevA.x) && (P - prevP).sqrMagnitude < 0.25f) ? prevA + (S - Straight(C, prevP)) * 0.88f : S * 0.88f;
+            for (int it = 0; it < 25; it++)
+            {
+                if (!Err(C, P, A, out var e0, out dAir)) return false;
+                if (e0.sqrMagnitude < 1e-8f) { prevA = A; return true; }
+                const float h = 1e-3f;
+                if (!Err(C, P, A + new Vector2(h, 0), out var ex, out _) || !Err(C, P, A + new Vector2(0, h), out var ey, out _)) return false;
+                float a11 = (ex.x - e0.x) / h, a21 = (ex.y - e0.y) / h, a12 = (ey.x - e0.x) / h, a22 = (ey.y - e0.y) / h, det = a11 * a22 - a12 * a21;
+                if (Mathf.Abs(det) < 1e-8f) return false;
+                var dA = new Vector2((-e0.x * a22 + e0.y * a12) / det, (-a11 * e0.y + a21 * e0.x) / det);
+                if (dA.magnitude > 1f) dA = dA.normalized; A += dA;
+            }
+            if (Err(C, P, A, out var ef, out dAir) && ef.sqrMagnitude < 1e-6f) { prevA = A; return true; }
+            return false;
+        }
+        public Vector3 Map(Vector3 P)
+        {
+            if (!Aim(C0, P, ref prevA0, out var d0) || !Aim(C1, P, ref prevA1, out var d1)) { fail++; prevP = P; return P; }
+            prevP = P; ok++;
+            // closest approach of the two air lines C0 + d0 s, C1 + d1 t
+            var w = C0 - C1; float b = Vector3.Dot(d0, d1), d = Vector3.Dot(d0, w), f = Vector3.Dot(d1, w), den = 1 - b * b;
+            float s0 = den > 1e-9f ? (b * f - d) / den : Vector3.Dot(P - C0, d0); var V = C0 + d0 * s0;
+            float vz = V.z + e.apex, pz = P.z + e.apex; if (!(vz > 0.3f * pz && vz < 1.2f * pz)) { float t = (-e.apex + 0.8f * pz - C0.z) / d0.z; V = C0 + d0 * t; }   // guard: paraxial 0.8 depth
+            return V;
+        }
+    }
+    // eye-frame pupil centre at the margin depth (mean of IrisMorph's margin ring, un-refracted mesh)
+    static Vector3 PupilCentreEye(HeadRigState st, IrisMorph im)
+    {
+        var src = im.mesh.vertices; int ring = im.NS + 2; float z = 0; for (int i = 0; i < im.NA; i++) z += st.eye.InverseTransformPoint(im.transform.TransformPoint(src[i * ring])).z;
+        return new Vector3(im.centreOffset.x, im.centreOffset.y, z / im.NA);
+    }
+    static string RefractInterior(HeadRigState st, Camera cam)
+    {
+        var vt = new Virt(st, cam); Vector3 Map(Vector3 P) => vt.Map(P);
+        float sumRatio = 0; int nRatio = 0;
+        // 1. iris (IrisMorph's own un-refracted mesh -> a mapped copy on the renderer)
+        var im = st.eye.GetComponentInChildren<IrisMorph>(true); string info = "";
+        if (im != null && im.mesh != null)
+        {
+            var src = im.mesh.vertices; var dst = new Vector3[src.Length]; var tI = im.transform;
+            for (int i = 0; i < src.Length; i++) dst[i] = tI.InverseTransformPoint(st.eye.TransformPoint(Map(st.eye.InverseTransformPoint(tI.TransformPoint(src[i])))));
+            // apparent / true radius at the pupil margin (ring 0 of the front surface, every column)
+            int ring = im.NS + 2;
+            for (int i = 0; i < im.NA; i++) { var p0 = st.eye.InverseTransformPoint(tI.TransformPoint(src[i * ring])); var v0 = st.eye.InverseTransformPoint(tI.TransformPoint(dst[i * ring])); var c2 = im.centreOffset; float rr = (new Vector2(p0.x, p0.y) - c2).magnitude; if (rr > 0.1f) { sumRatio += (new Vector2(v0.x, v0.y) - c2).magnitude / rr; nRatio++; } }
+            var mf = im.GetComponent<MeshFilter>(); var vm = mf.sharedMesh != null && mf.sharedMesh != im.mesh ? mf.sharedMesh : new Mesh { name = "IrisMorph_virtual", indexFormat = IndexFormat.UInt32, hideFlags = HideFlags.DontSave };
+            vm.Clear(); vm.vertices = dst; vm.uv = im.mesh.uv; vm.triangles = im.mesh.triangles; vm.RecalculateNormals(); vm.RecalculateBounds(); mf.sharedMesh = vm;
+            info += $"iris {vt.ok}/{vt.ok + vt.fail} mapped, margin apparent/true {(nRatio > 0 ? sumRatio / nRatio : 0):F4}; ";
+        }
+        // 2. black pupil backdrop, rebuilt at the current pupil (radius max margin + 0.6 mm, 4.6 mm behind the apex) and mapped
+        var bd = st.eye.Find("PupilBackdrop (display only)");
+        if (bd != null && im != null)
+        {
+            float rb = (im.lastR != null && im.lastR.Length > 0 ? im.lastR.Max() : im.pupilRadius) + 0.6f; var V = new List<Vector3> { Vector3.zero }; var T = new List<int>();
+            for (int k = 0; k < 96; k++) { float ph = 2 * Mathf.PI * k / 96; V.Add(new Vector3(rb * Mathf.Cos(ph), rb * Mathf.Sin(ph), 0)); T.AddRange(new[] { 0, 1 + k, 1 + (k + 1) % 96 }); }
+            var bt = bd.transform; int f0 = vt.fail;
+            for (int i = 0; i < V.Count; i++) V[i] = bt.InverseTransformPoint(st.eye.TransformPoint(Map(st.eye.InverseTransformPoint(bt.TransformPoint(V[i])))));
+            var bm = new Mesh { name = "PupilBackdrop_virtual" }; bm.SetVertices(V); bm.SetTriangles(T, 0); bm.RecalculateNormals(); bd.GetComponent<MeshFilter>().sharedMesh = bm;
+            info += $"backdrop r {rb:F2} ({vt.fail - f0} unmapped); ";
+        }
+        // 3. the sclera shell's limbal wall (first 8 x 256 vertices of AnatomicalEye.ScleraShell): inside the cornea, seen through it
+        var scl = st.eye.GetComponentsInChildren<MeshFilter>(true).FirstOrDefault(m => m.name == "ScleraGeo");
+        if (scl != null && scl.sharedMesh != null && scl.sharedMesh.name.StartsWith("AnatomicalSclera"))
+        {
+            if (wallMesh != scl.sharedMesh || wallSrc == null) { wallSrc = scl.sharedMesh.vertices; }
+            var vv = (Vector3[])wallSrc.Clone(); var sT = scl.transform; int f0 = vt.fail, nW = Mathf.Min(8 * 256, vv.Length);
+            for (int i = 0; i < nW; i++) vv[i] = sT.InverseTransformPoint(st.eye.TransformPoint(Map(st.eye.InverseTransformPoint(sT.TransformPoint(wallSrc[i])))));
+            var sm = scl.sharedMesh; sm.vertices = vv; sm.RecalculateNormals(); sm.RecalculateBounds(); wallMesh = sm;
+            info += $"limbal wall {nW - (vt.fail - f0)}/{nW} mapped";
+        }
+        return info;
+    }
     // reflection maps (R channel: lash seen in the corneal mirror, G: lid/skin seen in it, B: Fresnel R x 1000), w x h grid
     static void ReflectionMaps(In a, HeadRigState st, Camera cam, MeshCollider lashCol, MeshCollider headCol, string path)
     {
