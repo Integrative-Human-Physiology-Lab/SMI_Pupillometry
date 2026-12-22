@@ -34,7 +34,7 @@ public class LashMultiFrameJob : IIrisJob
                        curl = { 35f, 35f, 35f, 30f, 20f }, yaw = { -25f, -10f, 0f, 10f, 25f }, lashWidth = { 0.08f, 0.09f, 0.09f, 0.09f, 0.08f };
         public float[] hangFrac = { 0.05f, 0f, 0f, 0.1f, 0.15f };   // measured: segments 1, 4, 5 strands point DOWN in the image (BN, event-gated maps)   // fraction of lashes hanging (take-off drawn ~ -40 deg) per segment
         public float[] squintGrid = { 20f, 40f, 60f, 80f, 100f };
-        public bool reflections = true; public bool marginCorrect = true; public float marginMaxMm = 4f, marginFalloffMm = 4f;   // per-column lid-margin correction (see MarginCorrect)
+        public bool reflections = true; public bool marginStrip = true, stripShadows = true, stripPullUp = true; public bool marginCorrect = false; public float marginMaxMm = 4f, marginFalloffMm = 4f;   // per-column lid-margin correction (see MarginCorrect)
         public bool ledShadows = true, ledRtShadows = true; public string noShadowFrom = "";   // diagnostics: comma list of object-name substrings whose renderers stop casting shadows   // diagnostics: LED shadows off / shadow maps instead of ray tracing
         public float bandDepthMm = 1.2f, alongJitter = 0.45f, lengthJitter = 0.18f, angleJitterDeg = 8f, albedo = 0.05f;
     }
@@ -78,8 +78,8 @@ public class LashMultiFrameJob : IIrisJob
         // the CURRENT (fitted) pose instead, rebuilt every frame (so the lid still shadows the eye)
         var headSc0 = st.head.shadowCastingMode; st.head.shadowCastingMode = ShadowCastingMode.Off;
         var proxyGo = new GameObject("HeadShadowProxy"); proxyGo.transform.SetParent(st.head.transform, false);
-        var pmf = proxyGo.AddComponent<MeshFilter>(); var pmr = proxyGo.AddComponent<MeshRenderer>(); pmr.sharedMaterials = st.head.sharedMaterials; pmr.shadowCastingMode = a.marginCorrect ? ShadowCastingMode.On : ShadowCastingMode.ShadowsOnly; var proxyMesh = new Mesh();
-        bool headVis0 = st.head.enabled; if (a.marginCorrect) st.head.enabled = false;   // the corrected static head is the visible one
+        var pmf = proxyGo.AddComponent<MeshFilter>(); var pmr = proxyGo.AddComponent<MeshRenderer>(); pmr.sharedMaterials = st.head.sharedMaterials; pmr.shadowCastingMode = (a.marginCorrect || a.marginStrip) ? ShadowCastingMode.On : ShadowCastingMode.ShadowsOnly; var proxyMesh = new Mesh();
+        bool headVis0 = st.head.enabled; if (a.marginCorrect || a.marginStrip) st.head.enabled = false;   // the corrected static head is the visible one
         // lash objects: lit (visible) and unlit-white mask copy on its own layer
         var lashGo = new GameObject("LashModel"); lashGo.transform.SetParent(st.transform, false);
         var lmf = lashGo.AddComponent<MeshFilter>(); var lmr = lashGo.AddComponent<MeshRenderer>(); lmr.sharedMaterial = HdrpUtil.Lit(new Color(a.albedo, a.albedo, a.albedo), 0.3f, 0f, true); lmr.shadowCastingMode = ShadowCastingMode.TwoSided;
@@ -89,6 +89,7 @@ public class LashMultiFrameJob : IIrisJob
         var lashCol = lashGo.AddComponent<MeshCollider>();
         var log = new System.Text.StringBuilder("["); refNormalElev = float.NaN; float prevW = -38f;
         var seedList = a.seeds != null && a.seeds.Length > 0 ? a.seeds : new[] { a.seed }; string outRoot = a.outDir;
+        LidMarginStrip.Result strip = null; MeshCollider stripCol = null; string stripDbg = "";
         foreach (var seed in seedList)
         foreach (var fr in a.frames)
         {
@@ -103,9 +104,14 @@ public class LashMultiFrameJob : IIrisJob
             // occluding upper-lid edge at picture column x (current pose): searched upward from below the lid; also returns the hit
             float EdgeAt(float x, out RaycastHit eh)
             {
-                eh = default; var sc = PicToScreen(new Vector2(x, a.refPupilY + 2.2f * a.pxPerMm), a.width, a.height);
+                eh = default;   // scan start: 1.5 mm below the measured contour at this column (a fixed row 2.2 mm below the pupil hit the lower lid near the canthi)
+                var sc = PicToScreen(new Vector2(x, Mathf.Min(a.refPupilY + 2.2f * a.pxPerMm, Interp(fr.lidX, fr.lidY, x) + 1.5f * a.pxPerMm)), a.width, a.height);
                 for (float y = sc.y; y < a.height; y += 0.5f)
-                    if (Physics.Raycast(cam.ScreenPointToRay(new Vector3(sc.x, y, 0)), out var hit, 500f) && hit.collider == headCol) { eh = hit; return (a.height - y) * H0 / a.height; }
+                {   // direct collider rays (Physics.Raycast returned the first collider - a lash in front made the scan skip the lid)
+                    var ry = cam.ScreenPointToRay(new Vector3(sc.x, y, 0)); bool hh = headCol.Raycast(ry, out var hit, 500f);
+                    if (stripCol != null && stripCol.Raycast(ry, out var hs, 500f) && (!hh || hs.distance < hit.distance)) { hit = hs; hh = true; }
+                    if (hh) { eh = hit; return (a.height - y) * H0 / a.height; }
+                }
                 return -1f;
             }
             float LidY(float w) { Pose(w); return EdgeAt(colX, out _); }
@@ -136,6 +142,9 @@ public class LashMultiFrameJob : IIrisJob
             st.squintL = bestSq; wgt = bestW; prevW = wgt; Pose(wgt);
             }
             float yFit = EdgeAt(colX, out _);
+            // a NEW mesh object every frame: rewriting the proxy's vertices in place left HDRP's ray-traced shadow structure on an
+            // earlier frame's geometry (f531 after 8 frames: lower lid / cheek black, mean 16 vs 103 when rendered alone)
+            { var oldPM = proxyMesh; proxyMesh = new Mesh { name = $"HeadProxy_f{fr.frame}" }; pmf.sharedMesh = null; headCol.sharedMesh = null; if (oldPM != null) UnityEngine.Object.DestroyImmediate(oldPM); }
             st.head.BakeMesh(proxyMesh, false);
             string corrLog = "";
             if (a.marginCorrect)
@@ -172,8 +181,59 @@ public class LashMultiFrameJob : IIrisJob
                     proxyMesh.vertices = vv; proxyMesh.RecalculateNormals(); proxyMesh.RecalculateBounds();
                 }
             }
+            if (a.marginStrip && a.stripPullUp)
+            {   // HEAD LID BELOW THE MEASURED BORDER (nasal side): head-proxy vertices projecting up to 3 mm below the border inside the
+                // strip span are rotated UP about the eye centre's horizontal axis (along the eye surface) to 0.1 mm above it, so the
+                // strip's posterior edge is the visible border there too; 2 passes (projection is not linear in the angle)
+                var ht = st.head.transform; var ec = st.eye.position; var axis = st.eye.right; float pxmm = a.pxPerMm;
+                var tp = st.eye.TransformPoint(new Vector3(0, 6f, -10f)); var tq = Quaternion.AngleAxis(1f, axis) * (tp - ec) + ec;
+                float sgnDown = (cam.WorldToScreenPoint(tq).y < cam.WorldToScreenPoint(tp).y) ? 1f : -1f;
+                float pX0 = float.IsNaN(fr.pupilX) ? a.refPupilX : fr.pupilX, half = 1.25f * 6.12f * pxmm; float lx0 = fr.lidX.Min(), lx1 = fr.lidX.Max(); int moved = 0;
+                for (int pass = 0; pass < 2; pass++)
+                {
+                    var vv = proxyMesh.vertices;
+                    for (int i = 0; i < vv.Length; i++)
+                    {
+                        var wp = ht.TransformPoint(vv[i]); float rW = (wp - ec).magnitude; if (rW > 17f * st.eye.lossyScale.x) continue;
+                        if (Vector3.Dot(wp - ec, st.eye.up) < 2f * st.eye.lossyScale.x) continue;   // UPPER lid only (f531: lower-lid vertices near the canthi were pulled up -> torn, black lower lid)
+                        var sp = cam.WorldToScreenPoint(wp); if (sp.z <= 0) continue; float X = W0 - 1 - sp.x * W0 / a.width, Yp = H0 - sp.y * H0 / a.height;
+                        if (Mathf.Abs(X - pX0) > half || X < lx0 || X > lx1) continue;
+                        float below = (Yp - Interp(fr.lidX, fr.lidY, X)) / pxmm; if (below <= 0f || below > 3f) continue;
+                        float ang = -sgnDown * (below + 0.1f) * st.eye.lossyScale.x / rW * Mathf.Rad2Deg;
+                        vv[i] = ht.InverseTransformPoint(Quaternion.AngleAxis(ang, axis) * (wp - ec) + ec); if (pass == 0) moved++;
+                    }
+                    proxyMesh.vertices = vv;
+                }
+                proxyMesh.RecalculateNormals(); proxyMesh.RecalculateBounds(); headCol.sharedMesh = null; headCol.sharedMesh = proxyMesh; Physics.SyncTransforms();
+                corrLog += $"pulledUp{moved}";
+            }
             pmf.sharedMesh = null; pmf.sharedMesh = proxyMesh;
             if (a.marginCorrect) { headCol.sharedMesh = null; headCol.sharedMesh = proxyMesh; Physics.SyncTransforms(); yFit = EdgeAt(colX, out _); }
+            // EXPLICIT LID MARGIN (LidMarginStrip): posterior edge = the measured border back-projected onto the globe (touching
+            // it), anterior edge 1.36 mm out, joined to the head lid's own edge; lash roots then sit on the anterior edge
+            if (strip != null && strip.go != null) UnityEngine.Object.DestroyImmediate(strip.go); strip = null; stripCol = null;
+            if (a.marginStrip)
+            {
+                Material skin = st.head.sharedMaterials[0];
+                if (EdgeAt(colX, out var eh0) >= 0 && eh0.triangleIndex >= 0)
+                {   // the skin material = the submesh the head's edge hit belongs to
+                    var mh = headCol.sharedMesh; int tIdx = eh0.triangleIndex * 3;
+                    for (int sm = 0; sm < mh.subMeshCount; sm++) { var d = mh.GetSubMesh(sm); if (tIdx >= d.indexStart && tIdx < d.indexStart + d.indexCount) { skin = st.head.sharedMaterials[Mathf.Min(sm, st.head.sharedMaterials.Length - 1)]; break; } }
+                }
+                float pX = float.IsNaN(fr.pupilX) ? a.refPupilX : fr.pupilX;
+                strip = LidMarginStrip.Build(cam, st.eye, st.transform, fr.lidX, fr.lidY, pX, 1.25f * 6.12f * a.pxPerMm, a.width, a.height, skin,
+                                             x => EdgeAt(x, out var hx) >= 0 ? hx.point : (Vector3?)null);
+                stripCol = strip.col; yFit = EdgeAt(colX, out _);
+                if (!a.stripShadows && strip.go != null) strip.go.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+                // strip debug: columns, projected P / A at the middle column (picture px), and a direct ray hit on the strip
+                stripDbg = $"n{strip.xs.Count} go{(strip.go != null ? 1 : 0)} eyeScale{st.eye.lossyScale.x:F3}";
+                if (strip.xs.Count > 2)
+                {
+                    int km = strip.xs.Count / 2; var sp = cam.WorldToScreenPoint(strip.P[km]); var sa = cam.WorldToScreenPoint(strip.A[km]); var su = cam.WorldToScreenPoint(strip.U[km]);
+                    var ray = cam.ScreenPointToRay(new Vector3(sp.x, sp.y + 0.3f, 0)); bool hitS = stripCol != null && stripCol.Raycast(ray, out var hsd, 500f);
+                    stripDbg += $" x{strip.xs[km]:F0} Py{H0 - sp.y * H0 / a.height:F1} Ay{H0 - sa.y * H0 / a.height:F1} Uy{H0 - su.y * H0 / a.height:F1} zP{sp.z:F1} hit{(hitS ? 1 : 0)} |P-eye|{(strip.P[km] - st.eye.position).magnitude:F2}";
+                }
+            }
             // lid rotation from the fitted blink weight relative to the first (open) frame: 0 on open frames (|dw| < 15), else
             // ~0.55 deg per weight unit (eye_blink_2 100 ~ a closed lid, ~55 deg rotation of the margin)
             if (float.IsNaN(refNormalElev)) refNormalElev = wgt;
@@ -189,11 +249,14 @@ public class LashMultiFrameJob : IIrisJob
                 {
                     float x = xa + (k + 0.5f + a.alongJitter * (float)(rng.NextDouble() * 2 - 1)) * step; float y = Interp(fr.lidX, fr.lidY, x) - 1.5f;
                     var sc = PicToScreen(new Vector2(x, y), a.width, a.height);
-                    if (EdgeAt(x, out var hit) < 0) { rng.NextDouble(); rng.NextDouble(); continue; }   // root on the model lid's own margin at this column
+                    Vector3 rp, rn;
+                    if (strip != null && LidMarginStrip.AnteriorAt(strip, cam, x, out rp, out rn)) { }   // root on the strip's anterior edge (lash line)
+                    else if (EdgeAt(x, out var hit) >= 0) { rp = hit.point; rn = hit.normal; }            // outside the fissure: the head lid's own edge
+                    else { rng.NextDouble(); rng.NextDouble(); continue; }
                     // follicle band: inward across the margin = toward the eye (eye-frame +z) projected on the lid surface
-                    var inward = Vector3.ProjectOnPlane(st.eye.TransformDirection(Vector3.forward), hit.normal).normalized;
-                    var root = hit.point + inward * (a.bandDepthMm * (float)rng.NextDouble()) * st.eye.lossyScale.x;
-                    lashes.Add((root, hit.normal, s, (float)rng.NextDouble()));
+                    var inward = Vector3.ProjectOnPlane(st.eye.TransformDirection(Vector3.forward), rn).normalized;
+                    var root = rp + inward * (a.bandDepthMm * (float)rng.NextDouble()) * st.eye.lossyScale.x;
+                    lashes.Add((root, rn, s, (float)rng.NextDouble()));
                 }
             }
             BuildLashes(lmf, kmf, lashes, a, st, cam, rng, lidRot); lashCol.sharedMesh = null; lashCol.sharedMesh = lmf.sharedMesh; Physics.SyncTransforms();
@@ -206,10 +269,21 @@ public class LashMultiFrameJob : IIrisJob
             // separately) on a coarse grid over the cornea
             if (a.reflections) ReflectionMaps(a, st, cam, lashCol, headCol, $"{a.outDir}/f{fr.frame:D5}_refl.png");
             var rootsPic = lashes.Select(l => { var sp = cam.WorldToScreenPoint(l.root); return $"[{W0 - 1 - sp.x * W0 / a.width:F1},{H0 - sp.y * H0 / a.height:F1},{l.seg}]"; });
-            log.Append((log.Length > 1 ? "," : "") + $"{{\"seed\":{seed},\"squint\":{st.squintL:F0},\"marginResidual\":\"{corrLog}\",\"shapeErr\":{bestErrSh:F1},\"frame\":{fr.frame},\"lidWeight\":{wgt:F2},\"lidTarget\":{yT:F1},\"lidFit\":{yFit:F1},\"gazeX\":{st.gazeX:F2},\"gazeY\":{st.gazeY:F2},\"lashes\":{lashes.Count},\"roots\":[{string.Join(",", rootsPic)}]}}");
+            // EDGE DIAGNOSTIC: per column the model's occluding edge (picture px), the hit point's height above the globe
+            // (|p - eye centre| / scale - 12 mm: ~0 = posterior margin on the globe, > ~1 = anterior lid / skin) and the hit
+            // normal's facing (dot with the direction to the camera)
+            var edgeD = new List<string>();
+            for (int c = 0; c <= 48; c++)
+            {
+                float x = Mathf.Lerp(fr.lidX.Min(), fr.lidX.Max(), c / 48f), ym = EdgeAt(x, out var eh2); if (ym < 0) continue;
+                float dep = Mathf.Min((eh2.point - st.eye.position).magnitude / st.eye.lossyScale.x - LidMarginStrip.ScleraR, (eh2.point - st.eye.TransformPoint(new Vector3(0, 0, LidMarginStrip.CorneaZ))).magnitude / st.eye.lossyScale.x - LidMarginStrip.CorneaR), fac = Vector3.Dot(eh2.normal, (cam.transform.position - eh2.point).normalized);
+                edgeD.Add($"[{x:F1},{ym:F1},{Interp(fr.lidX, fr.lidY, x):F1},{dep:F3},{fac:F2},{(stripCol != null && eh2.collider == stripCol ? 1 : 0)}]");   // last: 1 = the strip was hit
+            }
+            log.Append((log.Length > 1 ? "," : "") + $"{{\"seed\":{seed},\"squint\":{st.squintL:F0},\"marginResidual\":\"{corrLog}\",\"strip\":\"{stripDbg}\",\"edge\":[{string.Join(",", edgeD)}],\"shapeErr\":{bestErrSh:F1},\"frame\":{fr.frame},\"lidWeight\":{wgt:F2},\"lidTarget\":{yT:F1},\"lidFit\":{yFit:F1},\"gazeX\":{st.gazeX:F2},\"gazeY\":{st.gazeY:F2},\"lashes\":{lashes.Count},\"roots\":[{string.Join(",", rootsPic)}]}}");
             yield return null;
         }
         a.outDir = outRoot; File.WriteAllText($"{a.outDir}/frames.json", log + "]");
+        if (strip != null && strip.go != null) UnityEngine.Object.DestroyImmediate(strip.go);
         UnityEngine.Object.DestroyImmediate(lashGo); UnityEngine.Object.DestroyImmediate(maskGo); foreach (var g in ledGos) UnityEngine.Object.DestroyImmediate(g);
         cam.targetTexture = camRt0; rtCam.Release(); UnityEngine.Object.DestroyImmediate(proxyGo); st.head.shadowCastingMode = headSc0; st.head.enabled = headVis0;
         ctx.Result($"{{\"dir\":\"{a.outDir}\",\"frames\":{a.frames.Length},\"noShadow\":\"{shadowLog}\",\"casters\":\"{string.Join(" ", UnityEngine.Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None).Where(r => r.enabled && r.shadowCastingMode != ShadowCastingMode.Off).Select(r => r.name).Distinct().Take(40))}\"}}");

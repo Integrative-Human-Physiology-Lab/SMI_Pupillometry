@@ -82,7 +82,7 @@ for i in sorted(keep):
     Lg = np.log(cv2.GaussianBlur(g[y0:y1, x0:x1].astype(np.float32), (0, 0), 1.2) + 12.0); lgm = np.hypot(cv2.Sobel(Lg, cv2.CV_32F, 1, 0, ksize=3), cv2.Sobel(Lg, cv2.CV_32F, 0, 1, ksize=3))
     src = "auto"; lid = None
     if i in refs:
-        pts = refs[i]; lid = np.polyfit(pts[:, 0], pts[:, 1], 2); src = "gui"
+        pts = refs[i]; lid = np.polyfit(pts[:, 0] - X0, pts[:, 1], 2); src = "gui"   # GUI clicks are FULL-frame x (vertex at x~834 for pupil ~801 full) -> picture x
     elif p is not None:
         c, n, _ = lid_margin.detect(g, cx, cy, rp); lid = c if (c is not None and n >= 12) else None; src = "auto_open" if lid is not None else src
     if lid is None:   # blink / failed: lowest strong dark ridge per column within the eye span

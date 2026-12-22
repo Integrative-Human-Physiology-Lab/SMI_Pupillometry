@@ -177,7 +177,10 @@ public static class AnatomicalPreviewKeeper
 
 public class AnatomicalSceneJob : IIrisJob
 {
-    [System.Serializable] class In { public float cdNasal = 345f, cdTemporal = 150f; public string scenePath = "Assets/Scenes/SMI_Head_Rig_Anatomical.unity"; }
+    [System.Serializable] class In { public float cdNasal = 345f, cdTemporal = 150f; public string scenePath = "Assets/Scenes/SMI_Head_Rig_Anatomical.unity";
+        // LID MARGIN STRIP (the lid touching the globe): the reference frame's measured border (picture px; BN f531 = Valentin's
+        // spline through his clicks) + pupil column + px/mm; empty borderX = no strip
+        public float[] borderX = new float[0], borderY = new float[0]; public float pupilX = 594f, pxPerMm = 66.8f; public string screenshot = ""; }
     public string Kind => "anatomical_scene";
     public System.Collections.IEnumerator Run(JobContext ctx)
     {
@@ -207,8 +210,35 @@ public class AnatomicalSceneJob : IIrisJob
         var ledInfo = string.Join(";", Object.FindObjectsByType<Light>(FindObjectsInactive.Include, FindObjectsSortMode.None).Where(L => L.name.StartsWith("LED_")).Select(L => {
             L.gameObject.SetActive(true); L.enabled = true; L.transform.rotation = Quaternion.LookRotation(st.eye.TransformPoint(new Vector3(0, 0, -13.85f)) - L.transform.position);
             L.lightUnit = UnityEngine.Rendering.LightUnit.Candela; L.intensity = L.name.Contains("nasal") ? a.cdNasal : a.cdTemporal; return $"{L.name} {L.intensity:F0} cd"; }));
+        string stripInfo = "none";
+        if (a.borderX != null && a.borderX.Length >= 4)
+        {
+            var old = GameObject.Find("LidMarginStrip"); if (old != null) Object.DestroyImmediate(old);
+            var cam = st.virtualCam; var rt0 = cam.targetTexture; var rtS = new RenderTexture(1451, 1080, 24); cam.targetTexture = rtS;
+            var baked = new Mesh(); st.head.BakeMesh(baked, false); var tmpGo = new GameObject("tmpHeadCol"); tmpGo.transform.SetPositionAndRotation(st.head.transform.position, st.head.transform.rotation); tmpGo.transform.localScale = st.head.transform.lossyScale;
+            var hc = tmpGo.AddComponent<MeshCollider>(); hc.sharedMesh = baked; Physics.SyncTransforms();
+            System.Func<float, Vector3?> headEdge = x => {
+                float yb = LidMarginStrip.Interp(a.borderX, a.borderY, x) + 1.5f * a.pxPerMm;
+                for (float y = yb; y > yb - 6f * a.pxPerMm; y -= 1f) { var sc = LidMarginStrip.PicToScreen(new Vector2(x, y), 1451, 1080); if (hc.Raycast(cam.ScreenPointToRay(new Vector3(sc.x, sc.y, 0)), out var h, 500f)) return h.point; }
+                return null; };
+            var R = LidMarginStrip.Build(cam, st.eye, st.transform, a.borderX, a.borderY, a.pupilX, 1.25f * 6.12f * a.pxPerMm, 1451, 1080, st.head.sharedMaterials[0], headEdge);
+            Object.DestroyImmediate(tmpGo); cam.targetTexture = rt0; rtS.Release();
+            if (R.go != null)
+            {   // persist the strip mesh as an asset so the saved scene keeps it; no collider in the scene
+                Object.DestroyImmediate(R.col); var mf = R.go.GetComponent<MeshFilter>(); System.IO.Directory.CreateDirectory("Assets/IrisModel/HeadRig/Generated");
+                string ap = "Assets/IrisModel/HeadRig/Generated/LidMarginStrip_ref.asset"; AssetDatabase.DeleteAsset(ap); AssetDatabase.CreateAsset(mf.sharedMesh, ap); AssetDatabase.SaveAssets();
+                stripInfo = $"{R.xs.Count} columns";
+            }
+        }
         var scene = EditorSceneManager.GetActiveScene();
         bool ok = EditorSceneManager.SaveScene(scene, a.scenePath, true);
+        if (!string.IsNullOrEmpty(a.screenshot))
+        {   // camera view (the rig's virtual camera, 1451 x 1080) of the saved scene
+            var cam = st.virtualCam; var rt0 = cam.targetTexture; var rtS = new RenderTexture(1451, 1080, 24, RenderTextureFormat.ARGB32); cam.targetTexture = rtS;
+            for (int i = 0; i < 4; i++) cam.Render();
+            var prev = RenderTexture.active; RenderTexture.active = rtS; var tex = new Texture2D(1451, 1080, TextureFormat.RGB24, false); tex.ReadPixels(new Rect(0, 0, 1451, 1080), 0, 0); tex.Apply(); RenderTexture.active = prev;
+            System.IO.File.WriteAllBytes(a.screenshot, tex.EncodeToPNG()); cam.targetTexture = rt0; rtS.Release(); Object.DestroyImmediate(tex);
+        }
         var im = st.eye.GetComponentInChildren<IrisMorph>(true); string morphInfo = im != null ? $"{im.modelPath} r {im.pupilRadius:F2}" : "none";
         // cutaway snapshots of the same eye (section plane through the pupil centre; half removed): 3/4 view and side view
         string dir = "D:/Komisaruk_Lab/Iris Study/UNITY_RENDERS/anatomy"; System.IO.Directory.CreateDirectory(dir);
@@ -225,7 +255,7 @@ public class AnatomicalSceneJob : IIrisJob
             System.IO.File.WriteAllBytes($"{dir}/{nm}.png", tex.EncodeToPNG()); cam.targetTexture = null; rt.Release(); Object.DestroyImmediate(go);
         }
         SectionView.Off();
-        ctx.Result($"{{\"scene\":\"{a.scenePath}\",\"saved\":{(ok ? "true" : "false")},\"morph\":\"{morphInfo}\",\"leds\":\"{ledInfo}\"}}");
+        ctx.Result($"{{\"scene\":\"{a.scenePath}\",\"saved\":{(ok ? "true" : "false")},\"strip\":\"{stripInfo}\",\"morph\":\"{morphInfo}\",\"leds\":\"{ledInfo}\"}}");
     }
 }
 
