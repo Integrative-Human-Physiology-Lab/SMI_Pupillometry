@@ -36,7 +36,7 @@ public class LashMultiFrameJob : IIrisJob
                        curl = { 35f, 35f, 35f, 30f, 20f }, yaw = { -25f, -10f, 0f, 10f, 25f }, lashWidth = { 0.08f, 0.09f, 0.09f, 0.09f, 0.08f };
         public float[] hangFrac = { 0.05f, 0f, 0f, 0.1f, 0.15f };   // measured: segments 1, 4, 5 strands point DOWN in the image (BN, event-gated maps)   // fraction of lashes hanging (take-off drawn ~ -40 deg) per segment
         public float[] squintGrid = { 20f, 40f, 60f, 80f, 100f };
-        public bool anatomicalEye = true; public string irisTexture = ""; public string hideRenderers = ""; public string irisModel = ""; public float eyeScale = 1f; public bool goggleDark = false; public SeedLash[] seedLashes = new SeedLash[0]; public float seedWidthMm = 0.09f, seedTakeoffDeg = 20f; public bool reflections = true; public bool marginStrip = true, stripShadows = true, stripPullUp = true; public bool marginCorrect = false; public float marginMaxMm = 4f, marginFalloffMm = 4f;   // per-column lid-margin correction (see MarginCorrect)
+        public float camMag = 1f, irisBase = 0.5f; public bool anatomicalEye = true; public string irisTexture = ""; public string hideRenderers = ""; public string irisModel = ""; public float eyeScale = 1f; public bool goggleDark = false; public SeedLash[] seedLashes = new SeedLash[0]; public float seedWidthMm = 0.09f, seedTakeoffDeg = 20f; public bool reflections = true; public bool marginStrip = true, stripShadows = true, stripPullUp = true; public bool marginCorrect = false; public float marginMaxMm = 4f, marginFalloffMm = 4f;   // per-column lid-margin correction (see MarginCorrect)
         public bool ledShadows = true, ledRtShadows = true; public string noShadowFrom = "";   // diagnostics: comma list of object-name substrings whose renderers stop casting shadows   // diagnostics: LED shadows off / shadow maps instead of ray tracing
         public float bandDepthMm = 1.2f, alongJitter = 0.45f, lengthJitter = 0.18f, angleJitterDeg = 8f, albedo = 0.05f;
     }
@@ -56,6 +56,19 @@ public class LashMultiFrameJob : IIrisJob
             foreach (var prof in new[] { vol.sharedProfile, vol.HasInstantiatedProfile() ? vol.profile : null })
                 if (prof != null && prof.TryGet<PathTracing>(out var pt)) { pt.enable.Override(false); pt.active = false; }
         st.dofOn = a.dof; st.fNumber = a.fNumber; st.focusMm = a.focusMm; st.Apply();
+        // CAMERA MAGNIFICATION (2026-12-22): the rig camera magnified ~13 % too little vs BN (population limbus 6.0 +- 0.25 mm prior
+        // -> 65.1 px/mm; thin-lens f 12 mm at 60-70 mm -> 68.3, agrees within 4.9 %). camMag narrows the field of view by that
+        // factor and re-aims the camera so the eye apex keeps its picture position. Restored at the end.
+        float fov0 = cam.fieldOfView, fl0 = cam.focalLength; var camRot0 = cam.transform.rotation; string magInfo = "";
+        if (a.camMag > 0f && Mathf.Abs(a.camMag - 1f) > 1e-4f)
+        {
+            var apexW = st.eye.TransformPoint(new Vector3(0, 0, -13.85f)); var sp0 = cam.WorldToViewportPoint(apexW);
+            if (cam.usePhysicalProperties) cam.focalLength = fl0 * a.camMag;   // physical camera: the FOV follows focal length / sensor (setting fieldOfView did nothing)
+            else cam.fieldOfView = 2f * Mathf.Atan(Mathf.Tan(fov0 * 0.5f * Mathf.Deg2Rad) / a.camMag) * Mathf.Rad2Deg;
+            magInfo = $"physical {cam.usePhysicalProperties} focal {fl0:F2}->{cam.focalLength:F2} mm fov {fov0:F2}->{cam.fieldOfView:F2}";
+            var want = cam.ViewportPointToRay(new Vector3(sp0.x, sp0.y, 0)).direction; var have = (apexW - cam.transform.position).normalized;
+            cam.transform.rotation = Quaternion.FromToRotation(want, have) * cam.transform.rotation;
+        }
         // EYE SCALE (ratio to BN's limbus, no absolute mm: no checkerboard) and the IRIS MODEL (a person IrisMorph with a pupil
         // range) - restored at the end of the job
         var eyeScale0 = st.eye.localScale; if (a.eyeScale > 0f && Mathf.Abs(a.eyeScale - 1f) > 1e-4f) st.eye.localScale = eyeScale0 * a.eyeScale;
@@ -72,7 +85,7 @@ public class LashMultiFrameJob : IIrisJob
             if (imA != null && !string.IsNullOrEmpty(a.irisTexture) && File.Exists(a.irisTexture))
             {
                 var mrA = imA.GetComponent<MeshRenderer>(); var tx = new Texture2D(2, 2, TextureFormat.RGBA32, true) { name = Path.GetFileName(a.irisTexture) }; tx.LoadImage(File.ReadAllBytes(a.irisTexture));
-                var mA = new Material(mrA.sharedMaterial) { name = "IrisStroma" }; mA.SetTexture("_BaseColorMap", tx); HDMaterial.ValidateMaterial(mA); mrA.sharedMaterial = mA;
+                var mA = new Material(mrA.sharedMaterial) { name = "IrisStroma" }; mA.SetTexture("_BaseColorMap", tx); mA.SetColor("_BaseColor", new Color(a.irisBase, a.irisBase, a.irisBase, 1f)); HDMaterial.ValidateMaterial(mA); mrA.sharedMaterial = mA;
             }
             foreach (var r0 in st.eye.GetComponentsInChildren<MeshRenderer>(true)) if (r0.name == "IrisGeo" || r0.name == "PupilGeo") r0.enabled = false;
             // CORNEA: specular only. The preview glaze is a transparent WHITE diffuse (albedo 0.95 at 5 % opacity): lit by the LEDs it
@@ -274,7 +287,7 @@ public class LashMultiFrameJob : IIrisJob
             // EXPLICIT LID MARGIN (LidMarginStrip): posterior edge = the measured border back-projected onto the globe (touching
             // it), anterior edge 1.36 mm out, joined to the head lid's own edge; lash roots then sit on the anterior edge
             if (strip != null && strip.go != null) UnityEngine.Object.DestroyImmediate(strip.go);
-        st.eye.localScale = eyeScale0; if (imM != null && !string.IsNullOrEmpty(a.irisModel)) { imM.modelPath = irisModel0; imM.Load(); imM.Rebuild(); }
+        st.eye.localScale = eyeScale0; if (cam.usePhysicalProperties) cam.focalLength = fl0; else cam.fieldOfView = fov0; cam.transform.rotation = camRot0; if (imM != null && !string.IsNullOrEmpty(a.irisModel)) { imM.modelPath = irisModel0; imM.Load(); imM.Rebuild(); }
         foreach (var (ve, v) in veSaved) ve.skyType.Override(v); strip = null; stripCol = null;
             if (a.marginStrip)
             {
@@ -349,7 +362,7 @@ public class LashMultiFrameJob : IIrisJob
                 float dep = Mathf.Min((eh2.point - st.eye.position).magnitude / st.eye.lossyScale.x - LidMarginStrip.ScleraR, (eh2.point - st.eye.TransformPoint(new Vector3(0, 0, LidMarginStrip.CorneaZ))).magnitude / st.eye.lossyScale.x - LidMarginStrip.CorneaR), fac = Vector3.Dot(eh2.normal, (cam.transform.position - eh2.point).normalized);
                 edgeD.Add($"[{x:F1},{ym:F1},{Interp(fr.lidX, fr.lidY, x):F1},{dep:F3},{fac:F2},{(stripCol != null && eh2.collider == stripCol ? 1 : 0)}]");   // last: 1 = the strip was hit
             }
-            log.Append((log.Length > 1 ? "," : "") + $"{{\"seed\":{seed},\"squint\":{st.squintL:F0},\"marginResidual\":\"{corrLog}\",\"seeded\":\"{seedInfo}\",\"pupil\":\"{pupInfo}\",\"eyeRenderers\":\"{eyeDbg}\",\"eyeParts\":\"{eyeLog}\",\"strip\":\"{stripDbg}\",\"edge\":[{string.Join(",", edgeD)}],\"shapeErr\":{bestErrSh:F1},\"frame\":{fr.frame},\"lidWeight\":{wgt:F2},\"lidTarget\":{yT:F1},\"lidFit\":{yFit:F1},\"gazeX\":{st.gazeX:F2},\"gazeY\":{st.gazeY:F2},\"lashes\":{lashes.Count},\"roots\":[{string.Join(",", rootsPic)}]}}");
+            log.Append((log.Length > 1 ? "," : "") + $"{{\"seed\":{seed},\"squint\":{st.squintL:F0},\"marginResidual\":\"{corrLog}\",\"seeded\":\"{seedInfo}\",\"pupil\":\"{pupInfo}\",\"eyeRenderers\":\"{eyeDbg}\",\"eyeParts\":\"{eyeLog}\",\"camMag\":\"{magInfo}\",\"strip\":\"{stripDbg}\",\"edge\":[{string.Join(",", edgeD)}],\"shapeErr\":{bestErrSh:F1},\"frame\":{fr.frame},\"lidWeight\":{wgt:F2},\"lidTarget\":{yT:F1},\"lidFit\":{yFit:F1},\"gazeX\":{st.gazeX:F2},\"gazeY\":{st.gazeY:F2},\"lashes\":{lashes.Count},\"roots\":[{string.Join(",", rootsPic)}]}}");
             yield return null;
         }
         a.outDir = outRoot; File.WriteAllText($"{a.outDir}/frames.json", log + "]");
