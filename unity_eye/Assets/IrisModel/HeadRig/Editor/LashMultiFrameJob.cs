@@ -20,7 +20,7 @@ using UnityEngine.Rendering.HighDefinition;
 
 public class LashMultiFrameJob : IIrisJob
 {
-    [Serializable] public class Frame { public int frame; public float pupilX, pupilY; public float[] lidX, lidY; public float squint = -1f, weight = -999f; }   // squint/weight >= given: lid pose fixed (no refit)
+    [Serializable] public class Frame { public int frame; public float pupilX, pupilY; public float[] lidX, lidY; public float squint = -1f, weight = -999f; public float pupilRmm = -1f; }   // pupilRmm > 0: per-frame TRUE pupil radius (IrisMorph)   // squint/weight >= given: lid pose fixed (no refit)
     // a detected real lash (strands3): picture-px polyline from the ROOT (on the lash line) outward
     [Serializable] public class SeedLash { public int frame; public float[] x, y; }
     [Serializable] public class In
@@ -36,7 +36,7 @@ public class LashMultiFrameJob : IIrisJob
                        curl = { 35f, 35f, 35f, 30f, 20f }, yaw = { -25f, -10f, 0f, 10f, 25f }, lashWidth = { 0.08f, 0.09f, 0.09f, 0.09f, 0.08f };
         public float[] hangFrac = { 0.05f, 0f, 0f, 0.1f, 0.15f };   // measured: segments 1, 4, 5 strands point DOWN in the image (BN, event-gated maps)   // fraction of lashes hanging (take-off drawn ~ -40 deg) per segment
         public float[] squintGrid = { 20f, 40f, 60f, 80f, 100f };
-        public SeedLash[] seedLashes = new SeedLash[0]; public float seedWidthMm = 0.09f, seedTakeoffDeg = 20f; public bool reflections = true; public bool marginStrip = true, stripShadows = true, stripPullUp = true; public bool marginCorrect = false; public float marginMaxMm = 4f, marginFalloffMm = 4f;   // per-column lid-margin correction (see MarginCorrect)
+        public bool anatomicalEye = true; public string irisTexture = ""; public string hideRenderers = ""; public string irisModel = ""; public float eyeScale = 1f; public bool goggleDark = false; public SeedLash[] seedLashes = new SeedLash[0]; public float seedWidthMm = 0.09f, seedTakeoffDeg = 20f; public bool reflections = true; public bool marginStrip = true, stripShadows = true, stripPullUp = true; public bool marginCorrect = false; public float marginMaxMm = 4f, marginFalloffMm = 4f;   // per-column lid-margin correction (see MarginCorrect)
         public bool ledShadows = true, ledRtShadows = true; public string noShadowFrom = "";   // diagnostics: comma list of object-name substrings whose renderers stop casting shadows   // diagnostics: LED shadows off / shadow maps instead of ray tracing
         public float bandDepthMm = 1.2f, alongJitter = 0.45f, lengthJitter = 0.18f, angleJitterDeg = 8f, albedo = 0.05f;
     }
@@ -56,6 +56,54 @@ public class LashMultiFrameJob : IIrisJob
             foreach (var prof in new[] { vol.sharedProfile, vol.HasInstantiatedProfile() ? vol.profile : null })
                 if (prof != null && prof.TryGet<PathTracing>(out var pt)) { pt.enable.Override(false); pt.active = false; }
         st.dofOn = a.dof; st.fNumber = a.fNumber; st.focusMm = a.focusMm; st.Apply();
+        // EYE SCALE (ratio to BN's limbus, no absolute mm: no checkerboard) and the IRIS MODEL (a person IrisMorph with a pupil
+        // range) - restored at the end of the job
+        var eyeScale0 = st.eye.localScale; if (a.eyeScale > 0f && Mathf.Abs(a.eyeScale - 1f) > 1e-4f) st.eye.localScale = eyeScale0 * a.eyeScale;
+        var imM = st.eye.GetComponentInChildren<IrisMorph>(true); string irisModel0 = imM != null ? imM.modelPath : "";
+        if (imM != null && !string.IsNullOrEmpty(a.irisModel)) { imM.modelPath = a.irisModel; imM.Load(); imM.Rebuild(); }
+        // ANATOMICAL EYE exactly as the scene builds it (AnatomicalEye.PreviewLook: old PupilGeo off, black pupil backdrop, scan
+        // cornea raster settings) + a stroma-only iris texture (pupil and limbus come from geometry). Until 2026-12-22 the job
+        // rendered the old rig eye's grey PupilGeo disc and the BN-photo iris texture with its painted pupil / limbus ring.
+        string eyeLog = "";
+        if (a.anatomicalEye)
+        {
+            AnatomicalEye.PreviewLook(st);
+            var imA = st.eye.GetComponentInChildren<IrisMorph>(true);
+            if (imA != null && !string.IsNullOrEmpty(a.irisTexture) && File.Exists(a.irisTexture))
+            {
+                var mrA = imA.GetComponent<MeshRenderer>(); var tx = new Texture2D(2, 2, TextureFormat.RGBA32, true) { name = Path.GetFileName(a.irisTexture) }; tx.LoadImage(File.ReadAllBytes(a.irisTexture));
+                var mA = new Material(mrA.sharedMaterial) { name = "IrisStroma" }; mA.SetTexture("_BaseColorMap", tx); HDMaterial.ValidateMaterial(mA); mrA.sharedMaterial = mA;
+            }
+            foreach (var r0 in st.eye.GetComponentsInChildren<MeshRenderer>(true)) if (r0.name == "IrisGeo" || r0.name == "PupilGeo") r0.enabled = false;
+            // CORNEA: specular only. The preview glaze is a transparent WHITE diffuse (albedo 0.95 at 5 % opacity): lit by the LEDs it
+            // veiled the pupil (grey 46 with it, 0 without). A clear cornea has no diffuse reflectance: base colour black, opacity 0,
+            // smooth -> only the Fresnel specular remains (HDRP dielectric F0 0.04; cornea ((1.376-1)/2.376)^2 = 0.025)
+            foreach (var t0 in st.eye.GetComponentsInChildren<Transform>(true))
+            {
+                if (t0.name != "cornea_front" && t0.name != "CorneaConic") continue; var r0 = t0.GetComponent<MeshRenderer>(); if (r0 == null) continue;
+                var cg = HdrpUtil.Lit(new Color(0f, 0f, 0f, 0f), 0.97f); cg.name = "CorneaSpecularOnly";
+                HDMaterial.SetSurfaceType(cg, true); cg.SetFloat("_RefractionModel", 0f); cg.SetFloat("_DoubleSidedEnable", 0f); HDMaterial.ValidateMaterial(cg);
+                r0.sharedMaterial = cg; r0.shadowCastingMode = ShadowCastingMode.Off;
+            }
+        }
+        {   // ONE-EYE GUARD: list the eye's renderers; fail loudly if an old-eye part is still drawn or the iris is not exactly one
+            var rs = st.eye.GetComponentsInChildren<Renderer>(true).Where(r0 => r0.enabled && r0.gameObject.activeInHierarchy).ToList();
+            eyeLog = string.Join(", ", rs.Select(r0 => r0.name)); int nIris = rs.Count(r0 => r0.GetComponent<IrisMorph>() != null || r0.name == "IrisGeo");
+            bool oldDrawn = rs.Any(r0 => r0.name == "PupilGeo" || r0.name == "IrisGeo");
+            Debug.Log("[lash_multiframe] eye renderers: " + eyeLog);
+            if (a.anatomicalEye && (oldDrawn || nIris != 1)) throw new Exception($"ONE-EYE GUARD: expected exactly one anatomical iris and no old eye parts, got iris {nIris}, old {oldDrawn}: {eyeLog}");
+        }
+        // GOGGLE-DARK environment: inside the SMI goggles the eye sees unlit goggle interior, so no sky light / sky reflection in the
+        // cornea (the default HDRP sky lit the pupil backdrop and mirrored in the cornea: pupil grey 34 vs BN 15)
+        var veSaved = new List<(UnityEngine.Rendering.HighDefinition.VisualEnvironment, int)>();
+        if (a.goggleDark)
+            foreach (var vol in UnityEngine.Object.FindObjectsByType<Volume>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                foreach (var prof in new[] { vol.sharedProfile, vol.HasInstantiatedProfile() ? vol.profile : null })
+                {
+                    if (prof == null) continue;
+                    if (!prof.TryGet<UnityEngine.Rendering.HighDefinition.VisualEnvironment>(out var ve)) ve = prof.Add<UnityEngine.Rendering.HighDefinition.VisualEnvironment>();
+                    veSaved.Add((ve, ve.skyType.value)); ve.skyType.Override(0);
+                }
         // the rig job leaves no LED lights when it renders no variants: the two LEDs at their fitted positions, apex-aimed
         // point emitters (1.4 mm) at the fitted powers, ray-traced shadows (lash shadows on the eye)
         var ledGos = new List<GameObject>();
@@ -91,6 +139,7 @@ public class LashMultiFrameJob : IIrisJob
         var lashCol = lashGo.AddComponent<MeshCollider>();
         var log = new System.Text.StringBuilder("["); refNormalElev = float.NaN; float prevW = -38f;
         var seedList = a.seeds != null && a.seeds.Length > 0 ? a.seeds : new[] { a.seed }; string outRoot = a.outDir;
+        string eyeDbg = "";
         LidMarginStrip.Result strip = null; MeshCollider stripCol = null; string stripDbg = ""; Material marginMat = null;
         foreach (var seed in seedList)
         foreach (var fr in a.frames)
@@ -100,6 +149,16 @@ public class LashMultiFrameJob : IIrisJob
             float dxmm = (fr.pupilX - a.refPupilX) / a.pxPerMm, dymm = (fr.pupilY - a.refPupilY) / a.pxPerMm;
             if (!float.IsNaN(fr.pupilX)) { st.gazeX = Mathf.Asin(Mathf.Clamp(dxmm / 10.5f, -0.9f, 0.9f)) * Mathf.Rad2Deg; st.gazeY = -Mathf.Asin(Mathf.Clamp(dymm / 10.5f, -0.9f, 0.9f)) * Mathf.Rad2Deg; }
             st.squintL = sq0; st.Apply();
+            string pupInfo = "";
+            if (!string.IsNullOrEmpty(a.hideRenderers))   // DIAGNOSTIC: disable renderers by exact name (comma list)
+                foreach (var rh in UnityEngine.Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None)) if (a.hideRenderers.Split(',').Contains(rh.name)) rh.enabled = false;
+            if (eyeDbg == "")
+            {   // which renderers make the eye: enabled renderers whose bounds come within 16 mm of the eye centre (path, lossy scale)
+                string Path_(Transform t) { var q = t.name; while (t.parent != null) { t = t.parent; q = t.name + "/" + q; } return q; }
+                eyeDbg = string.Join(" | ", UnityEngine.Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None).Where(r => r.enabled && r.gameObject.activeInHierarchy && r.bounds.SqrDistance(st.eye.position) < 16f * 16f)
+                    .Select(r => $"{Path_(r.transform)} [{r.GetType().Name}] s{r.transform.lossyScale.x:F2}").Take(30)).Replace("\"", "'");
+            }
+            if (fr.pupilRmm > 0f) { var imP = st.eye.GetComponentInChildren<IrisMorph>(true); if (imP != null) { imP.pupilRadius = fr.pupilRmm; imP.Rebuild(); pupInfo = $"{imP.pupilRadius:F2}mm (model {imP.rpMin:F2}-{imP.rpMax:F2})"; } }
             // 2b lid weight: occluding lid edge at the pupil column on the measured contour
             var colX = float.IsNaN(fr.pupilX) ? a.refPupilX : fr.pupilX; float yT = Interp(fr.lidX, fr.lidY, colX);
             void Pose(float w) { st.blinkL = Mathf.Max(0, w); st.upperLidUpL = Mathf.Max(0, -w); st.Apply(); st.head.BakeMesh(baked, false); headCol.sharedMesh = null; headCol.sharedMesh = baked; Physics.SyncTransforms(); }
@@ -214,7 +273,9 @@ public class LashMultiFrameJob : IIrisJob
             if (a.marginCorrect) { headCol.sharedMesh = null; headCol.sharedMesh = proxyMesh; Physics.SyncTransforms(); yFit = EdgeAt(colX, out _); }
             // EXPLICIT LID MARGIN (LidMarginStrip): posterior edge = the measured border back-projected onto the globe (touching
             // it), anterior edge 1.36 mm out, joined to the head lid's own edge; lash roots then sit on the anterior edge
-            if (strip != null && strip.go != null) UnityEngine.Object.DestroyImmediate(strip.go); strip = null; stripCol = null;
+            if (strip != null && strip.go != null) UnityEngine.Object.DestroyImmediate(strip.go);
+        st.eye.localScale = eyeScale0; if (imM != null && !string.IsNullOrEmpty(a.irisModel)) { imM.modelPath = irisModel0; imM.Load(); imM.Rebuild(); }
+        foreach (var (ve, v) in veSaved) ve.skyType.Override(v); strip = null; stripCol = null;
             if (a.marginStrip)
             {
                 Material skin = st.head.sharedMaterials[0];
@@ -288,7 +349,7 @@ public class LashMultiFrameJob : IIrisJob
                 float dep = Mathf.Min((eh2.point - st.eye.position).magnitude / st.eye.lossyScale.x - LidMarginStrip.ScleraR, (eh2.point - st.eye.TransformPoint(new Vector3(0, 0, LidMarginStrip.CorneaZ))).magnitude / st.eye.lossyScale.x - LidMarginStrip.CorneaR), fac = Vector3.Dot(eh2.normal, (cam.transform.position - eh2.point).normalized);
                 edgeD.Add($"[{x:F1},{ym:F1},{Interp(fr.lidX, fr.lidY, x):F1},{dep:F3},{fac:F2},{(stripCol != null && eh2.collider == stripCol ? 1 : 0)}]");   // last: 1 = the strip was hit
             }
-            log.Append((log.Length > 1 ? "," : "") + $"{{\"seed\":{seed},\"squint\":{st.squintL:F0},\"marginResidual\":\"{corrLog}\",\"seeded\":\"{seedInfo}\",\"strip\":\"{stripDbg}\",\"edge\":[{string.Join(",", edgeD)}],\"shapeErr\":{bestErrSh:F1},\"frame\":{fr.frame},\"lidWeight\":{wgt:F2},\"lidTarget\":{yT:F1},\"lidFit\":{yFit:F1},\"gazeX\":{st.gazeX:F2},\"gazeY\":{st.gazeY:F2},\"lashes\":{lashes.Count},\"roots\":[{string.Join(",", rootsPic)}]}}");
+            log.Append((log.Length > 1 ? "," : "") + $"{{\"seed\":{seed},\"squint\":{st.squintL:F0},\"marginResidual\":\"{corrLog}\",\"seeded\":\"{seedInfo}\",\"pupil\":\"{pupInfo}\",\"eyeRenderers\":\"{eyeDbg}\",\"eyeParts\":\"{eyeLog}\",\"strip\":\"{stripDbg}\",\"edge\":[{string.Join(",", edgeD)}],\"shapeErr\":{bestErrSh:F1},\"frame\":{fr.frame},\"lidWeight\":{wgt:F2},\"lidTarget\":{yT:F1},\"lidFit\":{yFit:F1},\"gazeX\":{st.gazeX:F2},\"gazeY\":{st.gazeY:F2},\"lashes\":{lashes.Count},\"roots\":[{string.Join(",", rootsPic)}]}}");
             yield return null;
         }
         a.outDir = outRoot; File.WriteAllText($"{a.outDir}/frames.json", log + "]");
