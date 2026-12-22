@@ -36,7 +36,16 @@ public static class AnatomicalEye
         if (st == null || st.eye == null) return;
         var im = st.eye.GetComponentInChildren<IrisMorph>(true);
         if (im != null)
-        {   // (no material changes: exposure is the display knob; the iris keeps the rig's NIR texture)
+        {   // iris preview material: the CURRENT iris texture file (a saved scene embeds whatever texture it was saved with,
+            // e.g. the superseded radial one with its bright outer rings) at a display albedo of 0.5 x the texture (the detail
+            // texture is normalised to mean ~0.47; the photon trace uses its own NIR albedo, unaffected)
+            var imr = im.GetComponent<MeshRenderer>(); var texPath = System.IO.Path.Combine(Application.dataPath, "ThirdParty/Reference/iris_BN.png");
+            if (imr != null && imr.sharedMaterial != null && System.IO.File.Exists(texPath))
+            {
+                var tx = new Texture2D(2, 2, TextureFormat.RGBA32, true) { name = "iris_BN (preview)" }; tx.LoadImage(System.IO.File.ReadAllBytes(texPath));
+                var m = new Material(imr.sharedMaterial) { name = "IrisPreview (display only)" }; m.SetTexture("_BaseColorMap", tx); m.SetColor("_BaseColor", new Color(0.5f, 0.5f, 0.5f, 1f));
+                UnityEngine.Rendering.HighDefinition.HDMaterial.ValidateMaterial(m); imr.sharedMaterial = m;
+            }
             foreach (var r in st.eye.GetComponentsInChildren<MeshRenderer>(true)) if (r.name == "PupilGeo") r.enabled = false;
             var old = st.eye.Find("PupilBackdrop (display only)"); if (old != null) Object.DestroyImmediate(old.gameObject);
             var bd = new GameObject("PupilBackdrop (display only)"); bd.transform.SetParent(st.eye, false);
