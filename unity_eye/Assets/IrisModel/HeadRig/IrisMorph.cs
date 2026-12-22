@@ -125,6 +125,7 @@ public class IrisMorph : MonoBehaviour
     public void Rebuild()
     {
         if (!Load()) return;
+        if (rpMax - rpMin < 1e-4f) { pupilRadius = rpMin; refPupilRadius = rpMin; drive = Drive.Radius; }   // STATIC raw single scan: its own pupil, no morph
         MarginProfile(out var rLoc, out var sphF); lastR = rLoc; lastSphFrac = sphF;
         float rpMean = 0; foreach (var v in rLoc) rpMean += v; rpMean /= rLoc.Length;
         float rp = Mathf.Clamp(rpMean, 0.5f, RROOT - 0.5f), rp0 = Mathf.Clamp(refPupilRadius, 0.5f, RROOT - 0.5f);
@@ -142,8 +143,8 @@ public class IrisMorph : MonoBehaviour
                 {
                     // the ROOT ring is centred on the eye axis (limbus), not on the (decentred) pupil: along this ray from the pupil
                     // centre P, end where it meets the limbus circle |x| = rLim
-                    float rLim = Mathf.Min(RROOT, clipRadius > 0 ? clipRadius : irisRmm); var P = centreOffset + (flipX ? new Vector2(-c.x, c.y) : c);
-                    float pd = Vector2.Dot(P, dir), rEnd = Mathf.Min(RROOT, -pd + Mathf.Sqrt(Mathf.Max(0f, pd * pd - P.sqrMagnitude + rLim * rLim)));
+                    float rLim = clipRadius > 0 ? clipRadius : irisRmm; var P = centreOffset + (flipX ? new Vector2(-c.x, c.y) : c);   // to the limbus even if it is beyond the model's RROOT (last ring's depth continues): no gap at the limbus
+                    float pd = Vector2.Dot(P, dir), rEnd = -pd + Mathf.Sqrt(Mathf.Max(0f, pd * pd - P.sqrMagnitude + rLim * rLim));
                     float s = SAt(r), rho = rpi + s * (rEnd - rpi);
                     float sm = Mathf.Clamp01((rho - rpi) / (RROOT - rpi)) * NS - 0.5f; int j0 = Mathf.Clamp(Mathf.FloorToInt(sm), 0, NS - 1), j1 = Mathf.Min(NS - 1, j0 + 1); float fj = Mathf.Clamp01(sm - j0);
                     float dep = Mathf.Lerp(Depth(b, i, j0, rpi), Depth(b, i, j1, rpi), fj);                 // the model at the LOCAL margin radius

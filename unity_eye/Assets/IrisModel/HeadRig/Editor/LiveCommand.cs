@@ -156,7 +156,7 @@ public static class LiveCommand
             case "iris_pupil_radius": { var im = Morph(st); im.pupilRadius = Mathf.Clamp(F(0, im.pupilRadius), 0.5f, 5.5f); im.Rebuild(); SceneView.RepaintAll(); return $"pupil r {im.pupilRadius:F2} mm (model range {im.rpMin:F2}-{im.rpMax:F2})"; }
             case "iris_model":
             {
-                var im = Morph(st); var p = Path.Combine(MorphDir, A(0).EndsWith(".irm") ? A(0) : A(0) + ".irm").Replace('\\', '/');
+                var im = Morph(st); string nm = A(0).Replace("raw:", "raw_"); var p = Path.Combine(MorphDir, nm.EndsWith(".irm") ? nm : nm + ".irm").Replace('\\', '/');
                 if (!File.Exists(p)) throw new Exception("no model " + p + "; have: " + string.Join(", ", Directory.GetFiles(MorphDir, "*.irm").Select(Path.GetFileNameWithoutExtension)));
                 im.modelPath = p; im.Rebuild(); SceneView.RepaintAll(); return "iris model " + Path.GetFileNameWithoutExtension(p);
             }

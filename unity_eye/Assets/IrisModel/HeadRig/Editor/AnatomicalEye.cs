@@ -16,13 +16,16 @@ public static class AnatomicalEye
     public const float PupilMag = 1.09f;   // apparent / true pupil radius through the cornea (measured on BN/ML/DB renders 2026-12-21)
     // fine sclera shell about the eye centre whose opening is exactly the corneal edge (r = irisR at the cornea front's depth);
     // vertices in sclT's local frame. Used by ShadowMatchJob (analyticSclera) and the live preview.
-    public static Mesh ScleraShell(Transform sclT, Transform eye, float irisR, float corneaR, float corneaQ, out float Rs)
+    public static Mesh ScleraShell(Transform sclT, Transform eye, float irisR, float corneaR, float corneaQ, out float Rs, float limbusDepth = -1f)
     {
         var eF = new ForwardIris.Eye { R = corneaR, Q = corneaQ };
-        float zL = -13.85f + ForwardIris.FrontDepth(eF, irisR); Rs = Mathf.Sqrt(irisR * irisR + zL * zL);
-        float th0 = Mathf.Atan2(irisR, -zL); int nt = 160, na = 256; var Vs = new System.Collections.Generic.List<Vector3>(); var Ts = new System.Collections.Generic.List<int>();
+        float zL = -13.85f + (limbusDepth > 0 ? limbusDepth : ForwardIris.FrontDepth(eF, irisR)); Rs = Mathf.Sqrt(irisR * irisR + zL * zL);
+        float th0 = Mathf.Atan2(irisR, -zL); int nt = 160, na = 256, nw = 8; var Vs = new System.Collections.Generic.List<Vector3>(); var Ts = new System.Collections.Generic.List<int>();
+        // limbal WALL (scleral spur / angle, opaque in a real eye): from 2.3 mm behind the limbus point up to it, so oblique views
+        // cannot look past the corneal edge into the empty angle between the sclera opening and the iris root (dark band)
+        for (int i = 0; i < nw; i++) { float u = i / (float)nw, rr = irisR - 0.25f * (1 - u), zz = zL + 2.3f * (1 - u); for (int j = 0; j < na; j++) { float ph = 2 * Mathf.PI * j / na; Vs.Add(sclT.InverseTransformPoint(eye.TransformPoint(new Vector3(rr * Mathf.Cos(ph), rr * Mathf.Sin(ph), zz)))); } }
         for (int i = 0; i <= nt; i++) { float th = Mathf.Lerp(th0, Mathf.PI * 0.85f, i / (float)nt); for (int j = 0; j < na; j++) { float ph = 2 * Mathf.PI * j / na; var pe = new Vector3(Rs * Mathf.Sin(th) * Mathf.Cos(ph), Rs * Mathf.Sin(th) * Mathf.Sin(ph), -Rs * Mathf.Cos(th)); Vs.Add(sclT.InverseTransformPoint(eye.TransformPoint(pe))); } }
-        for (int i = 0; i < nt; i++) for (int j = 0; j < na; j++) { int a0 = i * na + j, a1 = i * na + (j + 1) % na, b0 = a0 + na, b1 = a1 + na; Ts.AddRange(new[] { a0, a1, b0, a1, b1, b0 }); }
+        for (int i = 0; i < nt + nw; i++) for (int j = 0; j < na; j++) { int a0 = i * na + j, a1 = i * na + (j + 1) % na, b0 = a0 + na, b1 = a1 + na; Ts.AddRange(new[] { a0, a1, b0, a1, b1, b0 }); }
         var ms = new Mesh { name = "AnatomicalSclera", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 }; ms.SetVertices(Vs); ms.SetTriangles(Ts, 0); ms.RecalculateNormals(); ms.RecalculateBounds(); return ms;
     }
     // DISPLAY-ONLY look for the Editor preview (the photon trace uses its own albedo; jobs rebuild the eye and its materials):
@@ -33,35 +36,33 @@ public static class AnatomicalEye
         if (st == null || st.eye == null) return;
         var im = st.eye.GetComponentInChildren<IrisMorph>(true);
         if (im != null)
-        {
-            var mr = im.GetComponent<MeshRenderer>(); Texture2D src = null;
-            foreach (var r in st.eye.GetComponentsInChildren<MeshRenderer>(true))
-                if ((r.name == "IrisGeo" || r == mr) && r.sharedMaterial != null && r.sharedMaterial.HasProperty("_BaseColorMap") && r.sharedMaterial.GetTexture("_BaseColorMap") is Texture2D t2) { src = t2; break; }
-            var m = HdrpUtil.Lit(Color.white, 0.25f, 0f, true); m.name = "IrisPreview (display only)";
-            if (src != null) m.SetTexture("_BaseColorMap", Brightened(src, 0.45f));   // NIR albedo ~0.12-0.2 -> mean ~0.45 for viewing
-            UnityEngine.Rendering.HighDefinition.HDMaterial.ValidateMaterial(m); mr.sharedMaterial = m; mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            // pupil backdrop: a black disc just behind the morph's own pupil hole (the old PupilGeo is a disc at the flat-iris plane,
-            // centred on the rig pupil, larger than the morph pupil -> it showed as a second offset disc)
+        {   // (no material changes: exposure is the display knob; the iris keeps the rig's NIR texture)
             foreach (var r in st.eye.GetComponentsInChildren<MeshRenderer>(true)) if (r.name == "PupilGeo") r.enabled = false;
             var old = st.eye.Find("PupilBackdrop (display only)"); if (old != null) Object.DestroyImmediate(old.gameObject);
             var bd = new GameObject("PupilBackdrop (display only)"); bd.transform.SetParent(st.eye, false);
             var V = new System.Collections.Generic.List<Vector3> { Vector3.zero }; var T = new System.Collections.Generic.List<int>(); float rb = im.pupilRadius + 0.6f;
             for (int k = 0; k < 96; k++) { float ph = 2 * Mathf.PI * k / 96; V.Add(new Vector3(rb * Mathf.Cos(ph), rb * Mathf.Sin(ph), 0)); T.AddRange(new[] { 0, 1 + k, 1 + (k + 1) % 96 }); }
             var dm = new Mesh { name = "PupilBackdrop" }; dm.SetVertices(V); dm.SetTriangles(T, 0); dm.RecalculateNormals();
-            bd.AddComponent<MeshFilter>().sharedMesh = dm; var br = bd.AddComponent<MeshRenderer>(); br.sharedMaterial = HdrpUtil.Unlit(new Color(0.02f, 0.02f, 0.02f), true); br.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            bd.AddComponent<MeshFilter>().sharedMesh = dm; var br = bd.AddComponent<MeshRenderer>(); br.sharedMaterial = HdrpUtil.Unlit(Color.black, true); br.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             var P = im.centreOffset; bd.transform.localPosition = new Vector3(P.x, P.y, -im.apexMm + 4.6f);   // behind the iris back surface (~4.25 mm)
         }
+        // raster preview: HDRP's screen-space refraction handles ONE refracting surface; drawing the scan cornea's back surface
+        // as a second refractive layer samples outside the iris near the corneal edge (dark band). The back surface stays
+        // in the photon trace / camera rays (its collider); only its preview renderer is hidden.
+        var seRoot = st.eye.Find("ScanEye"); if (seRoot != null) { var bk = seRoot.Find("cornea_back"); if (bk != null && bk.GetComponent<MeshRenderer>() != null) bk.GetComponent<MeshRenderer>().enabled = false; }
+        // cornea front in the preview: a NON-refractive clear glaze (HDRP's screen-space refraction distorts and darkens the
+        // iris and pupil behind it); the true refraction is in the photon trace and the analysis camera rays
         foreach (var t in st.eye.GetComponentsInChildren<Transform>(true))
         {
-            if (t.name != "CorneaConic") continue; var r = t.GetComponent<MeshRenderer>(); if (r == null) continue;
-            var c = HdrpUtil.Lit(new Color(0.92f, 0.96f, 1f, 0.06f), 0.97f); c.name = "CorneaPreview (display only)";
-            UnityEngine.Rendering.HighDefinition.HDMaterial.SetSurfaceType(c, true); UnityEngine.Rendering.HighDefinition.HDMaterial.ValidateMaterial(c);
-            r.sharedMaterial = c; r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            if (t.name != "CorneaConic" && t.name != "cornea_front") continue; var r = t.GetComponent<MeshRenderer>(); if (r == null) continue;
+            var c = HdrpUtil.Lit(new Color(0.95f, 0.97f, 1f, 0.05f), 0.95f); c.name = "CorneaGlaze (display only)";
+            UnityEngine.Rendering.HighDefinition.HDMaterial.SetSurfaceType(c, true); c.SetFloat("_RefractionModel", 0f); c.SetFloat("_DoubleSidedEnable", 0f);
+            UnityEngine.Rendering.HighDefinition.HDMaterial.ValidateMaterial(c); r.sharedMaterial = c; r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
         var scl = st.eye.GetComponentsInChildren<MeshFilter>(true).FirstOrDefault(m => m.name == "ScleraGeo");
         if (scl != null && (scl.sharedMesh == null || scl.sharedMesh.name != "AnatomicalSclera"))
         {
-            scl.sharedMesh = ScleraShell(scl.transform, st.eye, st.irisR, 7.89f, -0.23f, out _);
+            scl.sharedMesh = ScleraShell(scl.transform, st.eye, st.irisR, 7.89f, -0.23f, out _, st.eye.Find("ScanEye") != null ? ShadowMatchJob.DefaultLimbusDepth : -1f);
             var sr = scl.GetComponent<MeshRenderer>(); if (sr != null && sr.sharedMaterial != null) { var sm = new Material(sr.sharedMaterial); sm.SetFloat("_DoubleSidedEnable", 1f); UnityEngine.Rendering.HighDefinition.HDMaterial.ValidateMaterial(sm); sr.sharedMaterial = sm; }
         }
         SceneView.RepaintAll();
@@ -83,6 +84,12 @@ public static class AnatomicalEye
             var b = r.bounds; var c = st.eye.InverseTransformPoint(b.center); var ext = st.eye.InverseTransformVector(b.extents);
             sb.Append($"{r.name}: {(r.enabled && r.gameObject.activeInHierarchy ? "ON" : "off")} centre ({c.x:F2},{c.y:F2},{c.z:F2}) half-size ({Mathf.Abs(ext.x):F2},{Mathf.Abs(ext.y):F2},{Mathf.Abs(ext.z):F2}) mat {(r.sharedMaterial != null ? r.sharedMaterial.name : "-")}; ");
         }
+        // anything else inside the globe (e.g. a box seen through the pupil)
+        foreach (var r in Object.FindObjectsByType<Renderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+        {
+            if (!r.enabled || r.transform.IsChildOf(st.eye)) continue; var c = st.eye.InverseTransformPoint(r.bounds.center);
+            if (c.magnitude < 14f) { var ext = st.eye.InverseTransformVector(r.bounds.extents); sb.Append($"[inside globe, not eye child] {r.name} ({r.GetType().Name}) centre ({c.x:F1},{c.y:F1},{c.z:F1}) half ({Mathf.Abs(ext.x):F1},{Mathf.Abs(ext.y):F1},{Mathf.Abs(ext.z):F1}); "); }
+        }
         var im = st.eye.GetComponentInChildren<IrisMorph>(true); if (im != null) sb.Append($"IrisMorph centreOffset ({im.centreOffset.x:F2},{im.centreOffset.y:F2}) pupil r {im.pupilRadius:F2} irisRmm {im.irisRmm:F2}; ");
         return sb.ToString();
     }
@@ -98,13 +105,20 @@ public static class AnatomicalEye
             if (morph == null)
             {
                 var go = new GameObject("IrisMorph"); go.transform.SetParent(st.eye, false);
-                var im = go.AddComponent<IrisMorph>(); im.modelPath = ShadowMatchJob.DefaultMorph; im.flipX = true; im.irisRmm = st.irisR;
+                var im = go.AddComponent<IrisMorph>(); im.modelPath = System.IO.File.Exists(ShadowMatchJob.DefaultMorphRaw) ? ShadowMatchJob.DefaultMorphRaw : ShadowMatchJob.DefaultMorph; im.flipX = true; im.irisRmm = st.irisR;
                 im.pupilRadius = st.pupilR / PupilMag; im.refPupilRadius = im.pupilRadius;
                 var mr = go.GetComponent<MeshRenderer>() ?? go.AddComponent<MeshRenderer>(); if (ig != null) mr.sharedMaterial = ig.sharedMaterial;
                 im.Rebuild();
             }
             if (ig != null) ig.enabled = false;
-            if (corNew == null && corOld != null)
+            // the SAME real eye's cornea (scan meshes) when available, else the Pentacam population conic cap
+            if (System.IO.File.Exists(ShadowMatchJob.DefaultScanEye) && st.eye.Find("ScanEye") == null && corOld != null)
+            {
+                var cm = corOld.GetComponent<MeshRenderer>().sharedMaterial; ScanEye.Build(st.eye, ShadowMatchJob.DefaultScanEye, "apex", true, 13.85f, cm, null, new ForwardIris.Eye { eye = st.eye, irisRmm = st.irisR });
+                corOld.gameObject.SetActive(false); if (corNew != null) corNew.gameObject.SetActive(false);
+            }
+            else if (st.eye.Find("ScanEye") != null) { if (corOld != null) corOld.gameObject.SetActive(false); if (corNew != null) corNew.gameObject.SetActive(false); }
+            else if (corNew == null && corOld != null)
             {
                 var cor = new GameObject("CorneaConic"); cor.transform.SetParent(st.eye, false);
                 cor.AddComponent<MeshFilter>().sharedMesh = ShadowMatchJob.ConicCap(7.89f, -0.23f, 13.85f, st.irisR + 0.35f, 96, 256);
@@ -119,6 +133,7 @@ public static class AnatomicalEye
             if (morph != null) Object.DestroyImmediate(morph.gameObject);
             if (ig != null) ig.enabled = true;
             if (corNew != null) corNew.gameObject.SetActive(false);
+            var se = st.eye.Find("ScanEye"); if (se != null) Object.DestroyImmediate(se.gameObject);
             if (corOld != null) corOld.gameObject.SetActive(true);
         }
         SceneView.RepaintAll();
@@ -289,21 +304,44 @@ public class EyeCutawayJob : IIrisJob
 // (VirtualCam) and an iris-only front view, before and after PreviewLook, with diagnostics (eye-frame positions/bounds).
 public class PreviewTestJob : IIrisJob
 {
-    [System.Serializable] class In { public string scene = "Assets/Scenes/SMI_Head_Rig_Anatomical.unity"; public string outDir = "D:/Komisaruk_Lab/Iris Study/UNITY_RENDERS/anatomy/preview_test"; public float exposure = -4.5f; }
+    [System.Serializable] class In { public string scene = "Assets/Scenes/SMI_Head_Rig_Anatomical.unity"; public string outDir = "D:/Komisaruk_Lab/Iris Study/UNITY_RENDERS/anatomy/preview_test";
+        public float[] exposures = { -3f, -4.5f }; public string[] models = { "population_mean" }; public float[] pupils = { 3.29f }; public string texture = ""; public bool realEye = false; }
     public string Kind => "preview_test";
+    static void SetExposure(float ev)
+    {
+        foreach (var vol in Object.FindObjectsByType<UnityEngine.Rendering.Volume>(FindObjectsSortMode.None))
+            foreach (var prof in new[] { vol.sharedProfile, vol.HasInstantiatedProfile() ? vol.profile : null })
+                if (prof != null && prof.TryGet<UnityEngine.Rendering.HighDefinition.Exposure>(out var ex)) { ex.mode.Override(UnityEngine.Rendering.HighDefinition.ExposureMode.Fixed); ex.fixedExposure.Override(ev); }
+    }
     public System.Collections.IEnumerator Run(JobContext ctx)
     {
         var a = JsonUtility.FromJson<In>(string.IsNullOrEmpty(ctx.InputJson) ? "{}" : ctx.InputJson) ?? new In();
         EditorSceneManager.OpenScene(a.scene, OpenSceneMode.Single); yield return null;
         var st = Object.FindFirstObjectByType<HeadRigState>(); System.IO.Directory.CreateDirectory(a.outDir);
-        foreach (var vol in Object.FindObjectsByType<UnityEngine.Rendering.Volume>(FindObjectsSortMode.None))
-            foreach (var prof in new[] { vol.sharedProfile, vol.HasInstantiatedProfile() ? vol.profile : null })
-                if (prof != null && prof.TryGet<UnityEngine.Rendering.HighDefinition.Exposure>(out var ex)) { ex.mode.Override(UnityEngine.Rendering.HighDefinition.ExposureMode.Fixed); ex.fixedExposure.Override(a.exposure); }
         var log = new System.Text.StringBuilder("BEFORE: " + AnatomicalEye.Diag(st) + "\n");
-        Shot(st.virtualCam, $"{a.outDir}/game_before.png", 1451, 1080); FrontIrisOnly(st, $"{a.outDir}/front_iris_only_before.png");
-        AnatomicalEye.PreviewLook(st); yield return null;
-        log.Append("AFTER: " + AnatomicalEye.Diag(st) + "\n");
-        Shot(st.virtualCam, $"{a.outDir}/game_after.png", 1451, 1080); FrontIrisOnly(st, $"{a.outDir}/front_iris_only_after.png");
+        SetExposure(-3f); Shot(st.virtualCam, $"{a.outDir}/game_before_ev-3.png", 1451, 1080); FrontIrisOnly(st, $"{a.outDir}/front_before_ev-3.png");
+        if (a.realEye) { st.irisR = ShadowMatchJob.DefaultLimbusMm; foreach (var m0 in st.eye.GetComponentsInChildren<IrisMorph>(true)) m0.irisRmm = st.irisR; AnatomicalEye.Apply(st, true); yield return null; log.Append("REAL EYE (scan cornea): " + AnatomicalEye.Diag(st) + "\n"); }
+        var im = st.eye.GetComponentInChildren<IrisMorph>(true);
+        if (!string.IsNullOrEmpty(a.texture) && System.IO.File.Exists(a.texture) && im != null)
+        {   // the scene embeds the texture it was saved with: put the regenerated one on (a copy of) the iris material
+            var tex = new Texture2D(2, 2); tex.LoadImage(System.IO.File.ReadAllBytes(a.texture)); var mr = im.GetComponent<MeshRenderer>(); var m = new Material(mr.sharedMaterial); m.SetTexture("_BaseColorMap", tex); mr.sharedMaterial = m;
+            log.Append($"texture {a.texture}\n");
+        }
+        for (int k = 0; k < a.models.Length; k++)
+        {
+            if (im != null)
+            {
+                im.modelPath = $"D:/Komisaruk_Lab/Iris Study/UNITY_HEAD_SPIKE/iris_morph/models/{a.models[k]}.irm"; im.Load();
+                im.pupilRadius = k < a.pupils.Length && a.pupils[k] > 0 ? a.pupils[k] : im.pupilRadius; im.Rebuild();
+            }
+            AnatomicalEye.PreviewLook(st); yield return null;
+            log.Append($"{a.models[k]}: " + AnatomicalEye.Diag(st) + "\n");
+            foreach (var ev in a.exposures)
+            {
+                SetExposure(ev); string tag = $"{a.models[k]}_ev{ev:0.#}";
+                Shot(st.virtualCam, $"{a.outDir}/game_{tag}.png", 1451, 1080); FrontIrisOnly(st, $"{a.outDir}/front_{tag}.png"); BelowView(st, $"{a.outDir}/below_{tag}.png");
+            }
+        }
         System.IO.File.WriteAllText($"{a.outDir}/diag.txt", log.ToString());
         EditorSceneManager.OpenScene(a.scene, OpenSceneMode.Single);   // discard: nothing saved
         ctx.Result("{\"dir\":\"" + a.outDir + "\"}");
@@ -314,6 +352,14 @@ public class PreviewTestJob : IIrisJob
         for (int i = 0; i < 3; i++) cam.Render();
         RenderTexture.active = rt; var tex = new Texture2D(w, h, TextureFormat.RGB24, false); tex.ReadPixels(new Rect(0, 0, w, h), 0, 0); tex.Apply(); RenderTexture.active = null;
         System.IO.File.WriteAllBytes(path, tex.EncodeToPNG()); cam.targetTexture = old; rt.Release(); Object.DestroyImmediate(tex);
+    }
+    static void BelowView(HeadRigState st, string path)
+    {   // like Valentin's Scene view: close, pivot at the eye, ~15 deg below the axis, everything visible
+        var go = new GameObject("BelowCam"); var cam = go.AddComponent<Camera>(); var hd = go.AddComponent<UnityEngine.Rendering.HighDefinition.HDAdditionalCameraData>();
+        var tgt = st.eye.TransformPoint(new Vector3(0, 0, -11f)); cam.transform.position = st.eye.TransformPoint(new Vector3(0, -7.5f, -11f - 28f));
+        cam.transform.rotation = Quaternion.LookRotation(tgt - cam.transform.position, st.eye.TransformDirection(Vector3.up));
+        cam.fieldOfView = 30; cam.nearClipPlane = 0.5f; cam.farClipPlane = 500f; hd.clearColorMode = UnityEngine.Rendering.HighDefinition.HDAdditionalCameraData.ClearColorMode.Color; hd.backgroundColorHDR = new Color(0.3f, 0.3f, 0.35f);
+        Shot(cam, path, 1200, 900); Object.DestroyImmediate(go);
     }
     static void FrontIrisOnly(HeadRigState st, string path)
     {

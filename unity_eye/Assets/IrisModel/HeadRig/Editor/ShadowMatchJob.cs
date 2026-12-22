@@ -41,8 +41,8 @@ public class ShadowMatchJob : IIrisJob
         public float lidTargetY = 0f;                               // picture y at the pupil-centre column; 0: from the target JSON; < 0: Gawain's neutral lid
         public float limbusR = 0f, limbusX = 0f, limbusY = 0f;        // overrides (hand measurement checked against the image)
         public Vector2 framingOffset = new Vector2(-21f, 3f);   // picture px: the geometric iris-plane centre is framed here relative to the VISIBLE limbus centre (refraction + oblique view put the rendered eye +21 px right / 3 px up of the plain projection; measured on BN f531, ML f324, DB f530 pupil overlays 2026-12-21: +19.4/+22.8/+20.8, -0.3/-4.9/-3.3)
-        public string scanEye = "", scanFrame = "apex"; public bool scanFlipX = false;
-        public string irisMorph = DefaultMorph; public float morphPupilR = -1f, morphRefR = -1f;   // morphing OCT iris (IrisMorph): model .irm; pupil radius / texture reference radius (mm; < 0 = this frame's pupil)   // imported anterior segment (ScanEye.cs); "" = analytic Le Grand + flat iris
+        public string scanEye = DefaultScanEye, scanFrame = "apex"; public bool scanFlipX = true;   // ONE real eye (Meta OCT scan): its cornea front/back meshes (right eye -> flipX)
+        public string irisMorph = DefaultMorphRaw; public float morphPupilR = -1f, morphRefR = -1f;   // morphing OCT iris (IrisMorph): model .irm; pupil radius / texture reference radius (mm; < 0 = this frame's pupil)   // imported anterior segment (ScanEye.cs); "" = analytic Le Grand + flat iris
         public string lidSquintGrid = "0,15,30,45,60";
         public string headScaleXGrid = "1";                           // fissure shape: horizontal head scale about the eye centre, tried with every squint value (lid_line fit)
         // one-bounce indirect light on the iris (ForwardIris.Indirect): skin/lid/cup surfaces lit by the LEDs and the
@@ -54,7 +54,7 @@ public class ShadowMatchJob : IIrisJob
         public int lashDup = 1;
         public float irisAlbedo = 0.4f, scleraAlbedo = 0.45f,   /* sclera: Vogel 1991 diffuse R > 40 % at 804-1064 nm (was 0.65: saturated) */ skinAlbedo = 0.55f, pupilAlbedo = 0.015f;   /* fundus return relative to the mean iris irradiance (BN f531: (pupil 13 - black 3)/(iris 83 - 3) x iris albedo 0.12) */   // NIR ~940 nm (params_derivation.md)
         public float skinSssMm = 2.0f;
-        public float limbusMm = 5.85f; public bool analyticSclera = true;   // fine sclera shell meeting the corneal edge (replaces the low-poly sample mesh)   // anatomical limbus radius (population HVID 11.7 mm); <= 0 = the sample eye mesh's 5.24
+        public float limbusMm = DefaultLimbusMm, scleraLimbusDepth = DefaultLimbusDepth; public bool analyticSclera = true;   // limbus of THAT eye (sclera inner edge in the scan); sclera meets the scan cornea at its depth   // fine sclera shell meeting the corneal edge (replaces the low-poly sample mesh)   // anatomical limbus radius (population HVID 11.7 mm); <= 0 = the sample eye mesh's 5.24
         public float corneaQ = -0.23f, corneaRmm = 7.89f, corneaBackR = 6.18f, corneaBackQ = -0.31f, cctMm = 0.55f;   // ANATOMICAL default (2026-12-21): Pentacam population cornea front R 7.89 Q -0.23, back R 6.18 Q -0.31, CCT 0.55 (was Le Grand 7.8/-0.25, back sphere 6.5)
         public float tearIor = 1.327f;                              // tear film / meniscus
         public string lashMode = "strands";                         // "cards" (Gawain's, edited) or "strands" (RIT-Eyes-like hair)
@@ -110,6 +110,12 @@ public class ShadowMatchJob : IIrisJob
     // ANATOMICAL default eye: the Meta OCT morphing iris (population mean; front + back surfaces, real depth/bowing) at each
     // frame's measured pupil radius, in the light trace and camera rays (ScanEye iris), with the Pentacam cornea. "" = old flat disc.
     static float IrisRosL = 0.22f;   // limbus radius in the eye mesh's object space (ForwardIris uv mapping)
+    // DEFAULT EYE (2026-12-22, Valentin: "why give me an average"): ONE real scan, 080187a6d4be_014 (pupil r 3.27 ~ BN 3.29;
+    // full annulus coverage): cornea front/back meshes + static raw iris from the same scan (scan_eye_build.py). Population /
+    // per-person IrisMorph models stay available (irisMorph = models/population_mean.irm, scanEye = "") for dynamics.
+    public const string DefaultScanEye = "D:/Komisaruk_Lab/Iris Study/UNITY_HEAD_SPIKE/scan_eye/meta/080187a6d4be_014/cornea.obj";
+    public const float DefaultLimbusMm = 6.12f, DefaultLimbusDepth = 2.69f;
+    public const string DefaultMorphRaw = "D:/Komisaruk_Lab/Iris Study/UNITY_HEAD_SPIKE/iris_morph/models/raw_080187a6d4be_014.irm";
     public const string DefaultMorph = "D:/Komisaruk_Lab/Iris Study/UNITY_HEAD_SPIKE/iris_morph/models/population_mean.irm";
     static Vector2 PupilPic = new Vector2(566.04f, 505.91f), LimbusPic = new Vector2(566.04f, 505.91f);
     static List<Vector2> LidLine = new List<Vector2>();   // target "lid_line": centre of the dark margin line per column (picture px)
@@ -175,7 +181,7 @@ public class ShadowMatchJob : IIrisJob
         // about the eye centre) whose opening is exactly the corneal edge: limbus r = irisR at the cornea front's depth.
         if (a.analyticSclera)
         {
-            var sclT = eyeR.transform.Find("ScleraGeo"); sclT.GetComponent<MeshFilter>().sharedMesh = AnatomicalEye.ScleraShell(sclT, st.eye, irisR, a.corneaRmm, a.corneaQ, out float Rs);
+            var sclT = eyeR.transform.Find("ScleraGeo"); sclT.GetComponent<MeshFilter>().sharedMesh = AnatomicalEye.ScleraShell(sclT, st.eye, irisR, a.corneaRmm, a.corneaQ, out float Rs, string.IsNullOrEmpty(a.scanEye) ? -1f : a.scleraLimbusDepth);
             Debug.Log($"Anatomical sclera: shell R {Rs:F2} mm about the eye centre, opening r {irisR:F2} at the corneal edge");
         }
         // BN's own IR iris (make_nir_textures.py): planar UVs on a disc
