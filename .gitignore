@@ -24,3 +24,4 @@ analysis/*.csv
 # separate env for pye3d (needs numpy<2); rebuild from analysis/requirements_eye3d.txt
 .venv_pye3d/
 analysis/_models/
+_live/
