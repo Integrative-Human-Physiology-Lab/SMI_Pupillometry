@@ -182,3 +182,56 @@ The **n** counts detections over 9 frames, so the same lashes recur.
    exposure). Otherwise only the shadow pairs give an independent depth.
 5. **Width.** The opaque-hair assumption is used, so `transmit` is 0. If the lashes transmit NIR, the widths are
    underestimates.
+
+## v3: f531, nasal lashes and a light-direction test against the lid-borne scleral streaks (`code/lash_v3_f531.py`)
+
+1. **Multi-frame accumulation.**
+   - Source: L Scratch video frames 516-546, read sequentially (picture = video[:, 235:1686]). Each frame is registered to
+     f531 by a translation, found by phase correlation on the log image of the nasal lash window x 820-1250, y 60-330.
+   - Registration: shifts are at most 3.9 px, and the NCC after registration is at least 0.991 for all 31 frames.
+   - The median of the 31 frames (`_scratch/f531_median_516_546.npy`) keeps the lashes and suppresses the noise.
+   - Lashes are traced on the median with a lower ridge threshold (84th pct instead of 89th) and a fissure of +-1.9 limbus
+     radii instead of +-1.35. The old limit cut every lash rooted beyond x 1108, which is the main reason the nasal lashes
+     were missed.
+   - The border is the lash job's 531 contour, extended by its end slope.
+   - Chains rooted within 45 px of the lash line are kept, plus free nasal chains (x > 850) rooted anywhere.
+   - Result: **39 chains, 31 rooted**, against 21 before. The job export has **36**, 23 of them nasal; their length median
+     is 5.6 mm (IQR 3.8-7.8 mm). Each lash keeps its own parameters: polyline, width, length, curl.
+   - The long curly lashes hanging over the nasal canthus (x > 1150) are still only partly traced.
+2. **Depth.** The same defocus pipeline is run on the median image, with focus 70 and focus 71. A small extra blur from
+   registration (under 0.3 px) is neglected.
+3. **Geometric test, no rendering.**
+   - The streak points are the Unity agent's 1324 lid-borne px (`shadowq_f531_mask.npy`), each taken as camera ray x globe.
+   - The control points are non-streak sclera pixels in the same band, below the border.
+   - Directions are seen from the streak centroid: azimuth + nasal (image-right), elevation + up.
+   - **(a) Pair vote.** The light direction u = (P - X)/|P - X| is computed for every lash point P and streak point X.
+     It is histogrammed and divided by the same histogram for the control points. Result: a weak band at az 0..+30,
+     el -15..-5, with peak enrichment 2.4 at (+26, -12) for focus 70 and 2.8 at (+16, +16) for focus 71.
+   - **(b) Coverage vote.** For each direction on a 2 deg grid, every lash point's shadow is cast onto the globe. The score
+     is the fraction of streak px covered (within 4 px) minus the fraction of control px covered.
+     - The map is a **1-D ridge, not a point**: el = -0.32 az + 8 (focus 70) / -0.36 az + 13 (focus 71), over az -42..+38.
+     - The ridge maximum moves with the focus: **(-26, +16)** at focus 70, with 37 % of streak px covered vs 12 % of
+       control; **(+2, +16)** at focus 71, with 39 % vs 8 %.
+     - The bootstrap sd over lashes (local search +-10 deg) is 3-5 deg in azimuth and under 2 deg in elevation. The real
+       uncertainty runs **along the ridge**.
+     - The peak is carried by about 6 lashes.
+   - **The rig rim LEDs are excluded.** Seen from the streaks they sit at nasal (+50, -7) and temporal (-68, -9) and score
+     0 (12-33rd percentile of the map). This confirms the Unity agent: their shadows land on the lid skin.
+   - **Other candidates.**
+     - The camera direction (-5, -1) is 11-15 deg off the ridge.
+     - The medium-glint LED candidate (+31, -6) scores -0.01 at its exact direction, and at most 0.11-0.16 within 8 deg.
+     - Neither is supported.
+   - **No single consistent direction (or pair) emerges.** The geometry pins one constraint per lash/streak pair: a
+     direction family, because the distance along the lash trades against elevation. Too few lashes reach the right image
+     area to break the ridge. The ridge's elevation (about +8..+16 deg near az 0) would need a source above the eye level of
+     the rim LEDs.
+   - The likely blockers are the remaining undetected nasal lashes and the absolute depth scale (focus 70 vs 71 moves the
+     peak by 28 deg).
+   - Files: `f531_v3_light_vote.json` (maps, peaks, ridge fits, LED / camera directions) and
+     `BN_f531_v3_lashes_and_light_vote.png`.
+4. **Exports.**
+   - `BN_lashes_3d_for_job_v3.json`: the v2 entries plus 36 new f531 lashes (`f531v3_L*`, frame 531, focus 70 points,
+     `points_focus71` alongside, `rooted` flag). v2 is kept unchanged.
+   - `auto_pairs_f531_v3.json`: GUI pair format `{"pairs": {"531": [[lx, ly, sx, sy], ...]}}`. These are 20 automatic
+     candidates (not clicks) from 6 lashes at the focus-70 coverage peak. They are only as good as that peak; treat them as
+     suggestions for Valentin to accept or reject in the GUI.
