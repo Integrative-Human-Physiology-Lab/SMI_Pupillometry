@@ -11,7 +11,7 @@ public class HeadRigWindow : EditorWindow
     static double rebuildAt;
     const string MorphDir = "D:/Komisaruk_Lab/Iris Study/UNITY_HEAD_SPIKE/iris_morph/models";
     static bool playing; static double playT0; static int selModel;
-    bool seriesOk; string seriesChk = "";
+    bool seriesOk; string seriesChk = ""; static bool anatTried;
     const string ProfDir = "D:/Komisaruk_Lab/Iris Study/UNITY_HEAD_SPIKE/iris_morph/profiles";
     static int selPrf; static IrisProfileSeries series; static string seriesPath; static float profT, profSpeed = 1f; static bool profPlaying; static double profLast;
     static void ProfStep()
@@ -63,6 +63,8 @@ public class HeadRigWindow : EditorWindow
         st.squintL = EditorGUILayout.Slider("squint (eye_squint_3)", st.squintL, 0, 100);
         EditorGUILayout.Space();
         EditorGUILayout.LabelField("Eye", EditorStyles.boldLabel);
+        bool anat = EditorGUILayout.Toggle(new GUIContent("anatomical eye (default ON)", "Pentacam population cornea + Meta OCT morphing iris (population mean) at the pupil radius - the eye every render/fit uses. OFF = old Le Grand sample cornea + flat textured iris disc."), AnatomicalEye.On);
+        if (anat != AnatomicalEye.On || (anat && st.eye != null && st.eye.GetComponentInChildren<IrisMorph>(true) == null && !anatTried)) { AnatomicalEye.On = anat; AnatomicalEye.Apply(st, anat); anatTried = true; }
         st.gazeX = EditorGUILayout.Slider("gaze x (deg, + = image right)", st.gazeX, -30, 30);
         st.gazeY = EditorGUILayout.Slider("gaze y (deg, + = up)", st.gazeY, -30, 30);
         st.pupilR = EditorGUILayout.Slider("pupil radius (mm)", st.pupilR, 1f, 4.5f);

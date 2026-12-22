@@ -40,8 +40,9 @@ public class ShadowMatchJob : IIrisJob
         public float gazeNasalDeg = 1.5f;                           // Brock-string fixation at 1-2 m: left eye ~1-2 deg nasal (convergence)
         public float lidTargetY = 0f;                               // picture y at the pupil-centre column; 0: from the target JSON; < 0: Gawain's neutral lid
         public float limbusR = 0f, limbusX = 0f, limbusY = 0f;        // overrides (hand measurement checked against the image)
+        public Vector2 framingOffset = new Vector2(-21f, 3f);   // picture px: the geometric iris-plane centre is framed here relative to the VISIBLE limbus centre (refraction + oblique view put the rendered eye +21 px right / 3 px up of the plain projection; measured on BN f531, ML f324, DB f530 pupil overlays 2026-12-21: +19.4/+22.8/+20.8, -0.3/-4.9/-3.3)
         public string scanEye = "", scanFrame = "apex"; public bool scanFlipX = false;
-        public string irisMorph = ""; public float morphPupilR = -1f, morphRefR = -1f;   // morphing OCT iris (IrisMorph): model .irm; pupil radius / texture reference radius (mm; < 0 = this frame's pupil)   // imported anterior segment (ScanEye.cs); "" = analytic Le Grand + flat iris
+        public string irisMorph = DefaultMorph; public float morphPupilR = -1f, morphRefR = -1f;   // morphing OCT iris (IrisMorph): model .irm; pupil radius / texture reference radius (mm; < 0 = this frame's pupil)   // imported anterior segment (ScanEye.cs); "" = analytic Le Grand + flat iris
         public string lidSquintGrid = "0,15,30,45,60";
         public string headScaleXGrid = "1";                           // fissure shape: horizontal head scale about the eye centre, tried with every squint value (lid_line fit)
         // one-bounce indirect light on the iris (ForwardIris.Indirect): skin/lid/cup surfaces lit by the LEDs and the
@@ -53,7 +54,7 @@ public class ShadowMatchJob : IIrisJob
         public int lashDup = 1;
         public float irisAlbedo = 0.4f, scleraAlbedo = 0.45f,   /* sclera: Vogel 1991 diffuse R > 40 % at 804-1064 nm (was 0.65: saturated) */ skinAlbedo = 0.55f, pupilAlbedo = 0.015f;   /* fundus return relative to the mean iris irradiance (BN f531: (pupil 13 - black 3)/(iris 83 - 3) x iris albedo 0.12) */   // NIR ~940 nm (params_derivation.md)
         public float skinSssMm = 2.0f;
-        public float corneaQ = -0.25f, corneaRmm = 7.8f;            // RIT-Eyes: prolate cornea (asphericity Q), apex radius
+        public float corneaQ = -0.23f, corneaRmm = 7.89f, corneaBackR = 6.18f, corneaBackQ = -0.31f, cctMm = 0.55f;   // ANATOMICAL default (2026-12-21): Pentacam population cornea front R 7.89 Q -0.23, back R 6.18 Q -0.31, CCT 0.55 (was Le Grand 7.8/-0.25, back sphere 6.5)
         public float tearIor = 1.327f;                              // tear film / meniscus
         public string lashMode = "strands";                         // "cards" (Gawain's, edited) or "strands" (RIT-Eyes-like hair)
         // lash shape (2026-12-21, measured: 90-160 upper lashes in 5-6 rows, 7-8 mm, longest centrally, curling UP):
@@ -105,6 +106,9 @@ public class ShadowMatchJob : IIrisJob
     const int GogglesLayer = 8;
     // target geometry (picture coordinates, mirrored like the SMI video, y down), set from the target JSON in Run()
     static float W0 = 1451f, H0 = 1080f, PupilR = 251.8f, LimbusR = 392f, LidYc = 225f;
+    // ANATOMICAL default eye: the Meta OCT morphing iris (population mean; front + back surfaces, real depth/bowing) at each
+    // frame's measured pupil radius, in the light trace and camera rays (ScanEye iris), with the Pentacam cornea. "" = old flat disc.
+    public const string DefaultMorph = "D:/Komisaruk_Lab/Iris Study/UNITY_HEAD_SPIKE/iris_morph/models/population_mean.irm";
     static Vector2 PupilPic = new Vector2(566.04f, 505.91f), LimbusPic = new Vector2(566.04f, 505.91f);
     static List<Vector2> LidLine = new List<Vector2>();   // target "lid_line": centre of the dark margin line per column (picture px)
     static Vector2[] GlintPic = { new Vector2(772.54f, 520.01f), new Vector2(293.37f, 549.02f) };   // nasal, temporal
@@ -258,7 +262,7 @@ public class ShadowMatchJob : IIrisJob
         cam.transform.localPosition = new Vector3(0, 0, -p.camDist); cam.transform.localRotation = Quaternion.identity;   // rig camera path (86 mm); FOV fitted below
         var rtFit = new RenderTexture(a.width, a.height, 24); cam.targetTexture = rtFit;
         var irisC = root.TransformPoint(new Vector3(0, 0, -irisZ));
-        var tgt = PicToScreen(LimbusPic, a.width, a.height); float limbTgt = LimbusR * a.height / H0;
+        var tgt = PicToScreen(LimbusPic + a.framingOffset, a.width, a.height); float limbTgt = LimbusR * a.height / H0;
         for (int it = 0; it < 15; it++)
         {
             var s0 = cam.WorldToScreenPoint(irisC); float r = 0;
@@ -722,7 +726,7 @@ public class ShadowMatchJob : IIrisJob
     public static List<(string, Vector3)> LastLeds = new List<(string, Vector3)>();
     static ForwardIris.Eye MakeEye(In a, HeadRigState st)
     {
-        var e = new ForwardIris.Eye { eye = st.eye, iris = irisGeoT, R = a.corneaRmm, Q = a.corneaQ, irisZ = 13.85f - a.acdMm, irisRmm = st.irisR, lashT = a.lashTransmission, scan = scanS };
+        var e = new ForwardIris.Eye { eye = st.eye, iris = irisGeoT, R = a.corneaRmm, Q = a.corneaQ, R2 = a.corneaBackR, Q2 = a.corneaBackQ, thick = a.cctMm, irisZ = 13.85f - a.acdMm, irisRmm = st.irisR, lashT = a.lashTransmission, scan = scanS };
         var pc = st.eye.InverseTransformPoint(pupT.position); e.pupilC = new Vector2(pc.x, pc.y); e.pupilR = a.pupilFrac * st.irisR; return e;
     }
 
@@ -948,7 +952,7 @@ public class ShadowMatchJob : IIrisJob
     }
 
     // prolate conic cornea in the Eye frame (axis -z, apex at z = -apexDist): sag s(h) with (1+Q) s^2 - 2 R s + h^2 = 0
-    static Mesh ConicCap(float R, float Q, float apexDist, float hMax, int nr, int na)
+    public static Mesh ConicCap(float R, float Q, float apexDist, float hMax, int nr, int na)
     {
         var V = new List<Vector3>(); var T = new List<int>();
         float Sag(float h) => (R - Mathf.Sqrt(Mathf.Max(0, R * R - (1 + Q) * h * h))) / (1 + Q);

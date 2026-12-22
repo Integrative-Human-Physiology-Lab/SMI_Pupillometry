@@ -123,8 +123,8 @@ public static class SectionView
         float R = e.R, Q = e.Q, apex = e.apex, R2 = e.R2, th = e.thick, irisZ = e.irisZ, irisR = e.irisRmm, pR = e.pupilR; var pc = e.pupilC;
         float zB0 = -apex + th + R2;                                         // centre of the posterior sphere
         float FrontZ(float r) => -apex + (R - Mathf.Sqrt(Mathf.Max(0, R * R - (1 + Q) * r * r))) / (1 + Q);
-        float BackZ(float r) => zB0 - Mathf.Sqrt(Mathf.Max(0, R2 * R2 - r * r));
-        float rF = 5.9f, rB = Mathf.Sqrt(Mathf.Max(0.01f, R2 * R2 - Mathf.Pow(zB0 + irisZ, 2)));   // the back surface meets the iris plane at rB
+        float Q2 = e.Q2; float BackZ(float r) => -apex + th + (R2 - Mathf.Sqrt(Mathf.Max(0, R2 * R2 - (1 + Q2) * r * r))) / (1 + Q2);   // posterior conic (Pentacam)
+        float rF = 5.9f, rB = 0.01f; for (float rr = 0.01f; rr < 7f; rr += 0.01f) { if (BackZ(rr) > -irisZ) break; rB = rr; }   // the back surface meets the iris plane at rB
         var blueT = Unlit(new Color(.12f, .38f, .55f, .28f), true);
         // imported anterior segment (ScanEye): its surfaces are cut + drawn instead of the analytic ones
         var scan = ShadowMatchJob.Scan; bool sF = scan != null && scan.front != null, sB = scan != null && scan.back != null, sI = scan != null && scan.iris != null;
@@ -239,7 +239,7 @@ public static class SectionView
         }
         else L.Add(new Vector3(x0, 2.6f, -irisZ + 0.8f), "LED light: no sampled photon reaches the upper iris in this plane", cOr);
         Line(dimGo.transform, blk, 0.03f, new Vector3(x0 + 0.05f, -1.2f, -apex), new Vector3(x0 + 0.05f, -1.2f, -irisZ)); L.Add(new Vector3(x0, -1.5f, -apex + 0.3f), $"ACD apex -> iris {F(apex - irisZ)} mm", Color.black);
-        L.Add(new Vector3(x0, -2.3f, FrontZ(Mathf.Abs(x0)) - 0.5f), $"cornea {F(th)} mm thick (apex); Le Grand R {F(R)} Q {F(Q)}, back R {F(R2)}", new Color(.12f, .38f, .55f));
+        L.Add(new Vector3(x0, -2.3f, FrontZ(Mathf.Abs(x0)) - 0.5f), $"cornea {F(th)} mm thick (apex); Pentacam pop. front R {F(R)} Q {F(Q)}, back R {F(R2)} Q {F(Q2)}", new Color(.12f, .38f, .55f));
         L.Add(new Vector3(x0, 9.5f, -16f), $"{(State == "ML" ? "ML f324" : "BN f531")} - sagittal section at x = {F(x0)} mm ({(Mathf.Abs(Offset) < 1e-3f ? "pupil centre" : F(Offset) + " mm from the pupil centre, - = nasal")})" +
             $"\nhead x0.935, fitted lid, margin {F(a.marginThick)}/{F(a.marginRound)}, no meniscus, LEDs d {a.dNasal} aim {a.aimUpMm}{(scan != null ? "; SCANNED anterior segment " + System.IO.Path.GetFileName(scan.source) + " (dimension labels use the analytic eye)" : "")}; globe fix moved {st.GlobeFixMoved} lid vertices", Color.white);
         Info = $"{State}: plane x = {F(x0)} mm; {camRays.Count} camera rays, {found} LED photons ({(float.IsNaN(yLit) ? "none lit" : "lit up to y " + F(yLit))}); globe fix moved {st.GlobeFixMoved} vertices";

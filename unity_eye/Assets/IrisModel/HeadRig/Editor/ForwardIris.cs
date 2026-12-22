@@ -22,7 +22,7 @@ public static class ForwardIris
     public const int LayerHead = 11, LayerLash = 12, LayerShell = 13;
     public class Eye
     {
-        public Transform eye, iris; public float R = 7.8f, Q = -0.25f, apex = 13.85f, R2 = 6.5f, thick = 0.55f, hMax = 6.2f;   /* cornea out to the limbus (was 5.6: photons and camera rays missed the outer ~0.4 mm of the iris -> dark band inside the limbus) */
+        public Transform eye, iris; public float R = 7.89f, Q = -0.23f, apex = 13.85f, R2 = 6.18f, Q2 = -0.31f, thick = 0.55f, hMax = 6.2f;   /* Pentacam population cornea (2026-12-21 default): front R 7.89 Q -0.23, back R 6.18 Q -0.31, CCT 0.55 (was Le Grand 7.8/-0.25, back sphere 6.5) */   /* cornea out to the limbus (was 5.6: photons and camera rays missed the outer ~0.4 mm of the iris -> dark band inside the limbus) */
         public float nC = 1.369f, nA = 1.329f, nTear = 1.327f,   // 950 nm (Navarro 2014 dispersion; tear film 1.327)
                       irisZ, irisRmm, irisRos = 0.22f, uvScale = 1.2f;   // uv = 0.5 + 0.5 (local / irisRos) / uvScale
         public Vector2 pupilC; public float pupilR;
@@ -60,10 +60,17 @@ public static class ForwardIris
     static bool HitPosterior(Eye e, Vector3 o, Vector3 d, out float t, out Vector3 n)
     {
         if (e.scan != null && e.scan.back != null) return ScanEye.Hit(e, e.scan.back, 1, o, d, out t, out n);
-        var c = new Vector3(0, 0, -e.apex + e.thick + e.R2); var oc = o - c; float b = Vector3.Dot(oc, d), cc = oc.sqrMagnitude - e.R2 * e.R2, disc = b * b - cc;
-        t = 0; n = Vector3.zero; if (disc < 0) return false;
+        // posterior conic: (1+Q2) s^2 - 2 R2 s + x^2 + y^2 = 0, s = z + apex - thick (0 at the posterior apex)
+        t = 0; n = Vector3.zero; float so = o.z + e.apex - e.thick, q1 = 1 + e.Q2;
+        float A = q1 * d.z * d.z + d.x * d.x + d.y * d.y, B = 2 * (q1 * so * d.z - e.R2 * d.z + o.x * d.x + o.y * d.y), C = q1 * so * so - 2 * e.R2 * so + o.x * o.x + o.y * o.y;
+        float disc = B * B - 4 * A * C; if (disc < 0 || Mathf.Abs(A) < 1e-9f) return false;
         float sq = Mathf.Sqrt(disc);
-        foreach (var tt in new[] { -b - sq, -b + sq }) { if (tt < 1e-4f) continue; var p = o + d * tt; if (p.z > c.z) continue; t = tt; n = (p - c).normalized; return true; }
+        foreach (var tt in new[] { (-B - sq) / (2 * A), (-B + sq) / (2 * A) })
+        {
+            if (tt < 1e-4f) continue; var p = o + d * tt; float s = p.z + e.apex - e.thick;
+            if (s < 0 || s > 4f || p.x * p.x + p.y * p.y > e.hMax * e.hMax) continue;
+            t = tt; n = new Vector3(2 * p.x, 2 * p.y, 2 * q1 * s - 2 * e.R2).normalized; return true;   // toward -z (the camera side), as the old sphere normal (p - c)
+        }
         return false;
     }
     // through the cornea from outside (o, d in the Eye frame, d toward the eye) to the iris plane; returns the iris-plane
