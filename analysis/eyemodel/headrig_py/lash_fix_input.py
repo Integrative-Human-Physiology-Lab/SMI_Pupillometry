@@ -35,7 +35,10 @@ for f, d in F.items():
     d["pupilRmm"] = float(brentq(lambda q: K * pic_r_refr(q, md(q)) - r, rmin, rmax)); d["blobX"], d["blobY"] = float(bx), float(by)
     try:
         Bd = np.load(f"{B}/frames/f{f:05d}_lidBorder.npy", allow_pickle=False); d["lidY"] = [float(np.polyval(Bd, x)) for x in d["lidX"]]; src[f]["lid"] = "lidBorder.npy (corrected)"
-    except FileNotFoundError: src[f]["lid"] = "margin_input.json"
+    except FileNotFoundError:   # 2026-12-22: the margin_input contours were off (f200: the LASH line, 40 px high); two-line BORDER detector instead
+        sys.path.insert(0, S); import lid_two_lines as LT
+        g, x0, y0 = gray(f); gg = np.full((1080, 1451), 128, np.uint8); gg[y0:y0 + g.shape[0], x0:x0 + g.shape[1]] = g[:1080 - y0, :1451 - x0]
+        dd = LT.detect(gg); d["lidY"] = [float(np.polyval(dd["border"], x)) for x in d["lidX"]]; src[f]["lid"] = f"lid_two_lines.detect border (measured {dd['border_meas']})"
 J["frames"] = [F[f] for f in ORDER]
 J.update(width=726, height=540, ptSpp=spp, ptBounces=4, ptNolash=spp > 0, goggleShiftMm=3.0, camMag=1.0, refractIris=True, goggleDark=True, reflections=True, dof=True, focusMm=70,
          anatomicalEye=True, irisModel="D:/Komisaruk_Lab/Iris Study/UNITY_HEAD_SPIKE/iris_morph/models_person/person_fe0de3e85a7a.irm",
