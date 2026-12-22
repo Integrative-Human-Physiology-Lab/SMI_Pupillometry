@@ -84,7 +84,7 @@ public class LashMultiFrameJob : IIrisJob
         var kmf = maskGo.AddComponent<MeshFilter>(); var kmr = maskGo.AddComponent<MeshRenderer>(); kmr.sharedMaterial = HdrpUtil.Unlit(Color.white, true); kmr.shadowCastingMode = ShadowCastingMode.Off;
         int mainMask = cam.cullingMask & ~(1 << MaskLayer);
         var lashCol = lashGo.AddComponent<MeshCollider>();
-        var log = new System.Text.StringBuilder("["); refNormalElev = float.NaN;
+        var log = new System.Text.StringBuilder("["); refNormalElev = float.NaN; float prevW = -38f;
         var seedList = a.seeds != null && a.seeds.Length > 0 ? a.seeds : new[] { a.seed }; string outRoot = a.outDir;
         foreach (var seed in seedList)
         foreach (var fr in a.frames)
@@ -105,8 +105,14 @@ public class LashMultiFrameJob : IIrisJob
                     if (Physics.Raycast(cam.ScreenPointToRay(new Vector3(sc.x, y, 0)), out var hit, 500f) && hit.collider == headCol) return (a.height - y) * H0 / a.height;
                 return -1f;
             }
-            float lo = -100, hi = 100, wgt = 0;
-            for (int it = 0; it < 18; it++) { wgt = 0.5f * (lo + hi); float yy = LidY(wgt); if (yy < 0 || yy > yT) hi = wgt; else lo = wgt; }
+            // ROBUST lid weight: scan the weight range, take the bracket where the occluding-edge height crosses the target that is
+            // nearest to the previous frame's weight (the edge ray can jump across the lash fringe / lid fold), then bisect in it
+            float wgt = 0; { var ws = new List<float>(); var ys = new List<float>(); for (float w = -100; w <= 100.1f; w += 5f) { ws.Add(w); ys.Add(LidY(w)); }
+              float best = float.MaxValue, blo = float.NaN, bhi = float.NaN;
+              for (int q = 0; q + 1 < ws.Count; q++) { if (ys[q] < 0 || ys[q + 1] < 0) continue; if ((ys[q] - yT) * (ys[q + 1] - yT) > 0) continue; float mid = 0.5f * (ws[q] + ws[q + 1]); float dd = Mathf.Abs(mid - prevW); if (dd < best) { best = dd; blo = ws[q]; bhi = ws[q + 1]; } }
+              if (float.IsNaN(blo)) { int qb = 0; float eb = float.MaxValue; for (int q = 0; q < ws.Count; q++) if (ys[q] >= 0 && Mathf.Abs(ys[q] - yT) < eb) { eb = Mathf.Abs(ys[q] - yT); qb = q; } wgt = ws[qb]; }
+              else { float lo = blo, hi = bhi, ylo = LidY(lo); for (int it = 0; it < 14; it++) { wgt = 0.5f * (lo + hi); float yy = LidY(wgt); if ((yy - yT) * (ylo - yT) > 0) { lo = wgt; ylo = yy; } else hi = wgt; } }
+              prevW = wgt; }
             float yFit = LidY(wgt);
             st.head.BakeMesh(proxyMesh, false); pmf.sharedMesh = null; pmf.sharedMesh = proxyMesh;
             // lid rotation from the fitted blink weight relative to the first (open) frame: 0 on open frames (|dw| < 15), else
