@@ -149,6 +149,30 @@ public static class AnatomicalEye
     }
 }
 
+// Keeps the anatomical PREVIEW after every domain reload (script recompile) and scene open: runtime-built meshes/materials
+// of the preview (scan cornea, glaze, black pupil backdrop, iris preview material) do not survive a reload, so the raw
+// refractive cornea came back ("black glossy ball"). Idempotent; Editor only (never in batch mode / the render server).
+[InitializeOnLoad]
+public static class AnatomicalPreviewKeeper
+{
+    static AnatomicalPreviewKeeper()
+    {
+        if (Application.isBatchMode) return;
+        EditorApplication.delayCall += Reapply;
+        EditorSceneManager.sceneOpened += (scene, mode) => EditorApplication.delayCall += Reapply;
+    }
+    public static void Reapply()
+    {
+        if (Application.isBatchMode || !AnatomicalEye.On || EditorApplication.isPlayingOrWillChangePlaymode) return;
+        var st = Object.FindFirstObjectByType<HeadRigState>(); if (st == null || st.eye == null) return;
+        // a ScanEye whose runtime meshes were lost in the reload is rebuilt
+        var se = st.eye.Find("ScanEye");
+        if (se != null && se.GetComponentsInChildren<MeshFilter>(true).Any(mf => mf.sharedMesh == null)) Object.DestroyImmediate(se.gameObject);
+        AnatomicalEye.Apply(st, true);   // display-only objects rebuilt; the scene is not marked dirty or saved
+        Debug.Log("AnatomicalPreviewKeeper: anatomical preview re-applied");
+    }
+}
+
 public class AnatomicalSceneJob : IIrisJob
 {
     [System.Serializable] class In { public float cdNasal = 345f, cdTemporal = 150f; public string scenePath = "Assets/Scenes/SMI_Head_Rig_Anatomical.unity"; }
