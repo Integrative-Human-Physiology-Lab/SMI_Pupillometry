@@ -30,11 +30,13 @@ public static class ForwardIris
         public ScanEye.Surfaces scan;   // imported anterior segment (ScanEye): replaces the analytic surfaces it provides
     }
 
-    static float Fresnel(float cosi, float n1, float n2)
+    public static float Fresnel(float cosi, float n1, float n2)
     {
-        float r0 = (n1 - n2) / (n1 + n2); r0 *= r0; float c = 1 - Mathf.Clamp01(cosi); return r0 + (1 - r0) * c * c * c * c * c;
+        // EXACT unpolarized Fresnel reflectance (was Schlick: 1.3 % low in T at 60 deg, 6 % at 80 deg; RayValidation 2026-12-22)
+        float ci = Mathf.Clamp01(cosi), eta = n1 / n2, st2 = eta * eta * (1 - ci * ci); if (st2 >= 1f) return 1f;
+        float ct = Mathf.Sqrt(1 - st2), rs = (n1 * ci - n2 * ct) / (n1 * ci + n2 * ct), rp = (n1 * ct - n2 * ci) / (n1 * ct + n2 * ci); return 0.5f * (rs * rs + rp * rp);
     }
-    static bool Refract(Vector3 d, Vector3 n, float n1, float n2, out Vector3 t)
+    public static bool Refract(Vector3 d, Vector3 n, float n1, float n2, out Vector3 t)
     {
         if (Vector3.Dot(d, n) > 0) n = -n;
         float eta = n1 / n2, ci = -Vector3.Dot(d, n), k = 1 - eta * eta * (1 - ci * ci);
