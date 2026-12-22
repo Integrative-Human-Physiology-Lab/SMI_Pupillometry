@@ -9,7 +9,9 @@ CAL = "C:/Users/sider/Documents/GitHub/SMI_Pupillometry/analysis/_cache/calib_LE
 CLIP = "D:/Komisaruk_Lab/Iris Study/TASK_CLIPS/BN_070622/BN_070622_LEFT_V0215_20780207_165810_06_L_Scratch.json"
 z = np.load(CAL, allow_pickle=False); clip = json.load(open(CLIP)); s0 = int(round(clip["video_start_s"] * float(z["fps"])))
 def lim(i):
-    k = s0 + i; v = np.array([z["limbus_x"][k] - 235, z["limbus_y"][k], z["limbus_R"][k]]); return v if np.all(np.isfinite(v)) else None
+    k = s0 + i
+    if k >= len(z["limbus_x"]): return None   # past the end of the calibration (e.g. f1253): step-A pupil fallback
+    v = np.array([z["limbus_x"][k] - 235, z["limbus_y"][k], z["limbus_R"][k]]); return v if np.all(np.isfinite(v)) else None
 ref = lim(531); F = []; used = []
 for i in frames:
     a = np.load(f"{d}/f{i:05d}.npz", allow_pickle=False); lid = a["lid"]; src = str(a["lid_src"])
@@ -21,6 +23,6 @@ for i in frames:
     pose = ("calib_limbus", L[0], L[1]) if L is not None else ("pupil_stepA", pc[0], pc[1])
     cx = pose[1]; xs = np.linspace(cx - 1.45 * 391, cx + 1.45 * 391, 40); ys = np.polyval(lid, xs)
     F.append(dict(frame=i, pupilX=float(pose[1]), pupilY=float(pose[2]), lidX=[float(v) for v in xs], lidY=[float(v) for v in ys]))
-    used.append(dict(frame=i, phase=str(a["phase"]), eye_pose=pose[0], limbus=None if L is None else [float(v) for v in L], lid=src, blink_label=int(z["blink"][s0 + i])))
+    used.append(dict(frame=i, phase=str(a["phase"]), eye_pose=pose[0], limbus=None if L is None else [float(v) for v in L], lid=src, blink_label=int(z["blink"][s0 + i]) if s0 + i < len(z["blink"]) else -1))
 J = dict(frames=F, refPupilX=float(ref[0]), refPupilY=float(ref[1]), pxPerMm=float(ref[2] / 5.85), seeds=[0])
 json.dump(J, open(out, "w")); json.dump(used, open(out.replace(".json", "_inputs_used.json"), "w"), indent=1); print(json.dumps(used, indent=0)[:1500])

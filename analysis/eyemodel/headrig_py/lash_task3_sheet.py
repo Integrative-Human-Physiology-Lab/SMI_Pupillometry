@@ -36,10 +36,11 @@ for fr in J["frames"]:
     R = real(f); rc = cv2.cvtColor(R, cv2.COLOR_GRAY2BGR); rc[shad] = (0.5 * rc[shad] + [0, 0, 127]).astype(np.uint8)
     cnt, _ = cv2.findContours(shad.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE); cv2.drawContours(rc, cnt, -1, (0, 0, 255), 1)
     cv2.polylines(rc, [np.stack([xs, ys], 1).astype(np.int32)], False, (0, 255, 0), 1)
+    lc, _ = cv2.findContours((m > 0.35).astype(np.uint8), cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE); cv2.drawContours(rc, lc, -1, (255, 255, 0), 1)   # model lashes (mask outline, cyan)
     refl = png(f, "refl", 1)
     panels = [("real", cv2.cvtColor(R, cv2.COLOR_GRAY2BGR)), ("full", cv2.cvtColor(pic(full), cv2.COLOR_GRAY2BGR)), ("no-lash", cv2.cvtColor(pic(nol), cv2.COLOR_GRAY2BGR)),
               ("lash mask", cv2.cvtColor(pic(mask), cv2.COLOR_GRAY2BGR)), (f"shadow ratio ({rsrc})", cv2.applyColorMap(np.clip(ratio * 170, 0, 255).astype(np.uint8), cv2.COLORMAP_VIRIDIS)),
-              ("corneal refl (R lash, G lid)", pic(refl, cv2.INTER_NEAREST) if refl is not None else np.zeros((1080, 1451, 3), np.uint8)), ("real + model eye shadows", rc)]
+              ("corneal refl (R lash, G lid)", pic(refl, cv2.INTER_NEAREST) if refl is not None else np.zeros((1080, 1451, 3), np.uint8)), ("real + model lashes (cyan) + eye shadows (red)", rc)]
     y0 = int(max(0, np.interp(cx, xs, ys) - 260)); x0 = int(max(0, cx - 520)); out = []
     for nm, a in panels:
         c = cv2.resize(a[y0:y0 + 620, x0:x0 + 1040], None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA).copy()

@@ -13,6 +13,7 @@ import sys, json, numpy as np, cv2
 from scipy import stats
 import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
 jd, mj, ij, outp = sys.argv[1:5]; M = json.load(open(mj)); J = json.load(open(ij)); FR = {f["frame"]: f for f in J["frames"]}
+NMIN = 8   # visibility QC (fixed before looking at the result): >= 8 of the 14 sector angles (+-20 deg, 3 deg steps) visible, else the frame is dropped (lid over the sector: the edge locks onto the lid)
 TH0 = M["theta_deg"]; HW = M["width_deg"] / 2; TH = np.arange(0, 360, 3); rng = np.random.default_rng(11)
 def load(f): im = cv2.imread(f"{jd}/seed00/f{f:05d}_full.png", 0); return None if im is None else cv2.flip(im, 1).astype(np.float32)
 def blob(g):
@@ -34,7 +35,7 @@ def metric(g, fr):
         cx, cy = s[0] / 2, s[1] / 2; r = np.sqrt(s[2] + cx ** 2 + cy ** 2)
     R = edges(g, (cx, cy), r); X = cx + R * np.cos(np.radians(TH)); Y = cy - R * np.sin(np.radians(TH)); occ = Y < ys(X) + 5
     sec = ~occ & (dang(TH, TH0) <= 20); out = ~occ & (dang(TH, TH0) > 40)
-    return (float(R[sec].mean() - np.median(R[out])) if sec.sum() >= 3 else np.nan), int(sec.sum()), float(r)
+    return (float(R[sec].mean() - np.median(R[out])) if sec.sum() >= NMIN else np.nan), int(sec.sum()), float(r)
 meta = M["frames"]; res = {}; rows = []
 for cond in ("near", "far"):
     pre = [m for m in meta if m["cond"] == cond and m["group"] == "pre"]
