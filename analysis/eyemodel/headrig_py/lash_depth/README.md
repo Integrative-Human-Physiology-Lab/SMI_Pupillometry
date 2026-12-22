@@ -235,3 +235,56 @@ The **n** counts detections over 9 frames, so the same lashes recur.
    - `auto_pairs_f531_v3.json`: GUI pair format `{"pairs": {"531": [[lx, ly, sx, sy], ...]}}`. These are 20 automatic
      candidates (not clicks) from 6 lashes at the focus-70 coverage peak. They are only as good as that peak; treat them as
      suggestions for Valentin to accept or reject in the GUI.
+
+## v4: intersecting light-source ridges across epochs (`code/v4_scan_streaks.py`, `v4_epochs.py`, `v4_combine.py`; outputs in `v4/`)
+
+1. **Scan.** The whole L Scratch clip (1754 frames, cached as `v4/_clip_LScratch_u8.npy`) is scanned every 10 frames with a
+   vectorised version of the Unity agent's motion test (`shadow_qualify.py`).
+   - The test reproduces f531: 1358 lid-borne px here vs 1324 in Unity.
+   - 163 of 172 reference frames were usable (`v4/scan.json`).
+   - Epochs with lid-borne streaks fall into two lid heights:
+     - **wide open**, border 28-51 px at the pupil column, upper sclera exposed: f100-140, f340-360, f1610;
+     - **normal**, border 187-231 px: f531, f640-660, f810-820, f890, f1190, and others.
+   - The pupil centre varies by only about 20 px, so the gaze range is small (about 2 deg).
+   - **Six epochs chosen:** 130, 350 and 1610 (wide open) and 531, 890 and 1190 (normal).
+   - The 20 px band under the border (margin shadow / meniscus, which is lid-borne but not a lash shadow) and glints are
+     removed from each streak mask.
+2. **Per epoch.**
+   - Median of the +-15 frames, registered on the nasal lash window.
+   - Lashes as in v3: 32-47 per epoch, 23-35 rooted.
+   - Defocus depth at focus 70 and 71.
+   - A **point-source** coverage vote over source positions L = r x dir(az, el) about the globe centre, with az +-90,
+     el +-45 (3 deg steps) and r = 25, 35, 50, 70, 100 and 200 mm.
+   - Everything is in the goggle frame (= geom_bn's rig frame). Gaze only rotates the cornea, and the streaks lie on the
+     gaze-invariant sclera sphere. The eye's position in the goggle is taken as constant (pupil centre stable to about
+     20 px).
+3. **Intersection** (`v4/intersection.json`, `v4/BN_v4_source_intersection.png`). Each epoch's map is normalised to its own
+   maximum. AND = minimum over epochs; SUM = mean over epochs.
+   - **The six ridges do not cross. They lie on top of each other:** a common ridge el = -0.30 az + 10 deg at focus 70
+     (-0.34 az + 15 at focus 71), over az -40..+45 deg, rms 4-5 deg. Changing the lid height by about 180 px (2.6 mm) and
+     the lid / lash pose did not rotate the ridge. The lash -> streak geometry (lashes above the streaks, extending toward
+     the camera) is the same in every epoch.
+   - The position ALONG the ridge is therefore not identified:
+
+     | focus | AND peak (az, el, r) | AND value | second peak | bootstrap sd az / el / r |
+     |---|---|---|---|---|
+     | 70 | (-6, +12, 100 mm) | 0.44 | (+18, +6, 70 mm), 0.42 | 8 deg / 2 deg / 53 mm |
+     | 71 | (+24, +6, 100 mm) | 0.62 | — | 4 deg / 4 deg / 65 mm |
+
+     The distance r is unconstrained.
+   - **One source or two.** The best two-source pair scores min over epochs 0.74 (focus 70) / 0.72 (focus 71), against
+     0.44 / 0.62 for one source. Both pairs sit at the two ends of the same ridge (focus 70: (+15, +3) and (-18, +18);
+     focus 71: (+27, +6) and (-9, +18)). That is the signature of an unresolved ridge, not evidence for two separate
+     sources.
+   - **Reference sources** (AND value 0 at the actual position, all of them):
+     - **Rig nasal LED** (+45, -1.5, 33 mm): its direction lies **on the extrapolated ridge line** (+1.7 / -0.9 deg). At its
+       actual distance, f531 and f890 give it 0 and the others at most about 0.15.
+     - Rig temporal LED: 30-37 deg below the ridge.
+     - Camera: 10-15 deg below the ridge.
+     - Medium-glint LED candidate (+33, -5): 5-8 deg below the ridge.
+4. **What would break the ridge.** Epochs where the lashes cast onto a *different* part of the globe: a different gaze (all
+   six epochs look straight ahead within about 2 deg), the temporal side, or other BN clips with a different gaze or head
+   pose. A clicked lash->shadow pair per epoch (GUI) would also fix the position along the ridge directly.
+5. **Canthus lashes** (`v4/canthus_lashes_f531.png`, `v4/canthus_chains_f531.json`). On the f531 median, a local ridge
+   threshold (80th pct) in the window x 1110-1340, y 180-480 traces **15 strands of 40-135 px**, including two long curly
+   arcs. These are 2D only: they are not rooted and not depth-reconstructed yet, and not included in the votes.
