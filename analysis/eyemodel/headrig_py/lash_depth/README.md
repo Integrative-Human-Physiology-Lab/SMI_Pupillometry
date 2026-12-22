@@ -372,3 +372,58 @@ pairs per lash.
 - Checked on the raw full frames (`v4/_suggested_pairs_check.png`).
 - Caveat: in the wide-open L Scratch epochs, part of the streak mask is still the lid-margin shadow band (the 20 px exclusion
   is not wide enough there), and some suggested pairs land on it.
+
+## v6 / v7 (2026-12-22, late): lid-border failure found; blink-85 sequence fit; "start small" attempt
+
+**Lid-border failure (affects v4 / v5).** `lid_two_lines.two_lines` returns a line INSIDE the lash band, 100-130 px above the
+real lid border, on many normal-height frames.
+- Checked by eye at full resolution on L Scratch f95-f103, f130, f350, f1610 (`v4/_border_check_wideopen.png`,
+  `v4/_seq_border_zoom.png`).
+- The v4 / v5 "wide-open" epochs (border 28-51 px) were this failure, not a raised lid. Their streak windows covered the lid
+  margin, and their lash lines were wrong.
+- **The v4 lid-height result and every v5 epoch with a border under 120 px at the pupil column are INVALID:** L Scratch
+  130 / 350 / 1610, Horn 120, Baseline 9040, Deep Breath 600 and Slow Breathing 2860. Their outputs were moved to
+  `v4/_v5_wrongborder/`.
+- A guard (`code/border_fix.py`: re-search below a line that sits above the limbus top) is NOT reliable. It lands either
+  in the lash band or below the real border.
+- What works on the sequences is **temporal tracking** from a frame checked by eye (`border_fix.track`, +-25 px of the
+  previous frame's border). It was verified on f94 -> f103 (`v4/_seq_border_tracked.png`).
+- The static epochs still need a reliable per-frame border (Valentin's GUI border, or tracking from a checked frame)
+  before the multi-clip votes can be redone.
+
+**v6 sequence fit, blink 85, L Scratch f90-103** (`code/v6_seq_data.py`, `code/v6_seq_fit.py`, `v4/v6_seq_fit_focus70|71.json`,
+`v4/BN_v6_seq85_fit_focus70|71.png`). One goggle-frame model fitted to all frames together:
+- Parameters: the lid rotation per frame, the per-lash height scale s on the defocus shape, and one point source.
+- Eye pose per frame from the pupil + glints.
+- Cues used: (1) lash parallax under lid rotation, (2) shadow sweep (lid-borne shadow blobs, soft nearest cast shadow), and
+  (6) motion blur. The exposure fraction e = 0.32 was calibrated from the lid border's own blur vs its displacement in
+  f91-92; it rests on few points (13).
+
+Results:
+- **The rotation model explains the lash motion**: median lash-to-ridge residual 1-3 px in every frame, including the fast
+  ones.
+- **Parallax agrees with defocus on the lash heights**: s = 0.94-0.97 (median). The fitted lid rotation in the fast frames
+  departs from the border-based angle (f91: 12-14 deg vs 6.9 deg).
+- **The blur cue is inconclusive:** s 0.97 at focus 70, 0.68 at focus 71.
+- **Shadow-cue source:**
+
+  | focus | az | el | r | how sd was estimated |
+  |---|---|---|---|---|
+  | 70 | -15 +- 2 deg | +20 +- 1 deg | unbounded (-> far) | bootstrap over lashes |
+  | 71 | -24 deg | +26 deg | about 160 mm | Jacobian sd (optimistic) |
+
+  The source is temporal and ABOVE eye level. The shadow-blob residual is still 8-14 px.
+- **This is not validated.** The automatic lid-borne masks are dominated by the lid-margin / meniscus band right under the
+  border (see v7).
+- Not implemented: cues (4) occlusion order and (5) shading vs gap.
+
+**v7 "start small"** (`code/v7_few.py`, `v4/v7_few_shadows.json`, `v4/BN_v7_few_shadows.png`,
+`v4/suggested_pairs_<clip>_v7_few.json`).
+- Four shadows were picked automatically in f99, tracked by patch matching, matched to lashes by track agreement, and used to
+  solve the source. Result: az -29 +- 3, el +16, r about 180 mm (leave-one-out: az -10..-18, el +12..+20).
+- **On inspection the picked "shadows" are features of the lid-margin glint line, not the soft scleral streaks Valentin
+  means.** Only one of the four was tracked through the moving frames (f94-103). **Do not use this source.**
+- The soft scleral streaks are visible by eye in f93-96 at roughly x 1000-1250, y 320-480 (picture px; full frame x + 235).
+  They have too little contrast for my automatic pick.
+- **Next step: Valentin clicks 3-5 streak centres in one frame (e.g. f95).** The tracker, the lash matching and the solver are
+  ready for them.

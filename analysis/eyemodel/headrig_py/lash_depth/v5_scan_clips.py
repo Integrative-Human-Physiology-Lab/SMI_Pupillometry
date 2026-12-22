@@ -18,10 +18,11 @@ def core(F0, buf, DEF, return_mask=False):
     R = buf[F0]; b0 = S.blob(R)
     if b0 is None: return dict(frame=F0, ok=False, why="no pupil")
     (c0, rp) = b0; cx, cy = c0
-    try: Dt = LT.two_lines(np.clip(R, 0, 255).astype(np.uint8), (cx, cy, rp))
+    import border_fix as BF
+    try: bf, binfo = BF.border(np.clip(R, 0, 255).astype(np.uint8), (cx, cy, rp))   # two_lines + the lash-band guard (2026-12-22)
     except Exception as e: return dict(frame=F0, ok=False, why=f"two_lines {e}")
-    if Dt["border"] is None: return dict(frame=F0, ok=False, why="no border")
-    bf = Dt["border"]; lidX = np.linspace(cx - 570, cx + 570, 40); lidY = bf(lidX)
+    if bf is None: return dict(frame=F0, ok=False, why="no border")
+    lidX = np.linspace(cx - 570, cx + 570, 40); lidY = bf(lidX)
     yy, xx = np.mgrid[0:1080, 0:1451]; bord = np.interp(xx, lidX, lidY); rr = np.hypot(xx - cx, yy - cy)
     win = (xx > cx + 250) & (xx < lidX.max() - 10) & (yy > bord + 3) & (yy < bord + 120) & (rr > 446)
     lidp = (xx > cx + 250) & (xx < min(cx + 650, 1440)) & (yy > bord - 130) & (yy < bord - 10)
@@ -39,7 +40,7 @@ def core(F0, buf, DEF, return_mask=False):
     if used < 3: return dict(frame=F0, ok=False, why=f"only {used} usable frames")
     sc = np.zeros((1080, 1451), np.float32); sc[y0:y1, x0:x1] = np.log((Eg + 1e-3) / (El + 1e-3)); streak = win & (H0 < -1.5)
     shadow = streak & (sc > 0.3) & (yy - bord > 20); sy_, sx_ = np.where(shadow)
-    r = dict(frame=F0, ok=True, used=used, pupil=[float(cx), float(cy), float(rp)], glints=glints(R, c0, rp), border_at_pupil=float(bf(cx)), lidX=lidX.tolist(), lidY=[float(v) for v in lidY],
+    r = dict(frame=F0, ok=True, border_guard=binfo, used=used, pupil=[float(cx), float(cy), float(rp)], glints=glints(R, c0, rp), border_at_pupil=float(bf(cx)), lidX=lidX.tolist(), lidY=[float(v) for v in lidY],
                 streak_px=int(streak.sum()), lid_borne_px_gt20=int(shadow.sum()), lid_borne_centroid=[float(sx_.mean()), float(sy_.mean())] if len(sx_) else None)
     return (r, shadow) if return_mask else r
 def scan_clip(path):
