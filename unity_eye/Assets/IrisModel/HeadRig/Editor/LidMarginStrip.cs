@@ -71,14 +71,16 @@ using UnityEngine.Rendering;
             return R;
         }
 
-        /// <summary>Anterior edge (lash line) at picture column x, with the strip's front-face normal (toward the camera).</summary>
+        /// <summary>Lash line (the strip's top row) at picture column x, with the strip's front-face normal (toward the camera).</summary>
         public static bool AnteriorAt(Result R, Camera cam, float x, out Vector3 a, out Vector3 n)
         {
             a = default; n = default; int m = R.xs.Count; if (m < 2 || x < R.xs[0] || x > R.xs[m - 1]) return false;
             int k = 0; while (k + 2 < m && R.xs[k + 1] < x) k++; float t = Mathf.InverseLerp(R.xs[k], R.xs[k + 1], x);
-            a = Vector3.Lerp(R.A[k], R.A[k + 1], t); var pp = Vector3.Lerp(R.P[k], R.P[k + 1], t); var uu = Vector3.Lerp(R.U[k], R.U[k + 1], t);
-            var along = (R.A[k + 1] - R.A[k]).normalized; var up = (uu - a).sqrMagnitude > 1e-8f ? (uu - a).normalized : (a - pp).normalized;
-            n = Vector3.Cross(along, up).normalized; if (Vector3.Dot(n, cam.transform.position - a) < 0) n = -n; return true;
+            var aa = Vector3.Lerp(R.A[k], R.A[k + 1], t); var pp = Vector3.Lerp(R.P[k], R.P[k + 1], t); var uu = Vector3.Lerp(R.U[k], R.U[k + 1], t);
+            var along = (R.A[k + 1] - R.A[k]).normalized; var up = (uu - aa).sqrMagnitude > 1e-8f ? (uu - aa).normalized : (aa - pp).normalized;
+            // the lash line is the strip's TOP row: U (the head lid's own edge) where the head is in front of A, else A - roots at A
+            // sat behind the head skin on the temporal half (no visible lashes there)
+            a = uu; n = Vector3.Cross(along, up).normalized; if (Vector3.Dot(n, cam.transform.position - a) < 0) n = -n; return true;
         }
 
         public static float Interp(float[] xs, float[] ys, float x)

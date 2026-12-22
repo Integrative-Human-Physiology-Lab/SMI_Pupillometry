@@ -12,8 +12,10 @@ for j in J:
         g = cv2.cvtColor(cv2.cvtColor(fr, cv2.COLOR_BGR2GRAY)[:, 235:1686], cv2.COLOR_GRAY2BGR)
     E = np.array(j["edge"])
     tgt = np.c_[E[:, 0], E[:, 2]].astype(np.int32); cv2.polylines(g, [tgt], False, (255, 255, 0), 3, cv2.LINE_AA)
-    for x, ym, yt, dep, fac in E:
+    for row in E:
+        x, ym, yt, dep = row[:4]; isS = len(row) > 5 and row[5] > 0.5
         col = (0, 220, 0) if dep < 0.5 else ((0, 220, 255) if dep < 1.5 else (0, 0, 255)); cv2.circle(g, (int(x), int(ym)), 9, col, -1)
+        if isS: cv2.circle(g, (int(x), int(ym)), 12, (255, 255, 255), 2)   # white ring = the margin strip is the visible edge here
     r = E[:, 2] - E[:, 1]; c = np.abs(E[:, 0] - 566) < 400
     t = cv2.resize(g[:700, :1288], (540, 293))
     band = np.zeros((26, t.shape[1], 3), np.uint8)
@@ -22,6 +24,6 @@ for j in J:
 while len(tiles) % 4: tiles.append(np.zeros_like(tiles[0]))
 img = np.vstack([np.hstack(tiles[k:k + 4]) for k in range(0, len(tiles), 4)])
 leg = np.zeros((30, img.shape[1], 3), np.uint8); x = 8
-for col, txt in (((255, 255, 0), "measured contour (target)"), ((0, 220, 0), "model edge on globe <0.5mm"), ((0, 220, 255), "0.5-1.5mm"), ((0, 0, 255), "model edge >1.5mm above globe (anterior lid)")):
+for col, txt in (((255, 255, 0), "measured contour (target)"), ((0, 220, 0), "model edge on globe <0.5mm"), ((0, 220, 255), "0.5-1.5mm"), ((0, 0, 255), "model edge >1.5mm above globe (anterior lid)"), ((255, 255, 255), "ring = strip hit")):
     cv2.rectangle(leg, (x, 8), (x + 16, 24), col, -1); cv2.putText(leg, txt, (x + 22, 21), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA); x += 40 + 10 * len(txt)
 cv2.imwrite(out, np.vstack([leg, img]))

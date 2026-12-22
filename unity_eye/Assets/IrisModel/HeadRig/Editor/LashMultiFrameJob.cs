@@ -89,7 +89,7 @@ public class LashMultiFrameJob : IIrisJob
         var lashCol = lashGo.AddComponent<MeshCollider>();
         var log = new System.Text.StringBuilder("["); refNormalElev = float.NaN; float prevW = -38f;
         var seedList = a.seeds != null && a.seeds.Length > 0 ? a.seeds : new[] { a.seed }; string outRoot = a.outDir;
-        LidMarginStrip.Result strip = null; MeshCollider stripCol = null; string stripDbg = "";
+        LidMarginStrip.Result strip = null; MeshCollider stripCol = null; string stripDbg = ""; Material marginMat = null;
         foreach (var seed in seedList)
         foreach (var fr in a.frames)
         {
@@ -188,18 +188,19 @@ public class LashMultiFrameJob : IIrisJob
                 var ht = st.head.transform; var ec = st.eye.position; var axis = st.eye.right; float pxmm = a.pxPerMm;
                 var tp = st.eye.TransformPoint(new Vector3(0, 6f, -10f)); var tq = Quaternion.AngleAxis(1f, axis) * (tp - ec) + ec;
                 float sgnDown = (cam.WorldToScreenPoint(tq).y < cam.WorldToScreenPoint(tp).y) ? 1f : -1f;
-                float pX0 = float.IsNaN(fr.pupilX) ? a.refPupilX : fr.pupilX, half = 1.25f * 6.12f * pxmm; float lx0 = fr.lidX.Min(), lx1 = fr.lidX.Max(); int moved = 0;
-                for (int pass = 0; pass < 2; pass++)
+                float pX0 = float.IsNaN(fr.pupilX) ? a.refPupilX : fr.pupilX, half = 99999f, pY0 = float.IsNaN(fr.pupilY) ? a.refPupilY : fr.pupilY; /* full measured contour (nasal third was left out) */ float lx0 = fr.lidX.Min(), lx1 = fr.lidX.Max(); int moved = 0;
+                for (int pass = 0; pass < 3; pass++)
                 {
                     var vv = proxyMesh.vertices;
                     for (int i = 0; i < vv.Length; i++)
                     {
                         var wp = ht.TransformPoint(vv[i]); float rW = (wp - ec).magnitude; if (rW > 17f * st.eye.lossyScale.x) continue;
-                        if (Vector3.Dot(wp - ec, st.eye.up) < 2f * st.eye.lossyScale.x) continue;   // UPPER lid only (f531: lower-lid vertices near the canthi were pulled up -> torn, black lower lid)
+                        // UPPER lid only: projected above the pupil row (an eye-frame 'up > 2 mm' test also excluded the low-lying nasal lid)
                         var sp = cam.WorldToScreenPoint(wp); if (sp.z <= 0) continue; float X = W0 - 1 - sp.x * W0 / a.width, Yp = H0 - sp.y * H0 / a.height;
-                        if (Mathf.Abs(X - pX0) > half || X < lx0 || X > lx1) continue;
+                        if (Mathf.Abs(X - pX0) > half || X < lx0 || X > lx1 || Yp > pY0 - 0.5f * pxmm) continue;
                         float below = (Yp - Interp(fr.lidX, fr.lidY, X)) / pxmm; if (below <= 0f || below > 3f) continue;
-                        float ang = -sgnDown * (below + 0.1f) * st.eye.lossyScale.x / rW * Mathf.Rad2Deg;
+                        var rel = wp - ec; float rAx = (rel - axis * Vector3.Dot(rel, axis)).magnitude;   // radius ABOUT THE AXIS (|p - centre| under-rotated the nasal canthus ~2x)
+                        float ang = -sgnDown * (below + 0.1f) * st.eye.lossyScale.x / Mathf.Max(rAx, 3f * st.eye.lossyScale.x) * Mathf.Rad2Deg;
                         vv[i] = ht.InverseTransformPoint(Quaternion.AngleAxis(ang, axis) * (wp - ec) + ec); if (pass == 0) moved++;
                     }
                     proxyMesh.vertices = vv;
@@ -221,7 +222,9 @@ public class LashMultiFrameJob : IIrisJob
                     for (int sm = 0; sm < mh.subMeshCount; sm++) { var d = mh.GetSubMesh(sm); if (tIdx >= d.indexStart && tIdx < d.indexStart + d.indexCount) { skin = st.head.sharedMaterials[Mathf.Min(sm, st.head.sharedMaterials.Length - 1)]; break; } }
                 }
                 float pX = float.IsNaN(fr.pupilX) ? a.refPupilX : fr.pupilX;
-                strip = LidMarginStrip.Build(cam, st.eye, st.transform, fr.lidX, fr.lidY, pX, 1.25f * 6.12f * a.pxPerMm, a.width, a.height, skin,
+                // margin material: dark, wet (the skin material made the downward margin face a lit white slab, f531)
+                if (marginMat == null) marginMat = HdrpUtil.Lit(new Color(0.13f, 0.11f, 0.11f), 0.55f, 0f, true);
+                strip = LidMarginStrip.Build(cam, st.eye, st.transform, fr.lidX, fr.lidY, pX, 99999f, a.width, a.height, marginMat,
                                              x => EdgeAt(x, out var hx) >= 0 ? hx.point : (Vector3?)null);
                 stripCol = strip.col; yFit = EdgeAt(colX, out _);
                 if (!a.stripShadows && strip.go != null) strip.go.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
