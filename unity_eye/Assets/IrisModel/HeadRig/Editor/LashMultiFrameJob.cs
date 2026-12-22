@@ -20,7 +20,7 @@ using UnityEngine.Rendering.HighDefinition;
 
 public class LashMultiFrameJob : IIrisJob
 {
-    [Serializable] public class Frame { public int frame; public float pupilX, pupilY; public float[] lidX, lidY; public float squint = -1f, weight = -999f; public float pupilRmm = -1f; }   // pupilRmm > 0: per-frame TRUE pupil radius (IrisMorph)   // squint/weight >= given: lid pose fixed (no refit)
+    [Serializable] public class Frame { public int frame; public float pupilX, pupilY; public float[] lidX, lidY; public float squint = -1f, weight = -999f; public float pupilRmm = -1f; public float sectorDeg = 0f, sectorWidthDeg = 0f, sectorMm = 0f; }   // sector*: GROUND-TRUTH local margin change (step 4b): r(phi) = pupilRmm + sectorMm x raised-cosine window of full width sectorWidthDeg about Eye-frame angle sectorDeg (IrisMorph Profile drive)   // pupilRmm > 0: per-frame TRUE pupil radius (IrisMorph)   // squint/weight >= given: lid pose fixed (no refit)
     // a detected real lash (strands3): picture-px polyline from the ROOT (on the lash line) outward
     [Serializable] public class SeedLash { public int frame; public float[] x, y; }
     // a MEASURED 3D lash (2026-12-22, for LASH_MATCH/depth): polyline from the ROOT (on the lash line) to the tip, in mm, in the
@@ -41,7 +41,7 @@ public class LashMultiFrameJob : IIrisJob
         // above the outward lid normal, + = up), tip curl (deg added by the tip), yaw (deg, + = toward image right), width (mm)
         public float[] density = { 5f, 6f, 6.5f, 6f, 5f }, length = { 7f, 8.5f, 9f, 8.5f, 7f }, takeoff = { 10f, 10f, 10f, 5f, -5f },
                        curl = { 35f, 35f, 35f, 30f, 20f }, yaw = { -25f, -10f, 0f, 10f, 25f }, lashWidth = { 0.08f, 0.09f, 0.09f, 0.09f, 0.08f };
-        public float[] hangFrac = { 0.05f, 0f, 0f, 0.1f, 0.15f };   // measured: segments 1, 4, 5 strands point DOWN in the image (BN, event-gated maps)   // fraction of lashes hanging (take-off drawn ~ -40 deg) per segment
+        public float[] hangFrac = { 0f, 0f, 0f, 0f, 0f };   // 2026-12-22: 0 - of 192 rooted real BN lashes (LASH_MATCH/depth stage A, 6 frames) NONE hangs (tip below root); the old 0.05/0.1/0.15 drew lashes hanging ~5 mm over the cornea (the dark line over the image-right iris)   // fraction of lashes hanging (take-off drawn ~ -40 deg) per segment
         public float[] squintGrid = { 20f, 40f, 60f, 80f, 100f };
         public float[] marginFourierA = new float[0], marginFourierPhaseDeg = new float[0];   // GROUND TRUTH asymmetry (step 4): IrisMorph Fourier drive, k = 1..6 amplitudes (mm, TRUE margin) and phases (deg, Eye-frame angle: 0 = +x = subject's left, ccw, +y up); k = 0 = the frame's pupilRmm
         public int ptSpp = 0, ptBounces = 4;   // > 0: the FULL render is HDRP PATH-TRACED (spp samples, ptBounces bounces: inter-reflected light computed, no indirect share to tune); nolash / mask stay raster
@@ -53,6 +53,10 @@ public class LashMultiFrameJob : IIrisJob
         public bool ptNolash = false;       // with ptSpp > 0: the NO-LASH shot is path-traced too (shadow ratio full / nolash from one renderer)
         public string lashes3dFile = ""; public string lashes3dSpace = "rig"; public Lash3D[] lashes3d = new Lash3D[0];   // measured 3D lashes (file: Lash3DFile json; inline: lashes3d + lashes3dSpace); replace parametric / seeded lashes on their frames
         public bool ledShadows = true, ledRtShadows = true; public string noShadowFrom = "";   // diagnostics: comma list of object-name substrings whose renderers stop casting shadows   // diagnostics: LED shadows off / shadow maps instead of ray tracing
+        public float[] bend = { 0f, 0f, 0f, 0f, 0f };   // per segment LATERAL bend (deg over the lash, random sign per lash): curly lashes (2D prior: median |turn| of the detected real strands)
+        public bool tubes = true; public int tubeSides = 6;   // lashes as round TUBES (shadow width = diameter from every LED direction) instead of camera-facing ribbons (~20 % narrow toward the LEDs)
+        public bool fullOnly = false;   // statistics runs: only the full shot (no no-lash / mask / reflection / raster twin)
+        public bool meniscus = false; public float menHmm = 0.25f, menArcMm = 0.32f, menIor = 1.336f;   // tear meniscus along the strip (water wedge, LidMarginStrip.BuildMeniscus)
         public float bandDepthMm = 1.2f, alongJitter = 0.45f, lengthJitter = 0.18f, angleJitterDeg = 8f, albedo = 0.05f;
     }
     public string Kind => "lash_multiframe";
@@ -221,7 +225,7 @@ public class LashMultiFrameJob : IIrisJob
         var log = new System.Text.StringBuilder("["); refNormalElev = float.NaN; float prevW = -38f;
         var seedList = a.seeds != null && a.seeds.Length > 0 ? a.seeds : new[] { a.seed }; string outRoot = a.outDir;
         string eyeDbg = ""; bool aimed = false;
-        LidMarginStrip.Result strip = null; MeshCollider stripCol = null; string stripDbg = ""; Material marginMat = null, marginSkin = null;
+        LidMarginStrip.Result strip = null; MeshCollider stripCol = null; string stripDbg = ""; Material marginMat = null, marginSkin = null; GameObject menGo = null; Material waterMat = null;
         foreach (var seed in seedList)
         foreach (var fr in a.frames)
         {
@@ -229,7 +233,8 @@ public class LashMultiFrameJob : IIrisJob
             // the previous frame's strip goes BEFORE this frame's lid fit (2026-12-22): EdgeAt also ray-casts the strip collider, so
             // the weight fit of every frame after the first was scanning against the OLD frame's margin
             if (strip != null && strip.go != null) UnityEngine.Object.DestroyImmediate(strip.go);
-            strip = null; stripCol = null;
+            if (menGo != null) UnityEngine.Object.DestroyImmediate(menGo);
+            strip = null; stripCol = null; menGo = null;
             // 2a gaze from the pupil displacement (px -> mm -> deg about the eye centre, pupil ~10.5 mm in front of it)
             float dxmm = (fr.pupilX - a.refPupilX) / a.pxPerMm, dymm = (fr.pupilY - a.refPupilY) / a.pxPerMm;
             if (!float.IsNaN(fr.pupilX)) { st.gazeX = Mathf.Asin(Mathf.Clamp(dxmm / 10.5f, -0.9f, 0.9f)) * Mathf.Rad2Deg; st.gazeY = -Mathf.Asin(Mathf.Clamp(dymm / 10.5f, -0.9f, 0.9f)) * Mathf.Rad2Deg; }
@@ -249,8 +254,13 @@ public class LashMultiFrameJob : IIrisJob
                         imP.drive = IrisMorph.Drive.Fourier; imP.fourierA = new float[7]; imP.fourierPhaseDeg = new float[7]; imP.fourierA[0] = fr.pupilRmm;
                         for (int k = 1; k < 7 && k < a.marginFourierA.Length; k++) { imP.fourierA[k] = a.marginFourierA[k]; imP.fourierPhaseDeg[k] = k < a.marginFourierPhaseDeg.Length ? a.marginFourierPhaseDeg[k] : 0f; }
                     }
+                    else if (fr.sectorWidthDeg > 0f && Mathf.Abs(fr.sectorMm) > 0f)
+                    {   // LOCAL margin change (step 4b): raised-cosine window of full width sectorWidthDeg about sectorDeg (Eye frame), TRUE mm
+                        imP.drive = IrisMorph.Drive.Profile; imP.profileGain = 1f; imP.profile360 = new float[360];
+                        for (int d = 0; d < 360; d++) { float dd = Mathf.DeltaAngle(d, fr.sectorDeg), hw = 0.5f * fr.sectorWidthDeg; imP.profile360[d] = fr.pupilRmm + (Mathf.Abs(dd) < hw ? fr.sectorMm * 0.5f * (1f + Mathf.Cos(Mathf.PI * dd / hw)) : 0f); }
+                    }
                     else imP.drive = IrisMorph.Drive.Radius;
-                    imP.Rebuild(); pupInfo = $"{imP.pupilRadius:F2}mm (model {imP.rpMin:F2}-{imP.rpMax:F2}) drive {imP.drive}" + (imP.lastR != null ? $" margin r {imP.lastR.Min():F3}..{imP.lastR.Max():F3}" : ""); } }
+                    imP.Rebuild(); pupInfo = $"{imP.pupilRadius:F2}mm (model {imP.rpMin:F2}-{imP.rpMax:F2}) drive {imP.drive}" + (imP.lastR != null ? $" margin r {imP.lastR.Min():F5}..{imP.lastR.Max():F5}" : ""); } }
             // 2a' AIM (once, first frame): the absolute camera aim is not measured (no checkerboard); rotate the camera so the model's
             // virtual pupil centre (refracted, camera-exact) lands on the real pupil-blob centre, then keep it for all frames
             if (a.aimPupilX > 0f && !aimed)
@@ -397,7 +407,8 @@ public class LashMultiFrameJob : IIrisJob
             // EXPLICIT LID MARGIN (LidMarginStrip): posterior edge = the measured border back-projected onto the globe (touching
             // it), anterior edge 1.36 mm out, joined to the head lid's own edge; lash roots then sit on the anterior edge
             if (strip != null && strip.go != null) UnityEngine.Object.DestroyImmediate(strip.go);
-            strip = null; stripCol = null;
+            if (menGo != null) UnityEngine.Object.DestroyImmediate(menGo);
+            strip = null; stripCol = null; menGo = null;
             if (a.marginStrip)
             {
                 Material skin = st.head.sharedMaterials[0];
@@ -414,6 +425,7 @@ public class LashMultiFrameJob : IIrisJob
                 strip = LidMarginStrip.Build(cam, st.eye, st.transform, fr.lidX, fr.lidY, pX, 99999f, a.width, a.height, marginMat,
                                              x => EdgeAt(x, out var hx) >= 0 ? hx : (RaycastHit?)null);
                 stripCol = strip.col; yFit = EdgeAt(colX, out _);
+                if (a.meniscus) { if (waterMat == null) waterMat = LidMarginStrip.WaterMaterial(a.menIor); menGo = LidMarginStrip.BuildMeniscus(strip, st.eye, st.transform, a.menHmm, a.menArcMm, waterMat); }
                 if (!a.stripShadows && strip.go != null) strip.go.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
                 // strip debug: columns, projected P / A at the middle column (picture px), and a direct ray hit on the strip
                 stripDbg = $"n{strip.xs.Count} go{(strip.go != null ? 1 : 0)} eyeScale{st.eye.lossyScale.x:F3}";
@@ -461,7 +473,7 @@ public class LashMultiFrameJob : IIrisJob
             // darkens and distorts), so the iris, pupil backdrop and limbal wall are drawn at their VIRTUAL IMAGE through the cornea
             string refrInfo = a.refractIris ? RefractInterior(st, cam) : "off";
             if (ptOn != null)   // meshes rebuilt every frame (lashes, strip, head proxy, virtual iris): dynamic geometry in the path tracer's acceleration structure (the first PT run drew almost no lashes)
-                foreach (var rr in new Renderer[] { lmr, pmr, strip != null && strip.go != null ? strip.go.GetComponent<MeshRenderer>() : null, st.eye.GetComponentInChildren<IrisMorph>(true)?.GetComponent<MeshRenderer>() })
+                foreach (var rr in new Renderer[] { lmr, pmr, menGo != null ? menGo.GetComponent<MeshRenderer>() : null, strip != null && strip.go != null ? strip.go.GetComponent<MeshRenderer>() : null, st.eye.GetComponentInChildren<IrisMorph>(true)?.GetComponent<MeshRenderer>() })
                     if (rr != null) rr.rayTracingMode = UnityEngine.Experimental.Rendering.RayTracingMode.DynamicGeometry;
             string eyeProj = "";
             {   // picture px of the model's (virtual) pupil centre and of the visible limbus centre (axis point at the sclera opening's depth)
@@ -471,6 +483,7 @@ public class LashMultiFrameJob : IIrisJob
             }
             // 2d renders: full (lashes) | no lashes | mask
             cam.cullingMask = mainMask; lmr.enabled = true; kmr.enabled = false; if (ptOn != null) ShotPT(cam, $"{a.outDir}/f{fr.frame:D5}_full.png", a.width, a.height); else Shot(cam, $"{a.outDir}/f{fr.frame:D5}_full.png", a.width, a.height, false);
+            if (a.fullOnly) { log.Append((log.Length > 1 ? "," : "") + $"{{\"frame\":{fr.frame},\"pupil\":\"{pupInfo}\",\"eyeProj\":\"{eyeProj}\",\"lidWeight\":{wgt:F2},\"lidFit\":{yFit:F1},\"lidTarget\":{yT:F1},\"gazeX\":{st.gazeX:F3},\"gazeY\":{st.gazeY:F3}}}"); yield return null; continue; }
             if (ptOn != null && a.ptNolash) { lmr.enabled = false; ShotPT(cam, $"{a.outDir}/f{fr.frame:D5}_nolash.png", a.width, a.height); lmr.enabled = true; }
             if (ptOn != null) { ptOn.enable.Override(false); Shot(cam, $"{a.outDir}/f{fr.frame:D5}_full_raster.png", a.width, a.height, false); }   // nolash (unless ptNolash) / mask / the raster twin of the PT shot: raster
             lmr.enabled = false; Shot(cam, $"{a.outDir}/f{fr.frame:D5}_nolash{(ptOn != null && a.ptNolash ? "_raster" : "")}.png", a.width, a.height, false);
@@ -496,6 +509,7 @@ public class LashMultiFrameJob : IIrisJob
         }
         a.outDir = outRoot; File.WriteAllText($"{a.outDir}/frames.json", log + "]");
         if (strip != null && strip.go != null) UnityEngine.Object.DestroyImmediate(strip.go);
+        if (menGo != null) UnityEngine.Object.DestroyImmediate(menGo);
         UnityEngine.Object.DestroyImmediate(lashGo); UnityEngine.Object.DestroyImmediate(maskGo); foreach (var g in ledGos) UnityEngine.Object.DestroyImmediate(g);
         cam.targetTexture = camRt0; rtCam.Release(); UnityEngine.Object.DestroyImmediate(proxyGo); st.head.shadowCastingMode = headSc0; st.head.enabled = headVis0;
         foreach (var (rr, m, en) in rtSaved) { rr.rayTracingMode = m; rr.enabled = en; } foreach (var (g, act) in goSaved) g.SetActive(act);
@@ -636,7 +650,7 @@ public class LashMultiFrameJob : IIrisJob
     {
         if (x <= xs[0]) return ys[0]; for (int i = 1; i < xs.Length; i++) if (x <= xs[i]) return Mathf.Lerp(ys[i - 1], ys[i], Mathf.InverseLerp(xs[i - 1], xs[i], x)); return ys[ys.Length - 1];
     }
-    // each lash: a camera-facing tapered ribbon along a curve leaving the lid along its outward normal tilted by the
+    // each lash: a tapered TUBE (or camera-facing ribbon, tubes = false) along a curve leaving the lid along its outward normal tilted by the
     // take-off, bending by the tip curl, with yaw; per-lash jitter of length and angles
     static void BuildLashes(MeshFilter lit, MeshFilter mask, List<(Vector3 root, Vector3 n, int seg, float u)> lashes, In a, HeadRigState st, Camera cam, System.Random rng, float lidRot)
     {
@@ -647,20 +661,19 @@ public class LashMultiFrameJob : IIrisJob
             bool hang = rng.NextDouble() < (a.hangFrac != null && s < a.hangFrac.Length ? a.hangFrac[s] : 0f);
             float to = ((hang ? -40f : a.takeoff[s]) + a.angleJitterDeg * (float)(rng.NextDouble() * 2 - 1)) * Mathf.Deg2Rad, cu = (a.curl[s] + a.angleJitterDeg * (float)(rng.NextDouble() * 2 - 1)) * Mathf.Deg2Rad;
             float yw = (a.yaw[s] + a.angleJitterDeg * (float)(rng.NextDouble() * 2 - 1));
+            float bnd = (a.bend != null && s < a.bend.Length ? a.bend[s] : 0f) * (rng.NextDouble() < 0.5 ? -1f : 1f) * (0.5f + (float)rng.NextDouble());   // lateral bend, random sign, magnitude 0.5-1.5 x the segment median
             // lash frame: forward = toward the camera (eye -z), up = eye up, both rotated with the lid (lidRot about the eye's x axis);
             // elevation angles (take-off, curl) are measured from that forward axis, + = up
             var rotQ = Quaternion.AngleAxis(-lidRot, st.eye.right); var n = rotQ * (-st.eye.forward); var upT = rotQ * up;
-            var yawQ = Quaternion.AngleAxis(-yw, upT);   // picture is mirrored: + yaw toward image right
-            var p = root; int b = V.Count;
-            for (int i = 0; i <= segs; i++)
+            var p = root; var pts = new List<Vector3> { p };
+            for (int i = 1; i <= segs; i++)
             {
                 float t = i / (float)segs, ang = to + cu * Mathf.Pow(t, 1.5f);
+                var yawQ = Quaternion.AngleAxis(-(yw + bnd * t), upT);   // picture is mirrored: + yaw toward image right; the bend turns the lash sideways along its length
                 var dir = yawQ * (Mathf.Cos(ang) * n + Mathf.Sin(ang) * upT);
-                if (i > 0) p += dir * (L / segs);
-                var view = (cam.transform.position - p).normalized; var wv = Vector3.Cross(dir, view).normalized * (0.5f * w * (1 - 0.75f * t));
-                V.Add(p - wv); V.Add(p + wv);
-                if (i > 0) { int q = b + 2 * (i - 1); T.AddRange(new[] { q, q + 1, q + 2, q + 1, q + 3, q + 2 }); }
+                p += dir * (L / segs); pts.Add(p);
             }
+            AddStrand(V, T, pts, w, 0.25f * w, cam, a.tubes, a.tubeSides);
         }
         var m = new Mesh { indexFormat = IndexFormat.UInt32 }; m.SetVertices(V.Select(v => lit.transform.InverseTransformPoint(v)).ToList()); m.SetTriangles(T, 0); m.RecalculateNormals(); m.RecalculateBounds();
         lit.sharedMesh = m; mask.sharedMesh = m;
@@ -683,15 +696,7 @@ public class LashMultiFrameJob : IIrisJob
             float w0 = (L.width > 0 ? L.width : a.seedWidthMm) * sc, w1 = (L.widthTip > 0 ? L.widthTip : 0.25f * (L.width > 0 ? L.width : a.seedWidthMm)) * sc;
             int bin = Mathf.Clamp(Mathf.RoundToInt(Mathf.Clamp01(L.transmit) / 0.05f), 0, 19);
             if (!byBin.TryGetValue(bin, out var T)) { T = new List<int>(); byBin[bin] = T; }
-            int b = V.Count; float cum = 0, tot = 0; for (int i = 1; i < n; i++) tot += (pts[i] - pts[i - 1]).magnitude;
-            for (int i = 0; i < n; i++)
-            {
-                if (i > 0) cum += (pts[i] - pts[i - 1]).magnitude; float t = tot > 0 ? cum / tot : 0;
-                var tang = (pts[Mathf.Min(i + 1, n - 1)] - pts[Mathf.Max(i - 1, 0)]).normalized; var view = (cam.transform.position - pts[i]).normalized;
-                var wv = Vector3.Cross(tang, view).normalized * (0.5f * Mathf.Lerp(w0, w1, t));
-                V.Add(pts[i] - wv); V.Add(pts[i] + wv);
-                if (i > 0) { int q = b + 2 * (i - 1); T.AddRange(new[] { q, q + 1, q + 2, q + 1, q + 3, q + 2 }); }
-            }
+            AddStrand(V, T, pts, w0, w1, cam, a.tubes, a.tubeSides);
             made++;
             if (strip != null)
             {   // root vs the strip's lash line in picture px (same column)
@@ -718,6 +723,36 @@ public class LashMultiFrameJob : IIrisJob
         m.RecalculateNormals(); m.RecalculateBounds();
         lit.sharedMesh = m; mask.sharedMesh = m; lmr.sharedMaterials = mats.Count > 0 ? mats.ToArray() : new[] { mat0 }; kmr.sharedMaterials = Enumerable.Repeat(maskMat, Mathf.Max(1, mats.Count)).ToArray();
         return $"3D {made}/{ls.Count} lashes ({space}), mean 3D length {(made > 0 ? lenSum / made : 0):F2} mm, root - lash line median {(dys.Count > 0 ? dys.OrderBy(q => q).ElementAt(dys.Count / 2) : float.NaN):F1} px (n {dys.Count}; lash line = AnteriorAt, the joined head edge U where it lies above A), transmit bins {string.Join("/", byBin.Keys.Select(k => k * 5))}%";
+    }
+    // one hair strand through pts (root first), width w0 at the root tapering linearly (arc length) to w1 at the tip.
+    // tube: a ring of `sides` vertices per point (parallel-transported frame, smooth normals) - the same diameter seen from the
+    // camera AND from every LED (shadows); ribbon: two vertices per point, facing the camera.
+    static void AddStrand(List<Vector3> V, List<int> T, List<Vector3> pts, float w0, float w1, Camera cam, bool tube, int sides)
+    {
+        int n = pts.Count; if (n < 2) return; float tot = 0; for (int i = 1; i < n; i++) tot += (pts[i] - pts[i - 1]).magnitude; float cum = 0; int b = V.Count;
+        sides = Mathf.Max(3, sides); Vector3 nrm = Vector3.zero;
+        for (int i = 0; i < n; i++)
+        {
+            if (i > 0) cum += (pts[i] - pts[i - 1]).magnitude; float t = tot > 0 ? cum / tot : 0, rad = 0.5f * Mathf.Lerp(w0, w1, t);
+            var tang = (pts[Mathf.Min(i + 1, n - 1)] - pts[Mathf.Max(i - 1, 0)]).normalized;
+            if (!tube)
+            {
+                var view = (cam.transform.position - pts[i]).normalized; var wv = Vector3.Cross(tang, view).normalized * rad;
+                V.Add(pts[i] - wv); V.Add(pts[i] + wv);
+                if (i > 0) { int q = b + 2 * (i - 1); T.AddRange(new[] { q, q + 1, q + 2, q + 1, q + 3, q + 2 }); }
+                continue;
+            }
+            if (i == 0) nrm = Vector3.Cross(tang, Mathf.Abs(Vector3.Dot(tang, Vector3.up)) < 0.9f ? Vector3.up : Vector3.right).normalized;
+            else nrm = Vector3.ProjectOnPlane(nrm, tang).normalized;   // parallel transport
+            var bin = Vector3.Cross(tang, nrm);
+            for (int k = 0; k < sides; k++) { float ph = 2 * Mathf.PI * k / sides; V.Add(pts[i] + (Mathf.Cos(ph) * nrm + Mathf.Sin(ph) * bin) * rad); }
+            if (i > 0)
+                for (int k = 0; k < sides; k++)
+                {
+                    int a0 = b + (i - 1) * sides + k, a1 = b + (i - 1) * sides + (k + 1) % sides, c0 = a0 + sides, c1 = a1 + sides;
+                    T.AddRange(new[] { a0, c0, a1, a1, c0, c1 });
+                }
+        }
     }
     // the render camera in the RIG frame (mm; st.transform local) - what an external 3D lash solver needs (after goggleShift + aim)
     static string CamRig(HeadRigState st, Camera cam)
@@ -755,14 +790,7 @@ public class LashMultiFrameJob : IIrisJob
                 var dr = Ray0(sd.x[i], sd.y[i], out var o); var Q = P + d * pd; var Pi = o + dr * Vector3.Dot(Q - o, dr);
                 var dn = (Pi - P).normalized; d = (0.6f * d + 0.4f * dn).normalized; lenSum += (Pi - P).magnitude / sc; P = Pi; pts.Add(P);
             }
-            int b = V.Count; float w = a.seedWidthMm * sc;
-            for (int i = 0; i < pts.Count; i++)
-            {
-                float t = i / (float)(pts.Count - 1); var tang = (pts[Mathf.Min(i + 1, pts.Count - 1)] - pts[Mathf.Max(i - 1, 0)]).normalized;
-                var view = (cam.transform.position - pts[i]).normalized; var wv = Vector3.Cross(tang, view).normalized * (0.5f * w * (1 - 0.75f * t));
-                V.Add(pts[i] - wv); V.Add(pts[i] + wv);
-                if (i > 0) { int q = b + 2 * (i - 1); T.AddRange(new[] { q, q + 1, q + 2, q + 1, q + 3, q + 2 }); }
-            }
+            float w = a.seedWidthMm * sc; AddStrand(V, T, pts, w, 0.25f * w, cam, a.tubes, a.tubeSides);
             made++;
         }
         var m = new Mesh { indexFormat = IndexFormat.UInt32 }; m.SetVertices(V.Select(v => lit.transform.InverseTransformPoint(v)).ToList()); m.SetTriangles(T, 0); m.RecalculateNormals(); m.RecalculateBounds();

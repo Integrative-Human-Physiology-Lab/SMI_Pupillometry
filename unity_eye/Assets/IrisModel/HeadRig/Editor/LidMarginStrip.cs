@@ -88,6 +88,41 @@ using UnityEngine.Rendering;
             return R;
         }
 
+        /// <summary>TEAR MENISCUS along the strip's posterior edge (2026-12-22): a concave water wedge (n = 1.336) filling the corner
+        /// between the globe and the margin face. Cross-section per column in (n = margin-face direction A - P, d = down along the
+        /// globe tangent): legs of length h on the margin face and on the globe, free surface a circular arc of radius rArc
+        /// (centre in the air: concave), as LidMargin.cs. Closed volume (end caps) so the path tracer treats it as a refracting
+        /// solid. h = tear-meniscus height (literature 0.2-0.3 mm).</summary>
+        public static GameObject BuildMeniscus(Result R, Transform eye, Transform parent, float h, float rArc, Material water)
+        {
+            int m = R.xs.Count; if (m < 2) return null;
+            float rm = Mathf.Max(rArc, h / Mathf.Sqrt(2) + 1e-3f), c = (h + Mathf.Sqrt(2 * rm * rm - h * h)) / 2;
+            var C = new Vector2(c, -c); var prof = new List<Vector2> { new Vector2(0, 0), new Vector2(h, 0) };
+            float a0 = Mathf.Atan2(0 - C.y, h - C.x), a1 = Mathf.Atan2(-h - C.y, 0 - C.x); if (a1 > a0) a1 -= 2 * Mathf.PI;
+            for (int k = 1; k < 16; k++) { float a = Mathf.Lerp(a0, a1, k / 16f); prof.Add(C + rm * new Vector2(Mathf.Cos(a), Mathf.Sin(a))); }
+            prof.Add(new Vector2(0, -h)); int np = prof.Count; float s = eye.lossyScale.x;
+            var V = new List<Vector3>(); var T = new List<int>(); var pinv = parent.worldToLocalMatrix; var downW = eye.TransformDirection(Vector3.down);
+            for (int k = 0; k < m; k++)
+            {
+                var n = (R.A[k] - R.P[k]).normalized; var d = Vector3.ProjectOnPlane(downW, n).normalized; var u = -d;
+                foreach (var q in prof) V.Add(pinv.MultiplyPoint3x4(R.P[k] + (n * q.x + u * q.y) * s));
+            }
+            for (int i = 0; i < m - 1; i++) for (int k = 0; k < np; k++) { int a = i * np + k, b = i * np + (k + 1) % np, a2 = a + np, b2 = b + np; T.AddRange(new[] { a, a2, b, b, a2, b2 }); }
+            for (int k = 1; k < np - 1; k++) { T.AddRange(new[] { 0, k + 1, k }); int o = (m - 1) * np; T.AddRange(new[] { o, o + k, o + k + 1 }); }
+            var mesh = new Mesh { name = "TearMeniscusStrip" }; mesh.SetVertices(V); mesh.SetTriangles(T, 0); mesh.RecalculateNormals(); mesh.RecalculateBounds();
+            // outward normals: the profile is traversed counter-clockwise in (n, u) -> make the winding face out of the volume
+            var go = new GameObject("TearMeniscusStrip"); go.transform.SetParent(parent, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh; var mr = go.AddComponent<MeshRenderer>(); mr.sharedMaterial = water; mr.shadowCastingMode = ShadowCastingMode.Off;
+            return go;
+        }
+        public static Material WaterMaterial(float ior)
+        {
+            var w = new Material(Shader.Find("HDRP/Lit")) { name = "TearWater" };
+            w.SetColor("_BaseColor", new Color(1, 1, 1, 0)); w.SetFloat("_Smoothness", 0.98f); w.SetFloat("_Metallic", 0f);
+            UnityEngine.Rendering.HighDefinition.HDMaterial.SetSurfaceType(w, true); w.SetFloat("_RefractionModel", 1f); w.SetFloat("_Ior", ior); w.SetFloat("_DoubleSidedEnable", 1f);
+            UnityEngine.Rendering.HighDefinition.HDMaterial.ValidateMaterial(w); return w;
+        }
+
         /// <summary>Margin material: the head skin material (same lid tissue, its own albedo map through the strip's UVs) wetted by the
         /// tear film: smoothness 0.9 (water surface), no normal map (the UVs are constant across the strip, so a skin normal map
         /// would be sampled at one texel with undefined tangents).</summary>
