@@ -49,6 +49,8 @@ public class LashMultiFrameJob : IIrisJob
         public float goggleShiftMm = 0f;   // PER-PERSON EYE POSE in the SHARED goggle rig: camera + LEDs (one rigid goggle frame for everyone) moved this far toward the eye along the camera axis (person-specific magnification comes from eye distance, not from camera intrinsics)
         public bool refractIris = true; public float aimPupilX = -1f, aimPupilY = -1f;   // > 0: camera re-aimed ONCE (first frame) so the model's virtual pupil centre lands on this real pupil-blob centre (picture px)
          public float camMag = 1f, irisBase = 0.5f; public bool anatomicalEye = true; public string irisTexture = ""; public string hideRenderers = ""; public string irisModel = ""; public float eyeScale = 1f; public bool goggleDark = false; public SeedLash[] seedLashes = new SeedLash[0]; public float seedWidthMm = 0.09f, seedTakeoffDeg = 20f; public bool reflections = true; public bool marginStrip = true, stripShadows = true, stripPullUp = true; public bool marginCorrect = false; public float marginMaxMm = 4f, marginFalloffMm = 4f;   // per-column lid-margin correction (see MarginCorrect)
+        public bool ptHideCornea = true;    // 2026-12-22: in PATH-TRACED shots the cornea surface is left out of light transport: HDRP's path tracer cannot connect the small LED spheres through a transparent surface (next-event shadow rays are blocked; refracted paths are caustics), so the iris got NO direct LED light (f305 2-bounce: lower iris 0.0000 with the cornea, 0.0347 without). The iris is drawn at its virtual image and lit unrefracted (the raster convention); cost: no corneal glints / ~2.5 % Fresnel reflection in PT shots
+        public bool goggleEnclosure = false; public float enclosureAlbedo = 0.07f, enclosureFrontMm = 92f;   // black goggle interior (black plastic NIR ~5-10 %): what the eye sees through the 45-deg hot mirror is the mirror image of the black temple box around the (virtual) camera; the goggle body blocks the room. A box open toward the head, front face just behind the camera
         public bool hideOldMargin = true;   // the rig's LidMargin block + meniscus (ShadowMatchJob, built ONCE at the rig's default lid pose) hidden while the per-frame strip is on: it hung below the measured border as a dark slab / black PT wedge over the iris (f80)
         public bool ptNolash = false;       // with ptSpp > 0: the NO-LASH shot is path-traced too (shadow ratio full / nolash from one renderer)
         public string lashes3dFile = ""; public string lashes3dSpace = "rig"; public Lash3D[] lashes3d = new Lash3D[0];   // measured 3D lashes (file: Lash3DFile json; inline: lashes3d + lashes3dSpace); replace parametric / seeded lashes on their frames
@@ -145,6 +147,9 @@ public class LashMultiFrameJob : IIrisJob
                     if (!prof.TryGet<UnityEngine.Rendering.HighDefinition.VisualEnvironment>(out var ve)) ve = prof.Add<UnityEngine.Rendering.HighDefinition.VisualEnvironment>();
                     veSaved.Add((ve, ve.skyType.value)); ve.skyType.Override(0);
                 }
+        ptHidden.Clear();
+        if (a.ptHideCornea) foreach (var t0 in st.eye.GetComponentsInChildren<Transform>(true)) if (t0.name == "cornea_front" || t0.name == "CorneaConic") { var r0 = t0.GetComponent<Renderer>(); if (r0 != null) ptHidden.Add(r0); }
+        GameObject enclosure = a.goggleEnclosure ? BuildEnclosure(st, a.enclosureAlbedo, a.enclosureFrontMm) : null;
         // the rig job leaves no LED lights when it renders no variants: the two LEDs at their fitted positions, apex-aimed
         // point emitters (1.4 mm) at the fitted powers, ray-traced shadows (lash shadows on the eye)
         var ledGos = new List<GameObject>();
@@ -510,6 +515,7 @@ public class LashMultiFrameJob : IIrisJob
         a.outDir = outRoot; File.WriteAllText($"{a.outDir}/frames.json", log + "]");
         if (strip != null && strip.go != null) UnityEngine.Object.DestroyImmediate(strip.go);
         if (menGo != null) UnityEngine.Object.DestroyImmediate(menGo);
+        if (enclosure != null) UnityEngine.Object.DestroyImmediate(enclosure); ptHidden.Clear();
         UnityEngine.Object.DestroyImmediate(lashGo); UnityEngine.Object.DestroyImmediate(maskGo); foreach (var g in ledGos) UnityEngine.Object.DestroyImmediate(g);
         cam.targetTexture = camRt0; rtCam.Release(); UnityEngine.Object.DestroyImmediate(proxyGo); st.head.shadowCastingMode = headSc0; st.head.enabled = headVis0;
         foreach (var (rr, m, en) in rtSaved) { rr.rayTracingMode = m; rr.enabled = en; } foreach (var (g, act) in goSaved) g.SetActive(act);
@@ -797,12 +803,31 @@ public class LashMultiFrameJob : IIrisJob
         lit.sharedMesh = m; mask.sharedMesh = m;
         return $"{made}/{seeds.Count} lashes, mean 3D length {(made > 0 ? lenSum / made : 0):F2} mm";
     }
-    static PathTracing ptOn; static int ptSppS;
+    static PathTracing ptOn; static int ptSppS; static List<Renderer> ptHidden = new List<Renderer>();
+    // black goggle enclosure (eye-parent frame, mm): front face at z = -frontMm (behind the camera), sides at x +-55, y -45..+50, from the
+    // front face back to z = +15 (into the head); inward-facing, double-sided, albedo a (black plastic / foam NIR reflectance)
+    static GameObject BuildEnclosure(HeadRigState st, float a, float frontMm)
+    {
+        var go = new GameObject("GoggleEnclosure"); go.transform.SetParent(st.eye.parent, false); go.transform.position = st.eye.position; go.transform.rotation = st.eye.parent.rotation;
+        float zf = -frontMm, zb = 15f, x0 = -55f, x1 = 55f, y0 = -45f, y1 = 50f; var s = st.eye.lossyScale.x;
+        Vector3 P(float x, float y, float z) => new Vector3(x, y, z) * s / go.transform.lossyScale.x;
+        var V = new List<Vector3>(); var T = new List<int>();
+        void Quad(Vector3 a0, Vector3 a1, Vector3 a2, Vector3 a3) { int b = V.Count; V.AddRange(new[] { a0, a1, a2, a3 }); T.AddRange(new[] { b, b + 1, b + 2, b, b + 2, b + 3 }); }
+        Quad(P(x0, y0, zf), P(x1, y0, zf), P(x1, y1, zf), P(x0, y1, zf));   // front (mirror image of the temple box)
+        Quad(P(x0, y1, zf), P(x1, y1, zf), P(x1, y1, zb), P(x0, y1, zb));   // top
+        Quad(P(x0, y0, zb), P(x1, y0, zb), P(x1, y0, zf), P(x0, y0, zf));   // bottom
+        Quad(P(x0, y0, zb), P(x0, y0, zf), P(x0, y1, zf), P(x0, y1, zb));   // side
+        Quad(P(x1, y0, zf), P(x1, y0, zb), P(x1, y1, zb), P(x1, y1, zf));   // side
+        var m = new Mesh { name = "GoggleEnclosure" }; m.SetVertices(V); m.SetTriangles(T, 0); m.RecalculateNormals(); m.RecalculateBounds();
+        go.AddComponent<MeshFilter>().sharedMesh = m; var mr = go.AddComponent<MeshRenderer>(); mr.sharedMaterial = HdrpUtil.Lit(new Color(a, a, a), 0.3f, 0f, true); mr.shadowCastingMode = ShadowCastingMode.TwoSided;
+        mr.rayTracingMode = UnityEngine.Experimental.Rendering.RayTracingMode.Static; return go;
+    }
     // path-traced shot: ptSppS samples accumulated (chunks of 32 with different seeds, as ShadowMatchJob), tonemapped to the
     // same 8-bit output as the raster Shot (ARGB32 target)
     static void ShotPT(Camera cam, string path, int w, int h)
     {
         var hdrp = RenderPipelineManager.currentPipeline as HDRenderPipeline; int chunk = Mathf.Min(32, ptSppS), n = Mathf.Max(1, ptSppS / chunk);
+        var hid = new List<Renderer>(); foreach (var r0 in ptHidden) if (r0 != null && r0.enabled) { r0.enabled = false; hid.Add(r0); }
         var rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGBFloat); rt.Create(); var old = cam.targetTexture; cam.targetTexture = rt; cam.Render();
         var acc = new Color[w * h];
         for (int c = 0; c < n; c++)
@@ -813,7 +838,7 @@ public class LashMultiFrameJob : IIrisJob
             RenderTexture.active = rt; var tc = new Texture2D(w, h, TextureFormat.RGBAFloat, false, true); tc.ReadPixels(new Rect(0, 0, w, h), 0, 0); tc.Apply(); RenderTexture.active = null;
             var px = tc.GetPixels(); UnityEngine.Object.DestroyImmediate(tc); for (int i = 0; i < px.Length; i++) acc[i] += px[i];
         }
-        cam.targetTexture = old; rt.Release();
+        cam.targetTexture = old; rt.Release(); foreach (var r0 in hid) r0.enabled = true;
         // the ARGB32 raster target stores sRGB-encoded values; encode the averaged linear radiance the same way
         var o = new Texture2D(w, h, TextureFormat.RGB24, false); var op = new Color32[w * h];
         for (int i = 0; i < op.Length; i++) { var cc = acc[i] / n; byte E(float v) => (byte)Mathf.Clamp(Mathf.RoundToInt(255f * Mathf.LinearToGammaSpace(Mathf.Max(0, v))), 0, 255); op[i] = new Color32(E(cc.r), E(cc.g), E(cc.b), 255); }
