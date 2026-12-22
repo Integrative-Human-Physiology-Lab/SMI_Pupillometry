@@ -51,6 +51,14 @@ public class LashMultiFrameJob : IIrisJob
          public float camMag = 1f, irisBase = 0.5f; public bool anatomicalEye = true; public string irisTexture = ""; public string hideRenderers = ""; public string irisModel = ""; public float eyeScale = 1f; public bool goggleDark = false; public SeedLash[] seedLashes = new SeedLash[0]; public float seedWidthMm = 0.09f, seedTakeoffDeg = 20f; public bool reflections = true; public bool marginStrip = true, stripShadows = true, stripPullUp = true; public bool marginCorrect = false; public float marginMaxMm = 4f, marginFalloffMm = 4f;   // per-column lid-margin correction (see MarginCorrect)
         public bool ptHideCornea = true;    // 2026-12-22: in PATH-TRACED shots the cornea surface is left out of light transport: HDRP's path tracer cannot connect the small LED spheres through a transparent surface (next-event shadow rays are blocked; refracted paths are caustics), so the iris got NO direct LED light (f305 2-bounce: lower iris 0.0000 with the cornea, 0.0347 without). The iris is drawn at its virtual image and lit unrefracted (the raster convention); cost: no corneal glints / ~2.5 % Fresnel reflection in PT shots
         public bool goggleEnclosure = false; public float enclosureAlbedo = 0.07f, enclosureFrontMm = 92f;   // black goggle interior (black plastic NIR ~5-10 %): what the eye sees through the 45-deg hot mirror is the mirror image of the black temple box around the (virtual) camera; the goggle body blocks the room. A box open toward the head, front face just behind the camera
+        // INVERSE LIGHTING (2026-12-22, Valentin: the LED positions were never observed): basisLights = flattened xyz (RIG frame, mm) of
+        // candidate sources fixed in the goggle frame; per frame every candidate is rendered ALONE (isotropic point source, 1 cd,
+        // radius basisRadiusMm, ray-traced shadows; the fitted LEDs off) into a LINEAR luminance f{frame}_B{i:03}.f32 (+ the no-lash
+        // twin if basisNolash). customLightPos / customLightCd (rig mm / candela): the SOLVED lighting replaces the fitted LEDs.
+        public float[] basisLights = new float[0]; public float basisRadiusMm = 1.0f; public bool basisNolash = false, basisOnly = true, basisPT = false;   // basisPT: path-traced basis (ptSpp samples; corneal reflections of the lashes need the cornea in PT -> set ptHideCornea false)
+        public float[] customLightPos = new float[0], customLightCd = new float[0]; public float customLightRadiusMm = 1.0f;
+        public float ledSpotDeg = 150f, ledInnerDeg = 40f;   // LED beam (HDRP spot, full outer angle / inner angle, aimed at the corneal apex). Unknown part: bracket. A ~30 deg FWHM emitter ~ outer 60 / inner 0 (smooth falloff reaches ~0.5 at 15 deg)
+        public float marginAlbedoScale = 1f;   // margin tissue albedo relative to the adjacent lid skin (wet mucocutaneous margin / mucosa is darker in NIR than skin)
         public bool hideOldMargin = true;   // the rig's LidMargin block + meniscus (ShadowMatchJob, built ONCE at the rig's default lid pose) hidden while the per-frame strip is on: it hung below the measured border as a dark slab / black PT wedge over the iris (f80)
         public bool ptNolash = false;       // with ptSpp > 0: the NO-LASH shot is path-traced too (shadow ratio full / nolash from one renderer)
         public string lashes3dFile = ""; public string lashes3dSpace = "rig"; public Lash3D[] lashes3d = new Lash3D[0];   // measured 3D lashes (file: Lash3DFile json; inline: lashes3d + lashes3dSpace); replace parametric / seeded lashes on their frames
@@ -153,11 +161,21 @@ public class LashMultiFrameJob : IIrisJob
         // the rig job leaves no LED lights when it renders no variants: the two LEDs at their fitted positions, apex-aimed
         // point emitters (1.4 mm) at the fitted powers, ray-traced shadows (lash shadows on the eye)
         var ledGos = new List<GameObject>();
-        foreach (var (nm, pos) in ShadowMatchJob.LastLeds)
+        var ledList = ShadowMatchJob.LastLeds.ToList();
+        if (a.customLightPos != null && a.customLightPos.Length >= 3)
+        {   // solved sources: isotropic point emitters at these rig-frame positions with these intensities
+            for (int i = 0; i + 2 < a.customLightPos.Length; i += 3)
+            {
+                var Lc = HdrpUtil.PointLight($"Custom_{i / 3:D2}", new Vector3(a.customLightPos[i], a.customLightPos[i + 1], a.customLightPos[i + 2]), i / 3 < a.customLightCd.Length ? a.customLightCd[i / 3] : 1f, a.customLightRadiusMm, a.ledRtShadows, st.transform);
+                ledGos.Add(Lc.gameObject);
+            }
+            ledList.Clear();
+        }
+        foreach (var (nm, pos) in ledList)
         {
             var L = HdrpUtil.PointLight("LashJob_LED_" + nm, pos, nm.Contains("nasal") ? mj.cdNasal : mj.cdTemporal, 1.4f, a.ledRtShadows, st.transform); ledGos.Add(L.gameObject);
             // a wide spot aimed at the corneal apex (smooth falloff), so skin around the eye is lit as in the real frames
-            L.type = LightType.Spot; L.spotAngle = 150f; L.innerSpotAngle = 40f; L.transform.localRotation = Quaternion.LookRotation(st.transform.InverseTransformPoint(st.eye.TransformPoint(new Vector3(0, 0, -13.85f))) - pos);
+            L.type = LightType.Spot; L.spotAngle = a.ledSpotDeg; L.innerSpotAngle = Mathf.Min(a.ledInnerDeg, a.ledSpotDeg); L.transform.localRotation = Quaternion.LookRotation(st.transform.InverseTransformPoint(st.eye.TransformPoint(new Vector3(0, 0, -13.85f))) - pos);
             if (!a.ledShadows) L.shadows = LightShadows.None;
         }
         // GOGGLE vs EYE (Valentin 2026-12-22): camera, lens and LEDs are one rigid goggle frame shared by all subjects; each person
@@ -426,7 +444,7 @@ public class LashMultiFrameJob : IIrisJob
                 // margin material (2026-12-22): the lid skin itself (its albedo map read through the strip's UVs = the skin texel at the
                 // lash line of each column) wetted by the tear film (smoothness 0.9). The earlier 'lit white slab' with the skin
                 // material was texel (0,0) of the face map (the strip had no UVs), not physics; the flat 0.13 grey replacing it was a guess.
-                if (marginMat == null || marginSkin != skin) { marginMat = LidMarginStrip.WetMarginMaterial(skin); marginSkin = skin; }
+                if (marginMat == null || marginSkin != skin) { marginMat = LidMarginStrip.WetMarginMaterial(skin); marginSkin = skin; if (Mathf.Abs(a.marginAlbedoScale - 1f) > 1e-4f) { var bc = marginMat.GetColor("_BaseColor"); marginMat.SetColor("_BaseColor", new Color(bc.r * a.marginAlbedoScale, bc.g * a.marginAlbedoScale, bc.b * a.marginAlbedoScale, bc.a)); } }
                 strip = LidMarginStrip.Build(cam, st.eye, st.transform, fr.lidX, fr.lidY, pX, 99999f, a.width, a.height, marginMat,
                                              x => EdgeAt(x, out var hx) >= 0 ? hx : (RaycastHit?)null);
                 stripCol = strip.col; yFit = EdgeAt(colX, out _);
@@ -488,6 +506,21 @@ public class LashMultiFrameJob : IIrisJob
             }
             // 2d renders: full (lashes) | no lashes | mask
             cam.cullingMask = mainMask; lmr.enabled = true; kmr.enabled = false; if (ptOn != null) ShotPT(cam, $"{a.outDir}/f{fr.frame:D5}_full.png", a.width, a.height); else Shot(cam, $"{a.outDir}/f{fr.frame:D5}_full.png", a.width, a.height, false);
+            if (a.basisLights != null && a.basisLights.Length >= 3)
+            {   // one linear render per candidate source (others off)
+                foreach (var g in ledGos) g.SetActive(false);
+                bool bPT = a.basisPT && ptOn != null; if (ptOn != null) ptOn.enable.Override(bPT);
+                for (int i = 0; i + 2 < a.basisLights.Length; i += 3)
+                {
+                    var Lb = HdrpUtil.PointLight($"Basis_{i / 3:D3}", new Vector3(a.basisLights[i], a.basisLights[i + 1], a.basisLights[i + 2]), 1f, a.basisRadiusMm, a.ledRtShadows, st.transform);
+                    lmr.enabled = true; if (bPT) ShotPT(cam, $"{a.outDir}/f{fr.frame:D5}_B{i / 3:D3}.png", a.width, a.height); else ShotLinear(cam, $"{a.outDir}/f{fr.frame:D5}_B{i / 3:D3}.f32", a.width, a.height);
+                    if (a.basisNolash) { lmr.enabled = false; if (bPT) ShotPT(cam, $"{a.outDir}/f{fr.frame:D5}_B{i / 3:D3}_nolash.png", a.width, a.height); else ShotLinear(cam, $"{a.outDir}/f{fr.frame:D5}_B{i / 3:D3}_nolash.f32", a.width, a.height); lmr.enabled = true; }
+                    UnityEngine.Object.DestroyImmediate(Lb.gameObject);
+                }
+                foreach (var g in ledGos) g.SetActive(true);
+                if (ptOn != null) ptOn.enable.Override(true);
+                if (a.basisOnly) { log.Append((log.Length > 1 ? "," : "") + $"{{\"frame\":{fr.frame},\"basis\":{a.basisLights.Length / 3},\"cam\":{CamRig(st, cam)},\"stripRig\":[{StripRig(strip, st)}],\"lidWeight\":{wgt:F2}}}"); yield return null; continue; }
+            }
             if (a.fullOnly) { log.Append((log.Length > 1 ? "," : "") + $"{{\"frame\":{fr.frame},\"pupil\":\"{pupInfo}\",\"eyeProj\":\"{eyeProj}\",\"lidWeight\":{wgt:F2},\"lidFit\":{yFit:F1},\"lidTarget\":{yT:F1},\"gazeX\":{st.gazeX:F3},\"gazeY\":{st.gazeY:F3}}}"); yield return null; continue; }
             if (ptOn != null && a.ptNolash) { lmr.enabled = false; ShotPT(cam, $"{a.outDir}/f{fr.frame:D5}_nolash.png", a.width, a.height); lmr.enabled = true; }
             if (ptOn != null) { ptOn.enable.Override(false); Shot(cam, $"{a.outDir}/f{fr.frame:D5}_full_raster.png", a.width, a.height, false); }   // nolash (unless ptNolash) / mask / the raster twin of the PT shot: raster
@@ -707,7 +740,9 @@ public class LashMultiFrameJob : IIrisJob
             if (strip != null)
             {   // root vs the strip's lash line in picture px (same column)
                 var sp = cam.WorldToScreenPoint(pts[0]); float X = W0 - 1 - sp.x * W0 / a.width, Y = H0 - sp.y * H0 / a.height;
-                if (LidMarginStrip.AnteriorAt(strip, cam, X, out var A, out _)) { var sa = cam.WorldToScreenPoint(A); dys.Add(Y - (H0 - sa.y * H0 / a.height)); }
+                // vs the strip's ANTERIOR EDGE A at the same picture column (2026-12-22: AnteriorAt returns U, the joined head edge, and
+                // reported -30 px for roots that sit exactly on A, checked by projection)
+                int m2 = strip.xs.Count; if (m2 >= 2 && X >= strip.xs[0] && X <= strip.xs[m2 - 1]) { int k2 = 0; while (k2 + 2 < m2 && strip.xs[k2 + 1] < X) k2++; var A2 = Vector3.Lerp(strip.A[k2], strip.A[k2 + 1], Mathf.InverseLerp(strip.xs[k2], strip.xs[k2 + 1], X)); var sa = cam.WorldToScreenPoint(A2); dys.Add(Y - (H0 - sa.y * H0 / a.height)); }
             }
         }
         var m = new Mesh { indexFormat = IndexFormat.UInt32, subMeshCount = Mathf.Max(1, byBin.Count) }; m.SetVertices(V.Select(v => lit.transform.InverseTransformPoint(v)).ToList());
@@ -728,7 +763,7 @@ public class LashMultiFrameJob : IIrisJob
         }
         m.RecalculateNormals(); m.RecalculateBounds();
         lit.sharedMesh = m; mask.sharedMesh = m; lmr.sharedMaterials = mats.Count > 0 ? mats.ToArray() : new[] { mat0 }; kmr.sharedMaterials = Enumerable.Repeat(maskMat, Mathf.Max(1, mats.Count)).ToArray();
-        return $"3D {made}/{ls.Count} lashes ({space}), mean 3D length {(made > 0 ? lenSum / made : 0):F2} mm, root - lash line median {(dys.Count > 0 ? dys.OrderBy(q => q).ElementAt(dys.Count / 2) : float.NaN):F1} px (n {dys.Count}; lash line = AnteriorAt, the joined head edge U where it lies above A), transmit bins {string.Join("/", byBin.Keys.Select(k => k * 5))}%";
+        return $"3D {made}/{ls.Count} lashes ({space}), mean 3D length {(made > 0 ? lenSum / made : 0):F2} mm, root - lash line median {(dys.Count > 0 ? dys.OrderBy(q => q).ElementAt(dys.Count / 2) : float.NaN):F1} px (n {dys.Count}; lash line = the strip's anterior edge A), transmit bins {string.Join("/", byBin.Keys.Select(k => k * 5))}%";
     }
     // one hair strand through pts (root first), width w0 at the root tapering linearly (arc length) to w1 at the tip.
     // tube: a ring of `sides` vertices per point (parallel-transported frame, smooth normals) - the same diameter seen from the
@@ -844,6 +879,15 @@ public class LashMultiFrameJob : IIrisJob
         for (int i = 0; i < op.Length; i++) { var cc = acc[i] / n; byte E(float v) => (byte)Mathf.Clamp(Mathf.RoundToInt(255f * Mathf.LinearToGammaSpace(Mathf.Max(0, v))), 0, 255); op[i] = new Color32(E(cc.r), E(cc.g), E(cc.b), 255); }
         o.SetPixels32(op); o.Apply(); File.WriteAllBytes(path, o.EncodeToPNG()); UnityEngine.Object.DestroyImmediate(o);
         File.WriteAllBytes(path.Replace(".png", ".f32"), acc.SelectMany(cc => BitConverter.GetBytes((0.2126f * cc.r + 0.7152f * cc.g + 0.0722f * cc.b) / n)).ToArray());
+    }
+    // raster shot into a FLOAT target -> linear luminance .f32 (Unity row order, as ShotPT)
+    static void ShotLinear(Camera cam, string path, int w, int h)
+    {
+        var rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGBFloat); rt.Create(); var old = cam.targetTexture; cam.targetTexture = rt;
+        for (int i = 0; i < 3; i++) cam.Render();
+        RenderTexture.active = rt; var tc = new Texture2D(w, h, TextureFormat.RGBAFloat, false, true); tc.ReadPixels(new Rect(0, 0, w, h), 0, 0); tc.Apply(); RenderTexture.active = null;
+        var px = tc.GetPixels(); UnityEngine.Object.DestroyImmediate(tc); cam.targetTexture = old; rt.Release();
+        File.WriteAllBytes(path, px.SelectMany(cc => BitConverter.GetBytes(0.2126f * cc.r + 0.7152f * cc.g + 0.0722f * cc.b)).ToArray());
     }
     static void Shot(Camera cam, string path, int w, int h, bool black)
     {
