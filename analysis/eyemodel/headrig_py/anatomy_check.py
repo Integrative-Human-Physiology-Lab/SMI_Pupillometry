@@ -12,9 +12,11 @@ Rf, Qf, Rb, Qb, CCT, LIMB = 7.89, -0.23, 6.18, -0.31, 0.55, 5.85
 def conic(r, R, Q): return (R - np.sqrt(np.maximum(R * R - (1 + Q) * r * r, 0))) / (1 + Q)
 front = lambda r: conic(r, Rf, Qf); backC = lambda r: CCT + conic(r, Rb, Qb)
 def back(r):   # = ForwardIris.BackDepth: Pentacam conic inside r 3.5, blended (3.5-4.5) into front + normal pachymetry -> 0.70 at the limbus
-    r = np.asarray(r, float); fs = r / np.sqrt(np.maximum(1e-6, Rf * Rf - (1 + Qf) * r * r)); tN = CCT + (0.70 - CCT) * (r / 5.85) ** 2
-    p = front(r) + tN * np.sqrt(1 + fs * fs); x = np.clip((r - 3.5) / 1.0, 0, 1); w = x * x * (3 - 2 * x); return (1 - w) * backC(r) + w * p
-b = open(B0 + "/iris_morph/models/population_mean.irm", "rb").read(); assert b[:4] == b"IRM1"
+    r = np.asarray(r, float); r0 = 3.0; sec = lambda q: np.sqrt(1 + (q / np.sqrt(np.maximum(1e-6, Rf * Rf - (1 + Qf) * q * q))) ** 2)
+    t0 = (backC(r0) - front(r0)) / sec(r0); tN = t0 + (0.70 - t0) * np.clip((r - r0) / (5.85 - r0), 0, 1)
+    p = front(r) + tN * sec(r); x = np.clip((r - (r0 - 0.5)) / 1.0, 0, 1); w = x * x * (3 - 2 * x); return (1 - w) * backC(r) + w * p
+MODEL = os.environ.get("MODEL", B0 + "/iris_morph/models/population_mean.irm"); GRIDS = os.environ.get("GRIDS", B0 + "/iris_morph/grids")
+b = open(MODEL, "rb").read(); assert b[:4] == b"IRM1"
 NA, NS, DEG, K = struct.unpack("<4i", b[4:20]); RROOT, rpMin, rpMax = struct.unpack("<3f", b[20:32]); o = 32; G = NA * NS
 cF = np.frombuffer(b, "<f4", (DEG + 1) * G, o).reshape(DEG + 1, NA, NS); o += 4 * (DEG + 1) * G
 cB = np.frombuffer(b, "<f4", (DEG + 1) * G, o).reshape(DEG + 1, NA, NS); o += 4 * (DEG + 1) * G
@@ -26,7 +28,7 @@ def prof(S, ang):   # profile along an angle (OCT device frame), nearest angular
     i = int(round(ang / (2 * np.pi) * NA - 0.5)) % NA; idx = [(i + k) % NA for k in range(-2, 3)]; return S[idx].mean(0)
 # raw scans near this rp
 raws = []
-for f in sorted(glob.glob(B0 + "/iris_morph/grids/*.npz")):
+for f in sorted(glob.glob(GRIDS + "/*.npz")):
     z = np.load(f, allow_pickle=False)
     if abs(float(z["rp"]) - RP) < 0.2: raws.append((np.nanmean(z["F"], 0), np.nanmean(z["B"], 0), float(z["rp"])))
 rawF = np.array([np.interp(rho, float(r) + sc * (RROOT - float(r)), f) for f, _, r in raws]); rawB = np.array([np.interp(rho, float(r) + sc * (RROOT - float(r)), bb) for _, bb, r in raws])
@@ -38,7 +40,7 @@ fig, axs = plt.subplots(1, 2, figsize=(15, 6.2))
 for ax, (nm, a0, a1, lab0, lab1) in zip(axs, [("HORIZONTAL (eye-frame x; device angles 0/180 deg, OCT right eye mirrored to left)", 0.0, np.pi, "+x", "-x"),
                                               ("VERTICAL (eye-frame y; device angles 90/270 deg)", np.pi / 2, 3 * np.pi / 2, "+y (up)", "-y (down)")]):
     r = np.linspace(0, 6.3, 400); ax.plot(r, front(r), "b", lw=2, label="cornea front (Pentacam pop. R 7.89 Q -0.23)"); ax.plot(-r, front(r), "b", lw=2)
-    ax.plot(r, back(r), "b--", lw=1.5, label="cornea back (render: conic R 6.18 Q -0.31 to r 3.5, then pachymetry -> 0.70 at limbus)"); ax.plot(-r, back(r), "b--", lw=1.5)
+    ax.plot(r, back(r), "b--", lw=1.5, label="cornea back (render: conic R 6.18 Q -0.31 to r 3, then normal pachymetry -> 0.70 at limbus)"); ax.plot(-r, back(r), "b--", lw=1.5)
     ax.plot(r, backC(r), color="lightblue", lw=1, ls=":", label="pure posterior conic extrapolated (NOT used: 1.1 mm thick at r 5)"); ax.plot(-r, backC(r), color="lightblue", lw=1, ls=":")
     for sgn, ang in ((1, a0), (-1, a1)):
         vis = rho <= LIMB; ax.fill_between(sgn * rho[vis], prof(F, ang)[vis], prof(Bk, ang)[vis], color="saddlebrown", alpha=0.55, label="IrisMorph pop. mean (render)" if sgn == 1 else None)
@@ -49,11 +51,11 @@ for ax, (nm, a0, a1, lab0, lab1) in zip(axs, [("HORIZONTAL (eye-frame x; device 
         ax.plot(sgn * ACD_r, back(ACD_r) + ACD_ref, "m^", label="ASOCT ACD profile (cornea back + ACD)" if sgn == 1 else None)
     ax.axvline(LIMB, color="gray", lw=.8); ax.axvline(-LIMB, color="gray", lw=.8); ax.text(LIMB, 0.2, " limbus 5.85", color="gray")
     ax.axvline(rpE, color="k", lw=.5, ls=":"); ax.axvline(-rpE, color="k", lw=.5, ls=":"); ax.text(rpE, 0.5, f" pupil {rpE:.2f}", fontsize=8)
-    if LID is not None and "VERTICAL" in nm: ax.plot([LID], [front(LID)], "rv", ms=10, label=f"upper lid margin (BN f531, {LID:.2f} mm above pupil centre)")
+    if LID is not None and "VERTICAL" in nm: ax.plot([LID], [front(LID)], "rv", ms=10, label=f"upper lid margin (BN f531, {LID:.2f} mm above pupil centre)"); ax.annotate("upper lid margin\n(BN f531, on the cornea)", (LID, front(LID)), (LID - 3.2, 0.6), color="r", fontsize=8, arrowprops=dict(arrowstyle="->", color="r"))
     ax.set_xlim(-6.6, 6.6); ax.set_ylim(5.0, -0.4); ax.set_aspect("equal"); ax.set_xlabel(f"mm ( {lab1} <-  -> {lab0} )"); ax.set_ylabel("depth behind the corneal apex (mm)"); ax.set_title(nm, fontsize=9); ax.grid(alpha=.3)
-axs[0].legend(fontsize=7, loc="lower center")
+fig.legend(*axs[0].get_legend_handles_labels(), fontsize=8, loc="lower center", ncol=3)
 fig.suptitle(f"ANATOMY CHECK - the eye used in the renders: Pentacam population cornea + Meta OCT IrisMorph population mean at pupil r {rpE:.2f} mm", fontsize=11)
-fig.tight_layout(); fig.savefig(pre + "_sections.png", dpi=110)
+fig.tight_layout(rect=(0, 0.1, 1, 1)); fig.savefig(pre + "_sections.png", dpi=110)
 # ----- numbers
 Fm, Bm = F.mean(0), Bk.mean(0); thk = Bm - Fm
 def at(x, y, r): return float(np.interp(r, x, y))
@@ -84,4 +86,8 @@ for r in (3.5, 4.0, 4.5, 5.0, 5.5):
     s = f"| iris front/back at r {r}: model {at(rho, Fm, r):.2f}/{at(rho, Bm, r):.2f}"
     if len(raws): s += f"; raw Meta n={len(raws)} {at(rho, rawF.mean(0), r):.2f}/{at(rho, rawB.mean(0), r):.2f} (SD {at(rho, rawF.std(0), r):.2f}/{at(rho, rawB.std(0), r):.2f})"
     s += f"; ASOCT large {at(Ra, ant_l, r):.2f}/{at(Ra, post_l, r):.2f} |"; out.append(s)
+out += ["", f"## up/down and +x/-x symmetry (front surface depth, mm; model = {os.path.basename(os.path.dirname(MODEL))}/{os.path.basename(MODEL)})", "| r (mm) | +y up | -y down | down - up | +x | -x | (+x) - (-x) | ASOCT large (azim. mean) |", "|---|---|---|---|---|---|---|---|"]
+for r in (4.0, 4.5, 5.0, 5.5):
+    v = {k: at(rho, prof(F, a), r) for k, a in (("u", np.pi / 2), ("d", 3 * np.pi / 2), ("px", 0.0), ("mx", np.pi))}
+    out.append(f"| {r} | {v['u']:.2f} | {v['d']:.2f} | {v['d'] - v['u']:+.2f} | {v['px']:.2f} | {v['mx']:.2f} | {v['px'] - v['mx']:+.2f} | {at(Ra, ant_l, r):.2f} |")
 open(pre + "_numbers.md", "w").write("\n".join(out) + "\n"); print("\n".join(out))
