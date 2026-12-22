@@ -125,6 +125,19 @@ public class EyeCutawayJob : IIrisJob
         float lim = st.irisR;
         Add(root.transform, "CorneaFront", Revolve(rr => -e.apex + ForwardIris.FrontDepth(e, rr), lim + 0.3f), v => v, new Color(0.55f, 0.75f, 0.95f));
         Add(root.transform, "CorneaBack", Revolve(rr => -e.apex + ForwardIris.BackDepth(e, rr), lim + 0.1f), v => v, new Color(0.35f, 0.55f, 0.85f));
+        // nothing else in the pictures: path tracing off (it ignores the culling mask and accumulates noise), every other
+        // renderer hidden for the snapshots
+        foreach (var vol in Object.FindObjectsByType<UnityEngine.Rendering.Volume>(FindObjectsSortMode.None))
+            if (vol.profile != null && vol.profile.TryGet<UnityEngine.Rendering.HighDefinition.PathTracing>(out var pt)) pt.enable.Override(false);
+        var hidden = new System.Collections.Generic.List<Renderer>(); int onLayer = 0;
+        foreach (var rd in Object.FindObjectsByType<Renderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+        {
+            if (rd.transform.IsChildOf(root.transform)) continue;
+            if (rd.gameObject.layer == Layer) { rd.gameObject.layer = 0; onLayer++; }   // nothing else may share the cutaway layer
+            if (rd.enabled) { rd.enabled = false; hidden.Add(rd); }
+        }
+        foreach (var L in Object.FindObjectsByType<Light>(FindObjectsSortMode.None)) L.enabled = false;   // unlit materials: lights not needed
+        info.Append($"(hidden {hidden.Count} renderers, {onLayer} moved off layer {Layer}) ");
         // cameras
         var shots = new[] { ("cutaway_eye_34", new Vector3(20f, 16f, -30f)), ("cutaway_eye_side", new Vector3(34f, 2f, -9f)), ("cutaway_eye_front", new Vector3(10f, 8f, -40f)) };
         foreach (var (nm, pos) in shots)
@@ -136,8 +149,21 @@ public class EyeCutawayJob : IIrisJob
             var rt = new RenderTexture(a.width, a.height, 24, RenderTextureFormat.ARGB32); cam.targetTexture = rt; for (int i = 0; i < 4; i++) { cam.Render(); yield return null; }
             RenderTexture.active = rt; var tex = new Texture2D(a.width, a.height, TextureFormat.RGB24, false); tex.ReadPixels(new Rect(0, 0, a.width, a.height), 0, 0); tex.Apply(); RenderTexture.active = null;
             System.IO.Directory.CreateDirectory(a.outDir); System.IO.File.WriteAllBytes($"{a.outDir}/{nm}.png", tex.EncodeToPNG());
+            // label anchors on the horizontal cut face (y = 0, x > 0) and the mm scale at the iris plane
+            var e2 = new ForwardIris.Eye(); float Z(float d) => -e2.apex + d;
+            var im2 = eye.GetComponentInChildren<IrisMorph>(true); float rp = im2 != null ? im2.pupilRadius : 3.3f;
+            var anchors = new (string, Vector3)[] {
+                ("cornea front", new Vector3(2.6f, 0, Z(ForwardIris.FrontDepth(e2, 2.6f)))), ("cornea back", new Vector3(2.2f, 0, Z(ForwardIris.BackDepth(e2, 2.2f)))),
+                ("aqueous", new Vector3(1.6f, 0, Z(0.5f * (ForwardIris.BackDepth(e2, 1.6f) + 3.4f)))), ("pupil margin", new Vector3(rp, 0, Z(3.62f))),
+                ("iris front", new Vector3(4.6f, 0, Z(3.52f))), ("iris back", new Vector3(4.6f, 0, Z(4.26f))), ("limbus", new Vector3(lim, 0, Z(ForwardIris.FrontDepth(e2, lim)))),
+                ("sclera", new Vector3(8.5f, 0, -Mathf.Sqrt(144f - 72.25f))) };
+            var sb = new System.Text.StringBuilder("{\"labels\":[");
+            for (int k = 0; k < anchors.Length; k++) { var sp = cam.WorldToScreenPoint(eye.TransformPoint(anchors[k].Item2)); sb.Append($"{(k > 0 ? "," : "")}{{\"name\":\"{anchors[k].Item1}\",\"x\":{sp.x:F1},\"y\":{a.height - sp.y:F1},\"z\":{sp.z:F2}}}"); }
+            var s0 = cam.WorldToScreenPoint(eye.TransformPoint(new Vector3(0, -2, -9f))); var s1 = cam.WorldToScreenPoint(eye.TransformPoint(new Vector3(0, -2, -9f) + Vector3.Cross(eye.InverseTransformDirection(cam.transform.forward), Vector3.up).normalized));
+            sb.Append($"],\"px_per_mm\":{Vector2.Distance(s0, s1):F2}}}"); System.IO.File.WriteAllText($"{a.outDir}/{nm}.json", sb.ToString());
             cam.targetTexture = null; rt.Release(); Object.DestroyImmediate(go);
         }
+        foreach (var rd in hidden) if (rd != null) rd.enabled = true;
         Object.DestroyImmediate(root);
         ctx.Result($"{{\"dir\":\"{a.outDir}\",\"limbusMm\":{lim},\"parts\":\"{info}CorneaFront CorneaBack\"}}");
     }
