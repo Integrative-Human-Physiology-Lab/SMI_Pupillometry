@@ -37,7 +37,10 @@ for rec in sorted(glob.glob(GUI + "/*")):
     if not refs: continue
     name = os.path.basename(rec); clip = f"{TC}/{name.split('_LEFT')[0]}/{name}.mp4"; want = {}
     for f in refs:
-        z = np.load(f, allow_pickle=False); P = np.array(z["pts"], float); want[int(z["frame"])] = P   # CLICK ORDER kept (the back-turning rule needs it)
+        z = np.load(f, allow_pickle=False)
+        if "source" in z.files and str(z["source"]) != "hand": continue   # review-queue prefills are not hand tracings
+        P = np.array(z["pts"], float); want[int(z["frame"])] = P   # CLICK ORDER kept (the back-turning rule needs it)
+    if not want: continue
     cap = cv2.VideoCapture(clip); i = 0; mx = max(want)
     while i <= mx:
         ok, fr = cap.read()
