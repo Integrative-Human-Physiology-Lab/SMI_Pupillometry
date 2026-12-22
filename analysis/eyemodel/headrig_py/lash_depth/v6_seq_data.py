@@ -22,14 +22,16 @@ def frames(clip, f0, f1):
         if i >= f0: out[i] = cv2.cvtColor(im, cv2.COLOR_BGR2GRAY)[:, SC.X0:SC.X0 + 1451]
         i += 1
     return out
-def build(clip="BN_070622_LEFT_V0215_20780207_165810_06_L_Scratch", f0=88, f1=103, track_from=None):
+def build(clip="BN_070622_LEFT_V0215_20780207_165810_06_L_Scratch", f0=88, f1=103, track_from=None, back=False):
     DEF = S.defects(); Fr = {f: S.fill(g, DEF) for f, g in frames(clip, f0, f1).items()}; info = {}; X = np.arange(1451.0); prev = None
-    for f, g in sorted(Fr.items()):
+    for f, g in sorted(Fr.items(), reverse=back):
         g8 = np.clip(g, 0, 255).astype(np.uint8); p = BF.LT.pupil(g8)
         if p is None: continue
         # border: lid_two_lines up to the trusted frame track_from (checked by eye), then TEMPORAL TRACKING (+-25 px of the
-        # previous frame's border): on the slow late-opening frames two_lines and its guard both pick lines in the lash band
-        if track_from is not None and f > track_from and prev is not None: b, _ = BF.track(g8, prev, p); bi = dict(tracked=True)
+        # previous frame's border): on the slow late-opening frames two_lines and its guard both pick lines in the lash band.
+        # back=True: frames processed from the last one down; two_lines from the end down to track_from, tracked before it
+        after = (f < track_from) if back else (f > track_from)
+        if track_from is not None and after and prev is not None: b, _ = BF.track(g8, prev, p, band=40 if back else 25); bi = dict(tracked=True)
         else: b = BF.LT.two_lines(g8, p)["border"]; bi = dict(tracked=False)
         if b is None: continue
         prev = b
@@ -66,4 +68,4 @@ def build(clip="BN_070622_LEFT_V0215_20780207_165810_06_L_Scratch", f0=88, f1=10
     while len(tiles) % 4: tiles.append(np.zeros_like(tiles[0]))
     cv2.imwrite(f"{OUT}/{key}_check.png", np.vstack([np.hstack(tiles[i:i + 4]) for i in range(0, len(tiles), 4)])); return key
 if __name__ == "__main__":
-    a = sys.argv[1:]; build(a[0], int(a[1]), int(a[2]), int(a[3]) if len(a) > 3 else None) if a else build()
+    a = sys.argv[1:]; build(a[0], int(a[1]), int(a[2]), int(a[3]) if len(a) > 3 else None, len(a) > 4 and a[4] == "back") if a else build()
