@@ -54,7 +54,7 @@ public class ShadowMatchJob : IIrisJob
         public int lashDup = 1;
         public float irisAlbedo = 0.4f, scleraAlbedo = 0.45f,   /* sclera: Vogel 1991 diffuse R > 40 % at 804-1064 nm (was 0.65: saturated) */ skinAlbedo = 0.55f, pupilAlbedo = 0.015f;   /* fundus return relative to the mean iris irradiance (BN f531: (pupil 13 - black 3)/(iris 83 - 3) x iris albedo 0.12) */   // NIR ~940 nm (params_derivation.md)
         public float skinSssMm = 2.0f;
-        public float limbusMm = 5.85f;   // anatomical limbus radius (population HVID 11.7 mm); <= 0 = the sample eye mesh's 5.24
+        public float limbusMm = 5.85f; public bool analyticSclera = true;   // fine sclera shell meeting the corneal edge (replaces the low-poly sample mesh)   // anatomical limbus radius (population HVID 11.7 mm); <= 0 = the sample eye mesh's 5.24
         public float corneaQ = -0.23f, corneaRmm = 7.89f, corneaBackR = 6.18f, corneaBackQ = -0.31f, cctMm = 0.55f;   // ANATOMICAL default (2026-12-21): Pentacam population cornea front R 7.89 Q -0.23, back R 6.18 Q -0.31, CCT 0.55 (was Le Grand 7.8/-0.25, back sphere 6.5)
         public float tearIor = 1.327f;                              // tear film / meniscus
         public string lashMode = "strands";                         // "cards" (Gawain's, edited) or "strands" (RIT-Eyes-like hair)
@@ -170,13 +170,27 @@ public class ShadowMatchJob : IIrisJob
         var eyeR = st.eye.GetComponentInChildren<MeshRenderer>();
         SpikeBuilder.GeometricEye(p, eyeR, false, IrisRosL);
         var irisGeo = eyeR.transform.Find("IrisGeo");
+        // ANATOMICAL sclera: the sample eye mesh is low-poly; its big facets span the limbus and poke ~1-2 mm in front of the
+        // cornea edge, and its 12 mm sphere meets the limbus 0.9 mm behind the cornea edge. Replace it by a fine shell (sphere
+        // about the eye centre) whose opening is exactly the corneal edge: limbus r = irisR at the cornea front's depth.
+        if (a.analyticSclera)
+        {
+            var sclT = eyeR.transform.Find("ScleraGeo"); var eF = new ForwardIris.Eye { R = a.corneaRmm, Q = a.corneaQ };
+            float zL = -13.85f + ForwardIris.FrontDepth(eF, irisR), Rs = Mathf.Sqrt(irisR * irisR + zL * zL);   // through the limbus point
+            float th0 = Mathf.Atan2(irisR, -zL); int nt = 160, na = 256; var Vs = new List<Vector3>(); var Ts = new List<int>();
+            for (int i = 0; i <= nt; i++) { float th = Mathf.Lerp(th0, Mathf.PI * 0.85f, i / (float)nt); for (int j = 0; j < na; j++) { float ph = 2 * Mathf.PI * j / na; var pe = new Vector3(Rs * Mathf.Sin(th) * Mathf.Cos(ph), Rs * Mathf.Sin(th) * Mathf.Sin(ph), -Rs * Mathf.Cos(th)); Vs.Add(sclT.InverseTransformPoint(st.eye.TransformPoint(pe))); } }
+            for (int i = 0; i < nt; i++) for (int j = 0; j < na; j++) { int a0 = i * na + j, a1 = i * na + (j + 1) % na, b0 = a0 + na, b1 = a1 + na; Ts.AddRange(new[] { a0, a1, b0, a1, b1, b0 }); }
+            var ms = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 }; ms.SetVertices(Vs); ms.SetTriangles(Ts, 0); ms.RecalculateNormals(); ms.RecalculateBounds();
+            sclT.GetComponent<MeshFilter>().sharedMesh = ms;
+            Debug.Log($"Anatomical sclera: shell R {Rs:F2} mm about the eye centre, opening r {irisR:F2} at depth {13.85f + zL:F2} mm behind the apex");
+        }
         // BN's own IR iris (make_nir_textures.py): planar UVs on a disc
         float acdIrisZ = 13.85f - a.acdMm;                                  // iris plane distance in front of the eye centre (Eye frame)
         float rSclAtIris = Mathf.Sqrt(Mathf.Max(1f, 12f * 12f - acdIrisZ * acdIrisZ)) - 0.05f;   // stay inside the 12 mm globe
         irisGeo.GetComponent<MeshFilter>().sharedMesh = UvDisc(IrisRosL, 256, Mathf.Min(a.irisDiscScale, rSclAtIris / irisR));
         var irisM = HdrpUtil.Lit(Color.white, 0.2f); irisM.SetTexture("_BaseColorMap", LoadPng(string.IsNullOrEmpty(a.irisTexture) ? Path.Combine(Application.dataPath, "ThirdParty/Reference/iris_BN_f531_NIR.png") : a.irisTexture, false));
         HDMaterial.ValidateMaterial(irisM); irisGeo.GetComponent<MeshRenderer>().sharedMaterial = irisM;
-        var scl = eyeR.transform.Find("ScleraGeo"); scl.GetComponent<MeshRenderer>().sharedMaterial = HdrpUtil.Lit(Gray(a.scleraAlbedo), 0.5f);
+        var scl = eyeR.transform.Find("ScleraGeo"); scl.GetComponent<MeshRenderer>().sharedMaterial = HdrpUtil.Lit(Gray(a.scleraAlbedo), 0.5f, 0f, true);   // double-sided: the generated shell's winding must not matter
         irisGeoT = irisGeo; irisAlbedoTex = (Texture2D)irisM.GetTexture("_BaseColorMap"); irisMatLit = irisM;
         var pup = GameObject.CreatePrimitive(PrimitiveType.Quad); UnityEngine.Object.DestroyImmediate(pup.GetComponent<Collider>());
         pup.name = "PupilGeo"; pup.transform.SetParent(eyeR.transform, false);

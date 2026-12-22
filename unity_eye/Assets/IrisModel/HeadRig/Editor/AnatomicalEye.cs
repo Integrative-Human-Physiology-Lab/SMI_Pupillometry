@@ -73,13 +73,15 @@ public class AnatomicalSceneJob : IIrisJob
         st.overlayOn = false; st.overlayAlpha = 0.45f; st.Apply();
         // VIEWABLE in the Editor: the rig job adds a PathTracing override for its own renders - switch it off (the plain rig
         // scene has none), and a display-only soft fill (not part of any measurement; delete it before any analysis render)
-        foreach (var vol in Object.FindObjectsByType<UnityEngine.Rendering.Volume>(FindObjectsSortMode.None))
-            if (vol.profile != null && vol.profile.TryGet<UnityEngine.Rendering.HighDefinition.PathTracing>(out var pt)) { pt.enable.Override(false); pt.active = false; }
+        foreach (var vol in Object.FindObjectsByType<UnityEngine.Rendering.Volume>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            foreach (var prof in new[] { vol.sharedProfile, vol.HasInstantiatedProfile() ? vol.profile : null })   // the serialized one AND any runtime instance
+                if (prof != null && prof.TryGet<UnityEngine.Rendering.HighDefinition.PathTracing>(out var pt)) { pt.enable.Override(false); pt.active = false; EditorUtility.SetDirty(prof); }
         var oldFill = GameObject.Find("ViewFill (display only)"); if (oldFill != null) Object.DestroyImmediate(oldFill);
         var fillGo = new GameObject("ViewFill (display only)"); fillGo.transform.SetParent(st.transform, false);
         var fill = fillGo.AddComponent<Light>(); fillGo.AddComponent<UnityEngine.Rendering.HighDefinition.HDAdditionalLightData>(); fill.type = LightType.Point; fill.intensity = 60f; fill.range = 300f;
         fillGo.transform.position = st.eye.TransformPoint(new Vector3(0, 10f, -45f));
-        var ledInfo = string.Join(";", Object.FindObjectsByType<Light>(FindObjectsSortMode.None).Where(L => L.name.StartsWith("LED_")).Select(L => {
+        var ledInfo = string.Join(";", Object.FindObjectsByType<Light>(FindObjectsInactive.Include, FindObjectsSortMode.None).Where(L => L.name.StartsWith("LED_")).Select(L => {
+            L.gameObject.SetActive(true); L.enabled = true; L.transform.rotation = Quaternion.LookRotation(st.eye.TransformPoint(new Vector3(0, 0, -13.85f)) - L.transform.position);
             L.lightUnit = UnityEngine.Rendering.LightUnit.Candela; L.intensity = L.name.Contains("nasal") ? a.cdNasal : a.cdTemporal; return $"{L.name} {L.intensity:F0} cd"; }));
         var scene = EditorSceneManager.GetActiveScene();
         bool ok = EditorSceneManager.SaveScene(scene, a.scenePath, true);
