@@ -140,7 +140,10 @@ public class IrisMorph : MonoBehaviour
                 float rpi = rLoc[i]; float pExp = stretchExp + sphF[i] * 2f * Mathf.Clamp(1f / Mathf.Max(0.3f, sphincterReachMm), 0.5f, 3f);   // sphincter: strain concentrated within ~sphincterReachMm of the margin
                 for (int r = 0; r < ring; r++)
                 {
-                    float rEnd = Mathf.Min(RROOT, clipRadius > 0 ? clipRadius : irisRmm);
+                    // the ROOT ring is centred on the eye axis (limbus), not on the (decentred) pupil: along this ray from the pupil
+                    // centre P, end where it meets the limbus circle |x| = rLim
+                    float rLim = Mathf.Min(RROOT, clipRadius > 0 ? clipRadius : irisRmm); var P = centreOffset + (flipX ? new Vector2(-c.x, c.y) : c);
+                    float pd = Vector2.Dot(P, dir), rEnd = Mathf.Min(RROOT, -pd + Mathf.Sqrt(Mathf.Max(0f, pd * pd - P.sqrMagnitude + rLim * rLim)));
                     float s = SAt(r), rho = rpi + s * (rEnd - rpi);
                     float sm = Mathf.Clamp01((rho - rpi) / (RROOT - rpi)) * NS - 0.5f; int j0 = Mathf.Clamp(Mathf.FloorToInt(sm), 0, NS - 1), j1 = Mathf.Min(NS - 1, j0 + 1); float fj = Mathf.Clamp01(sm - j0);
                     float dep = Mathf.Lerp(Depth(b, i, j0, rpi), Depth(b, i, j1, rpi), fj);                 // the model at the LOCAL margin radius
