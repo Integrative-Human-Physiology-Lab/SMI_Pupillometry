@@ -1,0 +1,1 @@
+C="D:/Komisaruk_Lab/Iris Study/TOOLS/_cache"; export TEMP="$C/tmp" TMP="$C/tmp" TMPDIR="$C/tmp" PIP_CACHE_DIR="$C/pip" TORCH_HOME="$C/torch" HF_HOME="$C/hf" XDG_CACHE_HOME="$C/xdg" MPLCONFIGDIR="$C/xdg/mpl"
