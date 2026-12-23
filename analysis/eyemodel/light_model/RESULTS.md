@@ -221,3 +221,91 @@ those points). That is still under half, and it needs casters up to 10 mm off th
 | `PROPOSED_RIG_LEDS.json`, `led_refit.json`, `led_refit_poses.npz`, `glints.npz` | rig refit |
 | `fair_lights.json`, `fair_lights_pred.pkl`, `h3_direct.json`, `h4.json`, `penumbra.json`, `penumbra.npz` | hypothesis results |
 | `_scratch/` | logs, crops, rejected v0 fit |
+
+Code is also committed locally (not pushed) to the SMI_Pupillometry repo, branch integrated-analysis, `analysis/eyemodel/light_model/`, commit 350f3e4.
+
+## Defocus test: lashes seen directly out of focus, or cast shadows? (added 2026-12-23; `code/defocus.py`, `code/defocus_fig.py`, `defocus.json`, `DEFOCUS_PROFILES.png`)
+
+Prompted by Valentin's own reading: "some of your shadows are just lashes out of focus above the lid". CPU only.
+
+### 1. Blur kernel vs depth
+**Model** (LASH_MATCH/depth calibration):
+- thin lens c = D f_px |z - s| / (z s), and sigma^2 = sigma0^2 + w^2/12 + (c/4)^2;
+- s = 70 mm (rig; 71 = the depth job's evidence peak), D = 4.49 mm from the pupil-edge blur at the virtual pupil depth,
+  sigma0 = 1.7 px;
+- opaque lash width w = 7.9 px. This is the median dip area of the lid-borne lash tracks here; the dip area is blur-invariant.
+
+**Check on features at known depth:** 335 lid-borne lash tracks at the steady frame, depth = the lid fit's lam0, z 61-70 mm.
+- At focus 70, the predicted sigma is 5.8 px against a measured 6.2 px median (at 71: 6.7 px). The level is right.
+- **Per feature the correlation is 0.05.** Width does not resolve depth feature by feature here.
+- **The geometry makes this a weak cue.** The sclera (z about 73-75 mm) and the lashes (61-70 mm) straddle the focal plane at
+  70-71 mm, so both are blurred by similar amounts.
+
+### 2. Per measurable streak: width and darkening
+95 streaks with SNR > 2. The clean subset excludes fits that hit the 18-19 px bound, which by eye are edges, not streaks.
+
+| | measured | (a) lash seen directly, at its motion depth | (b) cast shadow on the sclera |
+|---|---|---|---|
+| sigma, median (focus 70 / 71) | 6.7 px | 6.1 / 5.8 px | 4.8 / 3.9 px |
+| per-streak abs. sigma error (focus 70) | | 4.3 px (clean subset 3.7) | 2.6 px (2.1) |
+| which prediction is closer | | 42 % of streaks (clean 37 %) | 58 % (63 %) |
+| dip AREA, blur-invariant (clean subset, n 78) | **3.8 px** median (p10-p90 0.7-12.6) | up to the opaque lash area, 7.9 px | f x m x 7.9 px |
+
+- **f** = the source's share of the sclera irradiance. **m** = the shadow's width magnification, median 0.9.
+- **Width:** it does not favour "direct view at the motion depth". The motion-implied depths, up to 15 mm in front of the sclera,
+  predict too much blur for many streaks. Width alone cannot decide, given (1).
+- **Darkening (AREA): this decides.** If these streaks were cast shadows, the source would have to supply f = 0.57 of the
+  irradiance (median; p10 0.09).
+  - The cornea bounds a source it cannot see at f << 0.01 (T7, T8, light_src).
+  - So **cast shadows are excluded for these streaks by a factor of about 10-60.**
+  - A lash seen directly, out of focus, keeps its full darkening budget; blur spreads it but does not remove it. The measured areas,
+    about half an in-focus opaque lash, are what a thinner or partly transparent lash seen directly gives.
+
+### 3. H3 refit with the depth from DEFOCUS
+**Setup**
+- Each held-out track's depth comes only from its steady-frame streak blur: the median sigma of fits at 0, +-8 and +-16 px along the
+  strand, inverted on the front (lash) branch.
+- The lash body is then moved with the lid. Tracks with no measurable fit (114 of 239) get the reopening median.
+- Clean: no non-steady frame is used. Scored on the frozen fair set.
+
+| focus | all (2185) median / P90 / moving | depth measured (52 %) | BA, same points | lid-rigid / globe, same points |
+|---|---|---|---|---|
+| 70 | 8.35 / 27.5 / 8.30 | 8.81 | 5.62 (all) / 6.51 (measured) | 7.57 / 7.76 |
+| 71 | 7.84 / 27.3 / 7.80 | 8.46 | 5.62 / 6.51 | 7.57 / 7.76 |
+
+- **Worse than the lid-rigid baseline.** The depth from blur is too noisy to drive the motion, consistent with (1).
+- This does NOT refute H3. The cue fails its own calibration check before it gets to the streaks.
+- **Defocus depth and motion depth do not agree.**
+
+### 4. Detector lashes and hidden temporal lashes
+**Method:** the f531 detector strands (lashes, lash_shadows, lash_unrooted) were mapped into each steady frame with fullrec's lashid
+affines.
+
+**Result**
+- 25 of 95 streaks (26 %) lie within 8 px of a detector strand. All 25 are strands the detector classes as **lash_shadows** (its
+  shadow / "defocused lash" relabels); none lie on a rooted lash or an unrooted strand.
+- By third: 71 nasal, 3 central, 21 temporal.
+- **All 21 temporal streaks are off every detector strand.** They are candidates for the ~25 undetected temporal lashes (Kerbiriou
+  prior), but nothing here proves they are lashes.
+
+### By eye (`DEFOCUS_PROFILES.png`, 8 streaks; raw steady-frame crops with the profile line, and measured vs predicted profiles)
+- **R27 nasal (tracks 0, 11):** a dense pattern of dark, slightly soft, diagonal lines crossing the sclera. They look like
+  out-of-focus lashes, not like a soft shadow.
+- **LS1086 t22, R27 t24:** clean 20-25 % dips of sigma 6-7 px. The f = 0.01 shadow prediction is flat there (invisible), while an
+  opaque-lash dip of the same area is about as deep as measured.
+- **R25 t6, R27 t41:** the fit sat on an EDGE (ramp profile, sigma at its bound). This is measurement contamination, which is why the
+  clean subset is used.
+- **R17 temporal, LS85:** weak 15-20 % dips.
+
+### Updated verdict
+- **The measurable streaks** (the ~20 % of shadow tracks with a fittable profile) carry the darkening of a lash seen directly, not of
+  a shadow from any source the cornea allows. This supports Valentin's reading: **many of the "shadows" are lashes out of focus**.
+  The R27 nasal crops look like that by eye.
+- **Unresolved:** blur width does not confirm their motion-implied depths, and per feature it cannot (1).
+- **The 3D-height objection is weakened but not cleared.** The implied points are low (0.9 mm above eye level), but the single-point
+  depth is ill-posed for a lash body seen out of focus. The strand version could not be pinned by blur.
+- **The fitted "light" (az -9, el +14, >= 150 mm) is best read as the kinematic proxy for this parallax**, not as a lamp: lid-borne
+  lash bodies a few mm in front of the sclera.
+- **Not tested:** the faint majority of shadow tracks, about 80 %, have no measurable profile.
+- **Next, decisive:** register the streaks across many blinks and the raw hour (as the detector does) and test whether they are
+  persistent lash bodies with roots in the margin. Or record a checkerboard at the goggle focus to calibrate the blur.
