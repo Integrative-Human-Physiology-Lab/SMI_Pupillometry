@@ -12,3 +12,11 @@ for M in "" "--rest-only"; do
 done
 "$PY" -I $C/p04_stats.py > logs/p04.txt 2>&1
 "$PY" -I $C/p07_overview.py > logs/p07.txt 2>&1
+# ---- breathing (PRESPEC_BREATHING.md)
+echo BN_070622 BN_071622 CL_06012022 DB_070922 KC_070222 LU_070622 ML_070222 NS_071322 WT_05182022 | tr ' ' '\n' | xargs -P 3 -I{} sh -c "\"$PY\" -I $C/p08_breathing.py {} > logs/p08_{}.txt 2>&1"
+echo BN_070622 BN_071622 CL_06012022 DB_070922 KC_070222 LU_070622 ML_070222 NS_071322 WT_05182022 | tr ' ' '\n' | xargs -P 3 -I{} sh -c "REF=HR \"$PY\" -I $C/p08_breathing.py {} > logs/p08HR_{}.txt 2>&1"
+"$PY" -I $C/p09_breath_shape.py > logs/p09.txt 2>&1
+METHOD=intensity "$PY" -I $C/p09_breath_shape.py > logs/p09_int.txt 2>&1
+PHASEDIR=breathing_refHR "$PY" -I $C/p09_breath_shape.py > logs/p09_hr.txt 2>&1
+for S in 47 -53 83 -97 131 -149; do PHASE_SHIFT=$S "$PY" -I $C/p09_breath_shape.py > logs/p09_shift$S.txt 2>&1; done
+"$PY" -I $C/p10_breath_stats.py > logs/p10.txt 2>&1
