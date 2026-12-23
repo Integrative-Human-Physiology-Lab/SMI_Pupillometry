@@ -73,6 +73,27 @@ public class LashMultiFrameJob : IIrisJob
         public bool fullOnly = false;   // statistics runs: only the full shot (no no-lash / mask / reflection / raster twin)
         public bool meniscus = false; public float menHmm = 0.25f, menArcMm = 0.32f, menIor = 1.336f;   // tear meniscus along the strip (water wedge, LidMarginStrip.BuildMeniscus)
         public float bandDepthMm = 1.2f, alongJitter = 0.45f, lengthJitter = 0.18f, angleJitterDeg = 8f, albedo = 0.05f;
+        // 2026-12-22 (band_physics, dark band under the lid border): PATH TRACING WITH THE REAL REFRACTING CORNEA. The band is the lid
+        // contact line's shadow on the iris cast THROUGH the cornea (light bends at the cornea, so inside the eye it reaches the upper
+        // iris from above-front and the posterior lid lip cuts it); the camera's own refraction maps that shadow line onto the border.
+        // ptRefractCornea: the scan cornea_front (the anatomical eye has no back surface = a one-surface reduced eye) becomes a
+        // dielectric sheet (IOR corneaIor, keratometric 1.3375), refractIris and ptHideCornea forced off (iris at its TRUE place).
+        // ptEmitLeds: HDRP's path tracer cannot connect punctual lights through a refracting surface (next-event rays are blocked:
+        // the old iris got no LED light), so each LED becomes an EMISSIVE sphere (radius ledEmitRmm, radiance = cd / (pi r^2), same
+        // intensity), found by BSDF sampling through the cornea; ptMaxIntensity > 0 replaces the firefly clamp (50), which would
+        // otherwise cut the LED paths (too rare through the cornea: speckle at 2048 spp -> use ptDome).
+        // OPEN PROBLEM (2026-12-22): HDRP's path tracer renders this sheet as a MINIFYING element (BN f305 pupil 154 px vs 211 px
+        // unrefracted and 254 px expected); unchanged by corneaFlip, corneaSingleSided, corneaClose and IOR 1/1.3375 (IOR 1.0001
+        // gives the unrefracted 211 px): the anterior-segment refraction is NOT physical in PT yet - check before trusting a PT
+        // render with ptRefractCornea (band_physics/README.md).
+        public bool ptRefractCornea = false; public float corneaIor = 1.3375f; public bool corneaFlip = false, corneaSingleSided = false;   // diagnostics: force the sheet winding flipped / single-sided dielectric
+        public bool corneaClose = false; public float corneaCloseBackMm = 7f;   // close the dielectric: a cylinder from the cornea rim back to apex + corneaCloseBackMm and a cap behind the iris (same IOR), so the anterior segment is ONE closed solid (the open sheet minified the pupil x0.73 in HDRP PT)
+        public bool ptEmitLeds = false; public float ledEmitRmm = 2.5f, ptMaxIntensity = -1f;
+        // ptDome: a BROAD goggle-fixed light field for the path tracer (the emissive LED spheres are found too rarely through the
+        // refracting cornea: speckle): an emissive spherical-cap ring of radius domeRmm about the eye centre, axis toward the
+        // camera, from domeInnerDeg (a dark frontal cone: the real corneal reflection over the pupil is black) to domeOuterDeg,
+        // facing the eye, radiance domeNits; the LED lights are switched off. = the 'ambient' light of band_physics/bandtrace.py.
+        public bool ptDome = false; public float domeRmm = 40f, domeInnerDeg = 20f, domeOuterDeg = 70f, domeNits = 1f;
     }
     public string Kind => "lash_multiframe";
     const float W0 = 1451f, H0 = 1080f; const int MaskLayer = 29; static float refNormalElev = float.NaN;
@@ -81,6 +102,7 @@ public class LashMultiFrameJob : IIrisJob
     public IEnumerator Run(JobContext ctx)
     {
         var a = JsonUtility.FromJson<In>(ctx.InputJson); Directory.CreateDirectory(a.outDir); ptOn = null;
+        if (a.ptRefractCornea) { a.refractIris = false; a.ptHideCornea = false; }
         // 1. rig once: BN, anatomical eye, no Gawain upper lashes
         var mj = SectionView.MatchIn("BN"); mj.tag = "lash_multiframe"; mj.lashStrands = 0; mj.fwPhotons = 20000; mj.width = a.width; mj.height = a.height;
         var r = new JobRunner(new ShadowMatchJob().Run(new JobContext { Id = ctx.Id, InputJson = JsonUtility.ToJson(mj), JobsDir = ctx.JobsDir }));
@@ -96,7 +118,7 @@ public class LashMultiFrameJob : IIrisJob
             var volG = UnityEngine.Object.FindObjectsByType<Volume>(FindObjectsSortMode.None).FirstOrDefault(v => v.isGlobal) ?? UnityEngine.Object.FindObjectsByType<Volume>(FindObjectsSortMode.None).First();
             volG.sharedProfile = UnityEngine.Object.Instantiate(volG.sharedProfile);
             if (!volG.sharedProfile.TryGet<PathTracing>(out ptO)) ptO = volG.sharedProfile.Add<PathTracing>(true);
-            ptO.active = true; ptO.enable.Override(true); ptO.maximumSamples.Override(a.ptSpp); ptO.maximumDepth.Override(a.ptBounces); ptO.maximumIntensity.Override(50f); ptO.seedMode.Override(SeedMode.Custom);
+            ptO.active = true; ptO.enable.Override(true); ptO.maximumSamples.Override(a.ptSpp); ptO.maximumDepth.Override(a.ptBounces); ptO.maximumIntensity.Override(50f); if (a.ptMaxIntensity > 0f) ptO.maximumIntensity.Override(a.ptMaxIntensity); ptO.seedMode.Override(SeedMode.Custom);
             HdrpUtil.SetCameraRayTracing(cam, true); ptOn = ptO; ptSppS = a.ptSpp;
         }
         // CAMERA MAGNIFICATION (2026-12-22): the rig camera magnified ~13 % too little vs BN (population limbus 6.0 +- 0.25 mm prior
@@ -142,6 +164,49 @@ public class LashMultiFrameJob : IIrisJob
                 r0.sharedMaterial = cg; r0.shadowCastingMode = ShadowCastingMode.Off;
             }
         }
+        string corneaLog = ""; var corneaRestore = new List<(MeshFilter, Mesh)>(); GameObject corneaClosure = null;
+        if (a.ptRefractCornea)   // band_physics: the cornea as a dielectric sheet (see In.ptRefractCornea)
+            foreach (var t0 in st.eye.GetComponentsInChildren<Transform>(true))
+            {
+                if (t0.name != "cornea_front" && t0.name != "CorneaConic") continue; var r0 = t0.GetComponent<MeshRenderer>(); if (r0 == null || !r0.enabled) continue;
+                var cwm = LidMarginStrip.WaterMaterial(a.corneaIor); if (a.corneaSingleSided) { cwm.SetFloat("_DoubleSidedEnable", 0f); HDMaterial.ValidateMaterial(cwm); } r0.sharedMaterial = cwm; r0.shadowCastingMode = ShadowCastingMode.Off; corneaLog += t0.name + (a.corneaSingleSided ? " single-sided " : " ");
+                // the path tracer decides entering / leaving the dielectric by the FRONT face: the sheet's front faces must point OUT of
+                // the eye (away from the cornea centre, eye frame z -5.96), else every camera ray 'leaves glass' and the iris is minified
+                var cmf = t0.GetComponent<MeshFilter>();
+                if (cmf != null && cmf.sharedMesh != null)
+                {
+                    var cm0 = cmf.sharedMesh; var cv = cm0.vertices; var tri = cm0.triangles; var cc = st.eye.TransformPoint(new Vector3(0, 0, -5.96f)); double sgn = 0;
+                    for (int ti = 0; ti + 2 < tri.Length; ti += 3 * Mathf.Max(1, tri.Length / 3000))
+                    {
+                        Vector3 p0 = t0.TransformPoint(cv[tri[ti]]), p1 = t0.TransformPoint(cv[tri[ti + 1]]), p2 = t0.TransformPoint(cv[tri[ti + 2]]);
+                        sgn += Vector3.Dot(Vector3.Cross(p1 - p0, p2 - p0), (p0 + p1 + p2) / 3f - cc);
+                    }
+                    // Unity: clockwise winding seen from the front = front face; Cross(p1-p0, p2-p0) (left-handed) points to the FRONT side
+                    bool frontOut = sgn > 0; corneaLog += $"(front faces {(frontOut ? "out" : "IN")}{((!frontOut) ^ a.corneaFlip ? " -> flipped" : "")}, det {Mathf.Sign(t0.lossyScale.x * t0.lossyScale.y * t0.lossyScale.z)}) ";
+                    if (a.corneaClose && corneaClosure == null)
+                    {   // rim of the sheet in the EYE frame (axis z, apex -13.85): widest vertex ring
+                        float rr = 0f, zr = 0f; int nr = 0; var ev = new Vector3[cv.Length]; for (int vi = 0; vi < cv.Length; vi++) { ev[vi] = st.eye.InverseTransformPoint(t0.TransformPoint(cv[vi])); rr = Mathf.Max(rr, new Vector2(ev[vi].x, ev[vi].y).magnitude); }
+                        foreach (var q in ev) if (new Vector2(q.x, q.y).magnitude > rr - 0.02f) { zr += q.z; nr++; }
+                        zr /= Mathf.Max(1, nr); float zb = -13.85f + a.corneaCloseBackMm; int na = 256; var CV = new List<Vector3>(); var CT = new List<int>();
+                        for (int k2 = 0; k2 < na; k2++) { float ph = 2 * Mathf.PI * k2 / na; CV.Add(new Vector3(rr * Mathf.Cos(ph), rr * Mathf.Sin(ph), zr)); CV.Add(new Vector3(rr * Mathf.Cos(ph), rr * Mathf.Sin(ph), zb)); }
+                        int ci = CV.Count; CV.Add(new Vector3(0, 0, zb));
+                        for (int k2 = 0; k2 < na; k2++) { int a0 = 2 * k2, a1 = 2 * ((k2 + 1) % na); CT.AddRange(new[] { a0, a1, a0 + 1, a1, a1 + 1, a0 + 1 }); CT.AddRange(new[] { ci, a0 + 1, a1 + 1 }); }
+                        var clm = new Mesh { name = "CorneaClosure" }; clm.SetVertices(CV); clm.SetTriangles(CT, 0); clm.RecalculateNormals();
+                        // front faces OUT of the solid: test one side triangle and one cap triangle against the axis / back direction (eye frame)
+                        var cn = clm.normals; bool flipS = Vector3.Dot(cn[0], new Vector3(CV[0].x, CV[0].y, 0)) < 0; bool flipC = Vector3.Dot(cn[ci], Vector3.forward) < 0;
+                        for (int ti = 0; ti < CT.Count; ti += 3) { bool cap = CT[ti] == ci; if ((cap && flipC) || (!cap && flipS)) { int tmp = CT[ti + 1]; CT[ti + 1] = CT[ti + 2]; CT[ti + 2] = tmp; } }
+                        clm.SetTriangles(CT, 0); clm.RecalculateNormals(); clm.RecalculateBounds();
+                        corneaClosure = new GameObject("CorneaClosure"); corneaClosure.transform.SetParent(st.eye, false); corneaClosure.AddComponent<MeshFilter>().sharedMesh = clm;
+                        var clr = corneaClosure.AddComponent<MeshRenderer>(); clr.sharedMaterial = r0.sharedMaterial; clr.shadowCastingMode = ShadowCastingMode.Off; clr.rayTracingMode = UnityEngine.Experimental.Rendering.RayTracingMode.DynamicGeometry;
+                        corneaLog += $"closure rim r {rr:F2} z {zr:F2} -> back z {zb:F2} (side flip {flipS}, cap flip {flipC}) ";
+                    }
+                    if (!frontOut ^ a.corneaFlip)
+                    {
+                        var fm = UnityEngine.Object.Instantiate(cm0); fm.name = cm0.name + "_outward"; var t2 = fm.triangles; for (int ti = 0; ti + 2 < t2.Length; ti += 3) { int tmp = t2[ti + 1]; t2[ti + 1] = t2[ti + 2]; t2[ti + 2] = tmp; }
+                        fm.triangles = t2; var nn = fm.normals; for (int ni = 0; ni < nn.Length; ni++) nn[ni] = -nn[ni]; fm.normals = nn; cmf.sharedMesh = fm; corneaRestore.Add((cmf, cm0)); r0.rayTracingMode = UnityEngine.Experimental.Rendering.RayTracingMode.DynamicGeometry;   // a swapped mesh is only seen by the path tracer as dynamic geometry
+                    }
+                }
+            }
         {   // ONE-EYE GUARD: list the eye's renderers; fail loudly if an old-eye part is still drawn or the iris is not exactly one
             var rs = st.eye.GetComponentsInChildren<Renderer>(true).Where(r0 => r0.enabled && r0.gameObject.activeInHierarchy).ToList();
             eyeLog = string.Join(", ", rs.Select(r0 => r0.name)); int nIris = rs.Count(r0 => r0.GetComponent<IrisMorph>() != null || r0.name == "IrisGeo");
@@ -201,6 +266,34 @@ public class LashMultiFrameJob : IIrisJob
             gShift = cam.transform.forward * a.goggleShiftMm * st.eye.lossyScale.x; cam.transform.position += gShift;
             foreach (var g in ledGos) { g.transform.position += gShift; g.transform.rotation = Quaternion.LookRotation(st.eye.TransformPoint(new Vector3(0, 0, -13.85f)) - g.transform.position); }
         }
+        GameObject domeGo = null;
+        if (a.ptDome && a.ptSpp > 0)
+        {
+            var cW = st.eye.TransformPoint(Vector3.zero); var ax = (cam.transform.position - cW).normalized; var e1 = Vector3.Cross(ax, Vector3.up).normalized; var e2 = Vector3.Cross(ax, e1);
+            float Rw = a.domeRmm * st.transform.lossyScale.x; int nT = 40, nP = 128; var V = new List<Vector3>(); var T = new List<int>();
+            for (int i = 0; i <= nT; i++) { float th = Mathf.Deg2Rad * Mathf.Lerp(a.domeInnerDeg, a.domeOuterDeg, i / (float)nT); for (int k = 0; k < nP; k++) { float ph = 2 * Mathf.PI * k / nP; V.Add(cW + Rw * (Mathf.Cos(th) * ax + Mathf.Sin(th) * (Mathf.Cos(ph) * e1 + Mathf.Sin(ph) * e2))); } }
+            for (int i = 0; i < nT; i++) for (int k = 0; k < nP; k++) { int q0 = i * nP + k, q1 = i * nP + (k + 1) % nP, q2 = q0 + nP, q3 = q1 + nP; T.AddRange(new[] { q0, q2, q1, q1, q2, q3 }); }
+            var dm = new Mesh { name = "EmissiveDome" }; dm.SetVertices(V); dm.SetTriangles(T, 0); dm.RecalculateNormals();
+            // winding: the normal must face the eye centre
+            var nrm = dm.normals; if (Vector3.Dot(nrm[nP + 1], cW - V[nP + 1]) < 0) { for (int t = 0; t < T.Count; t += 3) { int tmp = T[t + 1]; T[t + 1] = T[t + 2]; T[t + 2] = tmp; } dm.SetTriangles(T, 0); dm.RecalculateNormals(); }
+            dm.RecalculateBounds(); domeGo = new GameObject("EmissiveDome"); domeGo.AddComponent<MeshFilter>().sharedMesh = dm; var dmr = domeGo.AddComponent<MeshRenderer>();
+            var dmat = HdrpUtil.Lit(new Color(0f, 0f, 0f, 1f), 0f); dmat.name = "DomeEmitter"; dmat.SetColor("_EmissiveColor", new Color(a.domeNits, a.domeNits, a.domeNits, 1f)); HDMaterial.ValidateMaterial(dmat);
+            dmr.sharedMaterial = dmat; dmr.shadowCastingMode = ShadowCastingMode.Off; dmr.rayTracingMode = UnityEngine.Experimental.Rendering.RayTracingMode.Static;
+            foreach (var g in ledGos) { var L = g.GetComponent<Light>(); if (L != null) L.enabled = false; }
+        }
+        var emitGos = new List<GameObject>(); string emitLog = "";
+        if (a.ptEmitLeds && a.ptSpp > 0)   // band_physics: LEDs as emissive spheres for the path tracer (see In.ptEmitLeds)
+            foreach (var g in ledGos)
+            {
+                var L = g.GetComponent<Light>(); if (L == null) continue;
+                float cd = g.name.Contains("nasal") ? mj.cdNasal : g.name.Contains("temporal") ? mj.cdTemporal : 1f;
+                float rW = a.ledEmitRmm * st.transform.lossyScale.x; float nits = cd / (Mathf.PI * rW * rW);
+                var sp = GameObject.CreatePrimitive(PrimitiveType.Sphere); sp.name = g.name + "_emitter"; UnityEngine.Object.DestroyImmediate(sp.GetComponent<Collider>());
+                sp.transform.position = g.transform.position; sp.transform.localScale = Vector3.one * 2f * rW;
+                var em = HdrpUtil.Lit(new Color(0f, 0f, 0f, 1f), 0f); em.name = "LedEmitter"; em.SetColor("_EmissiveColor", new Color(nits, nits, nits, 1f)); HDMaterial.ValidateMaterial(em);
+                var mr = sp.GetComponent<MeshRenderer>(); mr.sharedMaterial = em; mr.shadowCastingMode = ShadowCastingMode.Off; mr.rayTracingMode = UnityEngine.Experimental.Rendering.RayTracingMode.DynamicTransform;
+                L.enabled = false; emitGos.Add(sp); emitLog += $"{g.name} cd {cd:F0} r {a.ledEmitRmm} mm ({rW:E2} world) L {nits:E3}; ";
+            }
         var shadowLog = new System.Text.StringBuilder();
         if (!string.IsNullOrEmpty(a.noShadowFrom))
             foreach (var rd in UnityEngine.Object.FindObjectsByType<Renderer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
@@ -508,7 +601,7 @@ public class LashMultiFrameJob : IIrisJob
             lashCol.sharedMesh = null; lashCol.sharedMesh = lmf.sharedMesh; Physics.SyncTransforms();
             // 2c' REFRACTED ANTERIOR CHAMBER (refractIris): the raster cornea is a specular-only surface (HDRP screen-space refraction
             // darkens and distorts), so the iris, pupil backdrop and limbal wall are drawn at their VIRTUAL IMAGE through the cornea
-            string refrInfo = a.refractIris ? RefractInterior(st, cam) : "off";
+            string refrInfo = a.refractIris ? RefractInterior(st, cam) : "off"; if (a.ptRefractCornea) refrInfo += " | " + TrueBackdrop(st); refrInfo += (corneaLog != "" ? " | cornea dielectric IOR " + a.corneaIor.ToString("F4", System.Globalization.CultureInfo.InvariantCulture) + " " + corneaLog : "") + (emitLog != "" ? " | emitters " + emitLog : "");
             if (ptOn != null)   // meshes rebuilt every frame (lashes, strip, head proxy, virtual iris): dynamic geometry in the path tracer's acceleration structure (the first PT run drew almost no lashes)
                 foreach (var rr in new Renderer[] { lmr, pmr, menGo != null ? menGo.GetComponent<MeshRenderer>() : null, strip != null && strip.go != null ? strip.go.GetComponent<MeshRenderer>() : null, st.eye.GetComponentInChildren<IrisMorph>(true)?.GetComponent<MeshRenderer>() })
                     if (rr != null) rr.rayTracingMode = UnityEngine.Experimental.Rendering.RayTracingMode.DynamicGeometry;
@@ -559,7 +652,7 @@ public class LashMultiFrameJob : IIrisJob
                 if (ptOn != null) ptOn.enable.Override(true);
                 if (a.basisOnly) { log.Append((log.Length > 1 ? "," : "") + $"{{\"frame\":{fr.frame},\"basis\":{a.basisLights.Length / 3},\"cam\":{CamRig(st, cam)},\"stripRig\":[{StripRig(strip, st)}],\"lidWeight\":{wgt:F2}}}"); yield return null; continue; }
             }
-            if (a.fullOnly) { log.Append((log.Length > 1 ? "," : "") + $"{{\"frame\":{fr.frame},\"pupil\":\"{pupInfo}\",\"eyeProj\":\"{eyeProj}\",\"lidWeight\":{wgt:F2},\"lidFit\":{yFit:F1},\"lidTarget\":{yT:F1},\"gazeX\":{st.gazeX:F3},\"gazeY\":{st.gazeY:F3}}}"); yield return null; continue; }
+            if (a.fullOnly) { log.Append((log.Length > 1 ? "," : "") + $"{{\"frame\":{fr.frame},\"pupil\":\"{pupInfo}\",\"refract\":\"{refrInfo}\",\"eyeProj\":\"{eyeProj}\",\"lidWeight\":{wgt:F2},\"lidFit\":{yFit:F1},\"lidTarget\":{yT:F1},\"gazeX\":{st.gazeX:F3},\"gazeY\":{st.gazeY:F3}}}"); yield return null; continue; }
             if (ptOn != null && a.ptNolash) { lmr.enabled = false; ShotPT(cam, $"{a.outDir}/f{fr.frame:D5}_nolash.png", a.width, a.height); lmr.enabled = true; }
             if (ptOn != null) { ptOn.enable.Override(false); Shot(cam, $"{a.outDir}/f{fr.frame:D5}_full_raster.png", a.width, a.height, false); }   // nolash (unless ptNolash) / mask / the raster twin of the PT shot: raster
             lmr.enabled = false; Shot(cam, $"{a.outDir}/f{fr.frame:D5}_nolash{(ptOn != null && a.ptNolash ? "_raster" : "")}.png", a.width, a.height, false);
@@ -587,7 +680,7 @@ public class LashMultiFrameJob : IIrisJob
         if (strip != null && strip.go != null) UnityEngine.Object.DestroyImmediate(strip.go);
         if (menGo != null) UnityEngine.Object.DestroyImmediate(menGo);
         if (enclosure != null) UnityEngine.Object.DestroyImmediate(enclosure); ptHidden.Clear();
-        UnityEngine.Object.DestroyImmediate(lashGo); UnityEngine.Object.DestroyImmediate(maskGo); foreach (var g in ledGos) UnityEngine.Object.DestroyImmediate(g);
+        UnityEngine.Object.DestroyImmediate(lashGo); UnityEngine.Object.DestroyImmediate(maskGo); foreach (var g in ledGos) UnityEngine.Object.DestroyImmediate(g); foreach (var g in emitGos) UnityEngine.Object.DestroyImmediate(g); if (domeGo != null) UnityEngine.Object.DestroyImmediate(domeGo); foreach (var (cmf, cm0) in corneaRestore) cmf.sharedMesh = cm0; if (corneaClosure != null) UnityEngine.Object.DestroyImmediate(corneaClosure);
         cam.targetTexture = camRt0; rtCam.Release(); UnityEngine.Object.DestroyImmediate(proxyGo); st.head.shadowCastingMode = headSc0; st.head.enabled = headVis0;
         foreach (var (rr, m, en) in rtSaved) { rr.rayTracingMode = m; rr.enabled = en; } foreach (var (g, act) in goSaved) g.SetActive(act);
         // restore the job-level overrides (until 2026-12-22 this block sat INSIDE the frame loop - from 08e873d on, camMag, eyeScale,
@@ -663,6 +756,17 @@ public class LashMultiFrameJob : IIrisJob
     {
         var src = im.mesh.vertices; int ring = im.NS + 2; float z = 0; for (int i = 0; i < im.NA; i++) z += st.eye.InverseTransformPoint(im.transform.TransformPoint(src[i * ring])).z;
         return new Vector3(im.centreOffset.x, im.centreOffset.y, z / im.NA);
+    }
+    // band_physics: with the real refracting cornea (ptRefractCornea) the black pupil backdrop must cover the TRUE pupil (the scene's
+    // default disc is smaller: the lit globe interior showed through the pupil as a grey ring); same disc as RefractInterior, unmapped
+    static string TrueBackdrop(HeadRigState st)
+    {
+        var bd = st.eye.Find("PupilBackdrop (display only)"); var im = st.eye.GetComponentInChildren<IrisMorph>(true); if (bd == null || im == null) return "backdrop n/a";
+        float rb = (im.lastR != null && im.lastR.Length > 0 ? im.lastR.Max() : im.pupilRadius) + 0.6f; var V = new List<Vector3> { Vector3.zero }; var T = new List<int>();
+        for (int k = 0; k < 96; k++) { float ph = 2 * Mathf.PI * k / 96; V.Add(new Vector3(rb * Mathf.Cos(ph), rb * Mathf.Sin(ph), 0)); T.AddRange(new[] { 0, 1 + k, 1 + (k + 1) % 96 }); }
+        var bm = new Mesh { name = "PupilBackdrop_true" }; bm.SetVertices(V); bm.SetTriangles(T, 0); bm.RecalculateNormals(); bd.GetComponent<MeshFilter>().sharedMesh = bm;
+        var r0 = bd.GetComponent<MeshRenderer>(); if (r0 != null) r0.rayTracingMode = UnityEngine.Experimental.Rendering.RayTracingMode.DynamicGeometry;
+        return $"true backdrop r {rb:F2} mm";
     }
     static string RefractInterior(HeadRigState st, Camera cam)
     {
