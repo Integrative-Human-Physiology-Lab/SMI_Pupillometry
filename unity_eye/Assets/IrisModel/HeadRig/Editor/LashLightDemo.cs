@@ -39,13 +39,13 @@ public static class LashLightDemo
     [Serializable] public class DemoFrame { public int frame; public float pupilX, pupilY; public float[] lidX, lidY; public float pupilRmm = -1f, squint = -1f, weight = -999f; }
     [Serializable] public class DemoIn
     {
-        public float refPupilX, refPupilY, pxPerMm; public float[] camPos, camFwd, camUp; public string lashesFile = ""; public DemoFrame[] frames;
+        public float refPupilX, refPupilY, pxPerMm; public float[] camPos, camFwd, camUp; public float camVfov = -1f; public string lashesFile = ""; public DemoFrame[] frames;
         public float lightAzDeg = -1f, lightElDeg = 10f, lightRmm = 364f, lightRadiusMm = 1f, lightFrac = 0.05f, nasalLedCd = 345f, ledDistMm = 33f, maxShadowDistanceMm = 5000f;
         public string noShadowFrom = "";
     }
     [Serializable] class Restore
     {
-        public Vector3 camPos; public Quaternion camRot; public string[] ledNames; public Vector3[] ledPos; public Quaternion[] ledRot;
+        public Vector3 camPos; public Quaternion camRot; public float camFov, camFocal; public bool camPhysical; public string[] ledNames; public Vector3[] ledPos; public Quaternion[] ledRot;
         public float blinkL, upperLidUpL, squintL, gazeX, gazeY; public string[] shadowOff = new string[0];
         public float[] shadowDist = new float[0]; public bool[] shadowDistOv = new bool[0];
     }
@@ -91,7 +91,7 @@ public static class LashLightDemo
         else
         {
             var leds = Leds().ToArray();
-            rs = new Restore { camPos = cam.transform.position, camRot = cam.transform.rotation, ledNames = leds.Select(l => l.name).ToArray(), ledPos = leds.Select(l => l.transform.position).ToArray(), ledRot = leds.Select(l => l.transform.rotation).ToArray(),
+            rs = new Restore { camPos = cam.transform.position, camRot = cam.transform.rotation, camFov = cam.fieldOfView, camFocal = cam.focalLength, camPhysical = cam.usePhysicalProperties, ledNames = leds.Select(l => l.name).ToArray(), ledPos = leds.Select(l => l.transform.position).ToArray(), ledRot = leds.Select(l => l.transform.rotation).ToArray(),
                                blinkL = st.blinkL, upperLidUpL = st.upperLidUpL, squintL = st.squintL, gazeX = st.gazeX, gazeY = st.gazeY };
             File.WriteAllText(RestorePath, JsonUtility.ToJson(rs, true));
         }
@@ -104,9 +104,16 @@ public static class LashLightDemo
         // 1. camera = the lash job's render camera (rig frame); LEDs moved by the same goggle shift and re-aimed at the apex (as the job)
         var t = st.transform; Vector3 V3(float[] v) => new Vector3(v[0], v[1], v[2]);
         cam.transform.SetPositionAndRotation(t.TransformPoint(V3(a.camPos)), Quaternion.LookRotation(t.TransformDirection(V3(a.camFwd)), t.TransformDirection(V3(a.camUp))));
+        // the job's vertical FOV at 1451 x 1080 (the rig job re-fits it so BN's limbus renders at its real size; the scene camera kept
+        // an older framing: 12.37 vs 12.93 deg = the eye 4.6 % too large). Physical camera: focal length from the sensor height.
+        if (a.camVfov > 0f)
+        {
+            if (cam.usePhysicalProperties) cam.focalLength = 0.5f * cam.sensorSize.y / Mathf.Tan(0.5f * a.camVfov * Mathf.Deg2Rad);
+            cam.fieldOfView = a.camVfov;
+        }
         var gShift = cam.transform.position - rs.camPos; var apexW = st.eye.TransformPoint(new Vector3(0, 0, -13.85f));
         foreach (var L in Leds()) { int i = Array.IndexOf(rs.ledNames, L.name); if (i < 0) continue; L.transform.position = rs.ledPos[i] + gShift; L.transform.rotation = Quaternion.LookRotation(apexW - L.transform.position); }
-        log.Append($"camera = job camera (goggle shift {gShift.magnitude / st.eye.lossyScale.x:F2} mm, LEDs moved with it); ");
+        log.Append($"camera = job camera (vfov {cam.fieldOfView:F3}, physical {cam.usePhysicalProperties}, goggle shift {gShift.magnitude / st.eye.lossyScale.x:F2} mm, LEDs moved with it); ");
 
         var rt = new RenderTexture(Wpx, Hpx, 24); var rt0 = cam.targetTexture; cam.targetTexture = rt;
         var colGo = new GameObject("LashLightDemo_tmpHeadCol"); colGo.transform.SetPositionAndRotation(st.head.transform.position, st.head.transform.rotation); colGo.transform.localScale = st.head.transform.lossyScale;
@@ -318,7 +325,7 @@ public static class LashLightDemo
         if (File.Exists(RestorePath))
         {
             var rs = JsonUtility.FromJson<Restore>(File.ReadAllText(RestorePath)); var cam = st.virtualCam;
-            cam.transform.SetPositionAndRotation(rs.camPos, rs.camRot);
+            cam.transform.SetPositionAndRotation(rs.camPos, rs.camRot); if (rs.camFov > 0f) { if (rs.camPhysical) cam.focalLength = rs.camFocal; cam.fieldOfView = rs.camFov; }
             foreach (var L in Leds()) { int i = Array.IndexOf(rs.ledNames, L.name); if (i >= 0) L.transform.SetPositionAndRotation(rs.ledPos[i], rs.ledRot[i]); L.enabled = true; }
             st.blinkL = rs.blinkL; st.upperLidUpL = rs.upperLidUpL; st.squintL = rs.squintL; st.gazeX = rs.gazeX; st.gazeY = rs.gazeY; st.Apply();
             int k = 0;
