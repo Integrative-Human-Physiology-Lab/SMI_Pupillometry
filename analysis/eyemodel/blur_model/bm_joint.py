@@ -49,7 +49,7 @@ params = [{"params": [M[REF].theta], "lr": 0.05}]
 for r, m in M.items():
     params += [{"params": [m.bg], "lr": 0.02}, {"params": [m.l_lash], "lr": 0.02}, {"params": [m.dpose], "lr": 0.003}, {"params": [m.bias], "lr": 0.01}, {"params": [m.loge], "lr": 0.01}]
     if hasattr(m, "Amap"): params += [{"params": [m.Amap], "lr": 3e-4}, {"params": [m.lshift], "lr": 0.05}]
-opt = torch.optim.Adam(params); rng = np.random.default_rng(0); lam = (1.0, 1.0, 50.0, 0.1); iters = 2 if SMOKE else (900 if mode == "jointA" else 500); t0 = time.time()
+opt = torch.optim.Adam(params); rng = np.random.default_rng(0); lam = (1.0, 1.0, 50.0, 0.1); iters = 2 if SMOKE else (600 if mode == "jointA" else 500); t0 = time.time()
 pairs = [(r, t) for r in TR for t in TR[r]]
 for it in range(iters):
     opt.zero_grad(); tot = 0

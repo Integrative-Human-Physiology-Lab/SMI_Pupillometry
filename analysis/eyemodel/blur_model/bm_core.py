@@ -24,6 +24,8 @@ FR = "D:/Komisaruk_Lab/Iris Study/LASH_MATCH/fullrec"; OFF = 235; WPIC, HPIC = 1
 FOCUS, APER, SIG0, F_PX = 70.0, 4.486, 1.7, float(G.F)
 BLACK, SPAN = 14.0, 241.0
 dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+import os, torch.utils.checkpoint
+CHECKPOINT = os.environ.get("BM_CHECKPOINT", "0") == "1"     # gradient checkpointing per sub-step (joint fits; numerically identical)
 T64 = lambda a: torch.as_tensor(np.asarray(a, np.float64), dtype=torch.float32, device=dev)
 
 def enc(Y, gam): return BLACK + SPAN * torch.clamp(Y, 1e-6, None) ** gam
@@ -178,7 +180,7 @@ class BlurModel(torch.nn.Module):
                 with torch.no_grad(): D0, D1 = s.fwd_disp(t - e / 2), s.fwd_disp(t + e / 2); ln = float((D1 - D0).norm(dim=-1).max()); nsub = int(min(16, max(3, math.ceil(ln / 1.5))))
             taus = [t + e * (j + 0.5) / nsub - e / 2 for j in range(nsub)]
         lash = torch.exp(s.l_lash); acc = 0; A = s.alpha() if s.use_alpha else None
-        for tau in taus:
+        def sub(tau, A, lash):                      # one exposure sub-step; checkpointed when training (recomputed in backward: low memory)
             D = s.fwd_disp(tau)
             V = (s.fwd_disp(tau + 0.05) - s.fwd_disp(tau - 0.05)) / 0.1 if s.use_rs else None
             src = s.back_map(D, q, V=V)
@@ -193,7 +195,12 @@ class BlurModel(torch.nn.Module):
                     a = Fn.grid_sample(A[:, k:k + 1], s._lat_grid(k, src[k])[None], mode="bilinear", padding_mode="zeros", align_corners=True)
                     a = gblur(a, 2 * s.sig_def[k])[0, 0]
                     L = L * (1 - a) + lash * a
-            acc = acc + L
+            return L
+        for tau in taus:
+            if torch.is_grad_enabled() and CHECKPOINT:
+                tt = tau if torch.is_tensor(tau) else torch.tensor(float(tau), device=dev)
+                acc = acc + torch.utils.checkpoint.checkpoint(sub, tt, A, lash, use_reentrant=False)
+            else: acc = acc + sub(tau, A, lash)
         L = acc / len(taus) * torch.exp(Fn.interpolate(s.bias[t:t + 1], size=acc.shape, mode="bilinear", align_corners=True)[0, 0])
         L = gblur(L[None, None], 2 * SIG0)
         L = Fn.avg_pool2d(L, 2)[0, 0]
