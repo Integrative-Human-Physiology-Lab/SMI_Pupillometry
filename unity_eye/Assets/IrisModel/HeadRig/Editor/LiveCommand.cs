@@ -17,6 +17,12 @@
 //   overlay_bn on|off [opacity]           screenshot scene|game [width height]  -> _live/scene.png | game.png
 //   set_component_field <object> <Component> <field> <value>   (SerializedProperty: float/int/bool/string/enum/Vector3 "x,y,z"/Color "r,g,b,a")
 //   open_scene <Assets/...unity> [discard]    save_scene
+//   LASH LIGHT DEMO (LashLightDemo.cs; menu IrisStudy/Lash light demo):
+//   lash_light_demo [frame = 531 | 95] [light fraction of the nasal LED = 0.05]  builds the frame's lash-job state into the open scene
+//   lash_light_demo off                     removes it and restores camera, LEDs, lid pose, shadow settings
+//   lash_light on|off    lash_light_intensity <fraction of the nasal LED>    lashes on|off    fill_lashes on|off (placeholders)    lash_tint on|off    led on|off    margin_strip on|off
+//   refract_iris on|off  (raster virtual image of the iris through the cornea, VirtualCam-exact)
+//   pt_cornea on|off     (EXPERIMENTAL: refracting cornea in the path tracer, known minification bug)
 using System;
 using System.IO;
 using System.Linq;
@@ -241,6 +247,16 @@ public static class LiveCommand
                 if (sc.isDirty && A(1) != "discard") throw new Exception("the open scene has unsaved changes: add \"discard\" to open anyway (nothing is saved)");
                 EditorSceneManager.OpenScene(A(0), OpenSceneMode.Single); return "opened " + A(0);
             }
+            case "lash_light_demo": return A(0).ToLowerInvariant() == "off" ? LashLightDemo.Remove() : LashLightDemo.Build((int)F(0, 531f), F(1, -1f));
+            case "lash_light": return LashLightDemo.SetLight(On(0));
+            case "lash_light_intensity": return LashLightDemo.SetIntensity(F(0, 0.05f));
+            case "lashes": return LashLightDemo.SetLashes(On(0));
+            case "led": return LashLightDemo.SetLeds(On(0));
+            case "fill_lashes": return LashLightDemo.SetFill(On(0));
+            case "lash_tint": return LashLightDemo.SetTint(On(0));
+            case "margin_strip": return LashLightDemo.SetStrip(On(0));
+            case "refract_iris": return LashLightDemo.SetRefractIris(On(0));
+            case "pt_cornea": return LashLightDemo.SetPtCornea(On(0));
             case "save_scene": { var sc = EditorSceneManager.GetActiveScene(); bool ok = EditorSceneManager.SaveScene(sc); return (ok ? "saved " : "save FAILED ") + sc.path; }
             default: throw new Exception("unknown command " + cmd);
         }
@@ -290,7 +306,7 @@ public static class LiveCommand
             var im = st.eye != null ? st.eye.GetComponentInChildren<IrisMorph>(true) : null;
             if (im != null) sb.Append($"\"iris_morph\":{{\"model\":{Q(Path.GetFileNameWithoutExtension(im.modelPath))},\"pupil_r_mm\":{im.pupilRadius.ToString(inv)},\"range\":[{im.rpMin.ToString(inv)},{im.rpMax.ToString(inv)}]}},");
         }
-        var leds = UnityEngine.Object.FindObjectsByType<Light>(FindObjectsInactive.Include, FindObjectsSortMode.None).Where(l => l.name.StartsWith("LED_") || l.name.Contains("Fill") || l.name == "Lamp");
+        var leds = UnityEngine.Object.FindObjectsByType<Light>(FindObjectsInactive.Include, FindObjectsSortMode.None).Where(l => l.name.StartsWith("LED_") || l.name.Contains("Fill") || l.name == "Lamp" || l.name.StartsWith(LashLightDemo.LightPrefix));
         sb.Append("\"lights\":[" + string.Join(",", leds.Select(l => $"{{\"name\":{Q(l.name)},\"enabled\":{(l.enabled && l.gameObject.activeInHierarchy ? "true" : "false")},\"intensity\":{l.intensity.ToString(inv)}}}")) + "],");
         bool pt = false; float? ev = null;
         foreach (var vol in UnityEngine.Object.FindObjectsByType<Volume>(FindObjectsSortMode.None))
@@ -300,6 +316,7 @@ public static class LiveCommand
             if (vol.profile.TryGet<Exposure>(out var ex) && ex.mode.value == ExposureMode.Fixed) ev = ex.fixedExposure.value;
         }
         sb.Append($"\"path_tracing\":{(pt ? "true" : "false")},\"fixed_exposure\":{(ev.HasValue ? ev.Value.ToString(inv) : "null")},\"section_view\":{(SectionView.IsOn ? "true" : "false")}");
+        { var dr = LashLightDemo.Root(); float fr = LashLightDemo.Frac(); sb.Append($",\"lash_light_demo\":{(dr != null ? Q(dr.name) : "null")},\"lash_light_frac\":{(float.IsNaN(fr) ? "null" : fr.ToString(inv))}"); }
         sb.Append("}"); WriteJson("state.json", sb.ToString());
     }
 }

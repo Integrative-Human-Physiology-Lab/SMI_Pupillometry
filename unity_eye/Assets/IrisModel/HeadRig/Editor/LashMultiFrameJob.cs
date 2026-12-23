@@ -768,7 +768,7 @@ public class LashMultiFrameJob : IIrisJob
         var r0 = bd.GetComponent<MeshRenderer>(); if (r0 != null) r0.rayTracingMode = UnityEngine.Experimental.Rendering.RayTracingMode.DynamicGeometry;
         return $"true backdrop r {rb:F2} mm";
     }
-    static string RefractInterior(HeadRigState st, Camera cam)
+    internal static string RefractInterior(HeadRigState st, Camera cam)
     {
         var vt = new Virt(st, cam); Vector3 Map(Vector3 P) => vt.Map(P);
         float sumRatio = 0; int nRatio = 0;
@@ -828,7 +828,7 @@ public class LashMultiFrameJob : IIrisJob
             }
         tex.SetPixels32(px); tex.Apply(); File.WriteAllBytes(path, tex.EncodeToPNG()); UnityEngine.Object.DestroyImmediate(tex);
     }
-    static float Interp(float[] xs, float[] ys, float x)
+    internal static float Interp(float[] xs, float[] ys, float x)
     {
         if (x <= xs[0]) return ys[0]; for (int i = 1; i < xs.Length; i++) if (x <= xs[i]) return Mathf.Lerp(ys[i - 1], ys[i], Mathf.InverseLerp(xs[i - 1], xs[i], x)); return ys[ys.Length - 1];
     }
@@ -864,7 +864,7 @@ public class LashMultiFrameJob : IIrisJob
     // linearly root -> tip; lashes binned by NIR transmission into submeshes (bin 0 = the opaque lash material, others a
     // transparent copy with alpha 1 - transmit). The mask is geometric coverage (white, every submesh). Reports the root's
     // picture offset from the strip's lash line (roots should sit ON it) and the mean 3D length.
-    static string BuildLashes3D(MeshFilter lit, MeshFilter mask, MeshRenderer lmr, MeshRenderer kmr, List<Lash3D> ls, string space, In a, HeadRigState st, Camera cam,
+    internal static string BuildLashes3D(MeshFilter lit, MeshFilter mask, MeshRenderer lmr, MeshRenderer kmr, List<Lash3D> ls, string space, In a, HeadRigState st, Camera cam,
                                 LidMarginStrip.Result strip, Material mat0, Material maskMat, Dictionary<int, Material> bins)
     {
         Vector3 W(float x, float y, float z) { var p = new Vector3(x, y, z); return space == "eye" ? st.eye.TransformPoint(p) : space == "world" ? p : st.transform.TransformPoint(p); }
