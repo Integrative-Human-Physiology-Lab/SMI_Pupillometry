@@ -309,3 +309,87 @@ affines.
 - **Not tested:** the faint majority of shadow tracks, about 80 %, have no measurable profile.
 - **Next, decisive:** register the streaks across many blinks and the raw hour (as the detector does) and test whether they are
   persistent lash bodies with roots in the margin. Or record a checkerboard at the goggle focus to calibrate the blur.
+
+## LED shares, H1 on the measurable streaks, persistence (added 2026-12-23; `code/led_streaks.py`, `led_streaks.json`)
+
+**Correction to the darkening argument above.** The cornea bound (f << 1 %) covers only sources the cornea does not reflect. The
+two rig LEDs ARE reflected (the glints), so a shadow of an LED may carry a large share of the light. That argument therefore
+excludes only a *hidden* source, not the LEDs.
+
+### 1. LED share of the sclera irradiance at each streak
+**Model:** point LEDs at the proposed rig directions, at r = 25 / 60 / 150 mm (directions from the glint distance profile; 150 uses
+the 120 mm directions). E = max(n.l, 0) / d^2, with equal intensities. Variant: the nasal/temporal glint-area ratio as an intensity
+proxy.
+
+| streak class | n | LED share at the streak (r 25 / 60 / 150) | implied f if a shadow (median) | darkening allowed by an LED |
+|---|---|---|---|---|
+| nasal | 71 | nasal LED about 1.0 (the temporal LED is behind the sclera normal) | about 0.6 | 66 % of streaks |
+| temporal + central | 24 | temporal LED 1.0 / 0.97 / 0.92 | 1.29 | 46 % |
+
+- If the LEDs are the only lights, each side's sclera is lit almost entirely by its own LED. A shadow of that LED can then be as deep
+  as measured for 2/3 of the nasal streaks and about half of the temporal ones.
+- **The darkening test therefore does NOT exclude LED shadows.** It excludes only the hidden BA-direction source.
+
+### 2. H1 restricted to the measurable streaks
+**Method:** the lash3d model (lash3d_r3, f531 pose) is cast by each LED onto the globe at f531. Each reopening's streaks are mapped
+into f531 by the inverse lashid affine. Overlap = the share of streaks within 8 px of a predicted lash-shadow polyline, against 60
+random shifts of 30-150 px.
+
+| light | nasal streaks: overlap / null mean (p) | temporal+central: overlap / null (p) |
+|---|---|---|
+| BA light (positive control) | 0.51 / 0.39 (p 0.33) | 0.08 / 0.08 (p 0.52) |
+| nasal LED r 25 / 60 / 150 | 0.41 / 0.43 (p 0.48); 0.51 / 0.41 (p 0.35); 0.49 / 0.41 (p 0.32) | 0.13 / 0.10; 0.00 / 0.08; 0.08 / 0.08 |
+| temporal LED, any r | casts NO lash3d shadow on the globe | - |
+
+- **No light beats random.** This includes the positive control: the lash3d shadow polylines are dense, the null overlap is about
+  40 %, and the f531 mapping is approximate.
+- **This static test has no power. Inconclusive; I do not use it.**
+
+### 3. Motion, persistence and rooting per streak
+
+**Motion: each model FITTED to the streak's own track over its reopening.** Casters are the reopening's own lash tracks, depth
+-10..+10 mm.
+
+| class | observed max motion (median) | lid-rigid at sclera | lash seen directly, best depth | BA shadow | nasal-LED shadow | temporal-LED shadow | best model (counts) |
+|---|---|---|---|---|---|---|---|
+| nasal (71) | 58 px | 12.6 px | **6.2** | 8.4 | 5.7, but only 9 / 71 can be cast at all | 0 / 71 | BA 35, direct 20, lid-rigid 16, LED 0 |
+| temporal + central (24) | 21 px | 6.4 | 5.45 | **4.9** | 5.9 (3 / 24) | 0 / 24 | BA 10, direct 7, lid-rigid 7, LED 0 |
+
+**Prediction for an LED shadow.**
+- The LED sits at eye level, ~45 deg to the side, and the lashes sit >= 2 mm above eye level, ~18 mm forward.
+- The LED -> lash ray climbs, so a lid lash's LED shadow falls on the globe ABOVE the caster, mostly under the lid. Only casters at
+  or near eye level can put one on the visible sclera.
+- That is what the data show. Even with the caster depth free over +-10 mm, the reopening's own lash tracks can cast a nasal-LED
+  shadow onto only 9 of 71 nasal streaks, and a temporal-LED shadow onto none.
+- **The LED shadows that do exist cannot explain the streaks' motion.**
+
+**Persistence and rooting** (the detector's hour-long, lid-registered registry):
+- 24 of the 71 nasal streaks coincide (within 8 px) with detector lash_shadow strands. Those strands are found again in a median of
+  **50 % of the raw-hour blocks**, i.e. they are persistent bodies.
+- **20 of the 24 were rooted at the margin** before the detector relabelled them ("body on the globe below the border, not a sharp
+  lash continuing across the border").
+- The detector's own lid-vs-globe motion verdict is "undetermined" for all 24.
+- Only 1 temporal streak lies on a detector strand.
+- **Cross-blink recurrence among the measured streaks:** 0 other reopenings within 12 px, against 0.3 / 0.08 for random shifts.
+  Too sparse to say anything: 95 streaks over 18 reopenings.
+
+### Verdict per streak class
+- **Nasal streaks (71):**
+  - **Not shadows of the nasal LED.** The darkening would allow it, but geometry does not: the observed lashes cannot cast a
+    nasal-LED shadow on 62 of 71, and the static lash3d test is no better than random.
+  - **The other candidate is lashes seen directly.** The evidence:
+    - they move a lot (58 px) and far more than a point on the sclera surface (lid-rigid at the sclera fits worst, 12.6 px);
+    - a lid-borne lash at its best depth fits them at 6.2 px;
+    - those on detector strands are persistent over the hour and were rooted at the margin.
+  - **Most consistent with Valentin's "lashes out of focus above the lid", but not proven.** The detector's motion test could not
+    decide lid vs globe for them, and the BA kinematics fit half of them slightly better.
+- **Temporal streaks (24):**
+  - **Not temporal-LED shadows.** That LED casts no lash shadow on the visible globe.
+  - Their motion is smaller (21 px) and fitted about equally by the BA kinematics (4.9 px), a lash seen directly (5.45) and lid-rigid
+    (6.4).
+  - None lies on a detector strand, so their identity is open: they could be undetected temporal lashes (Kerbiriou deficit) seen
+    directly, or tissue moving with the lid.
+- **Overall:**
+  - H1 (LED shadows) is rejected on geometry for both classes, not on darkening.
+  - The BA "light" remains a kinematic proxy. There is still no physical source for it.
+  - Whether the streaks are lashes seen directly is best supported for the nasal class.
