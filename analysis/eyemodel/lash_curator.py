@@ -68,16 +68,46 @@ class Curator(W.QMainWindow):
         s.scene = W.QGraphicsScene(); s.view = View(s); s.view.setScene(s.scene); s.setCentralWidget(s.view)
         s.pix = s.scene.addPixmap(G.QPixmap.fromImage(s.img_stack)); s.items = []
         s.status = W.QLabel(); s.statusBar().addWidget(s.status, 1)
-        s.redraw(); s.resize(1600, 800); s.view.fitInView(s.pix, C.Qt.KeepAspectRatio)
+        s.lines_on = True
+        tb = s.addToolBar("tools"); tb.setToolButtonStyle(C.Qt.ToolButtonTextOnly)
+        f = tb.font(); f.setPointSize(11); tb.setFont(f)
+        def btn(text, fn, tip=""):
+            a = W.QAction(text, s); a.triggered.connect(fn); a.setToolTip(tip); tb.addAction(a); return a
+        s.aLines = btn("Lines: ON  (Space)", s.toggle_lines, "show / hide all lines to see the image underneath")
+        s.aImg = btn("Image: STACK  (Tab)", s.toggle_img, "lid-registered stack <-> raw frame f531")
+        tb.addSeparator()
+        btn("Lash (L)", lambda: s.label("lash")); btn("Shadow (S)", lambda: s.label("lash_shadow"))
+        btn("Unsure (U)", lambda: s.label("unsure")); btn("Reject (X)", lambda: s.label("rejected"))
+        btn("Undo (Z)", s.do_undo); tb.addSeparator()
+        btn("Draw missed lash (D)", s.start_draw, "click root -> tip, then Enter")
+        btn("Show rejected (H)", s.toggle_rej); btn("Fit view (F)", lambda: s.view.fitInView(s.pix, C.Qt.KeepAspectRatio))
+        s.redraw(); s.resize(1600, 850); s.view.fitInView(s.pix, C.Qt.KeepAspectRatio)
+
+    def toggle_lines(s):
+        s.lines_on = not s.lines_on; s.aLines.setText("Lines: %s  (Space)" % ("ON" if s.lines_on else "OFF")); s.redraw()
+    def toggle_img(s):
+        s.use_stack = not s.use_stack; s.pix.setPixmap(G.QPixmap.fromImage(s.img_stack if s.use_stack else s.img_raw))
+        s.aImg.setText("Image: %s  (Tab)" % ("STACK" if s.use_stack else "RAW f531"))
+    def toggle_rej(s): s.show_rej = not s.show_rej; s.redraw()
+    def start_draw(s): s.drawing = []; s.sel = None; s.redraw()
+    def label(s, lab):
+        if s.sel is None: return
+        st = s.strands[s.sel]; s.undo.append(("cls", s.sel, st["cls"])); st["cls"] = lab; s.save(); s.redraw()
+    def do_undo(s):
+        if not s.undo: return
+        kind, i, old = s.undo.pop()
+        if kind == "cls": s.strands[i]["cls"] = old
+        elif s.drawn: s.drawn.pop()
+        s.save(); s.redraw()
 
     # ---- drawing ----
     def redraw(s):
         for it in s.items: s.scene.removeItem(it)
         s.items = []
-        for i, st in enumerate(s.strands):
+        for i, st in enumerate(s.strands if getattr(s, "lines_on", True) else []):
             if st["cls"] == "rejected" and not s.show_rej: continue
             s.items += s._poly(st["pts"], COL[st["cls"]], 3.5 if i == s.sel else 1.6, root=(st["cls"] == "lash"))
-        for d in s.drawn: s.items += s._poly(d["pts"], (255, 60, 200), 2.0, root=True)
+        for d in (s.drawn if getattr(s, "lines_on", True) else []): s.items += s._poly(d["pts"], (255, 60, 200), 2.0, root=True)
         if s.drawing is not None and len(s.drawing):
             s.items += s._poly(np.asarray(s.drawing), (255, 60, 200), 2.0, root=True, dots=True)
         n = {k: sum(1 for st in s.strands if st["cls"] == k) for k in COL}; ch = sum(1 for st in s.strands if st["cls"] != st["orig"])
@@ -124,17 +154,12 @@ class Curator(W.QMainWindow):
             elif k == C.Qt.Key_Backspace and s.drawing: s.drawing.pop()
             s.redraw(); return
         lab = {C.Qt.Key_L: "lash", C.Qt.Key_S: "lash_shadow", C.Qt.Key_U: "unsure", C.Qt.Key_X: "rejected"}.get(k)
-        if lab and s.sel is not None:
-            st = s.strands[s.sel]; s.undo.append(("cls", s.sel, st["cls"])); st["cls"] = lab; s.save(); s.redraw()
-        elif k == C.Qt.Key_Z and s.undo:
-            kind, i, old = s.undo.pop()
-            if kind == "cls": s.strands[i]["cls"] = old
-            elif s.drawn: s.drawn.pop()
-            s.save(); s.redraw()
-        elif k == C.Qt.Key_D: s.drawing = []; s.sel = None; s.redraw()
-        elif k == C.Qt.Key_Tab:
-            s.use_stack = not s.use_stack; s.pix.setPixmap(G.QPixmap.fromImage(s.img_stack if s.use_stack else s.img_raw))
-        elif k == C.Qt.Key_H: s.show_rej = not s.show_rej; s.redraw()
+        if lab: s.label(lab)
+        elif k == C.Qt.Key_Z: s.do_undo()
+        elif k == C.Qt.Key_D: s.start_draw()
+        elif k == C.Qt.Key_Space: s.toggle_lines()
+        elif k == C.Qt.Key_Tab: s.toggle_img()
+        elif k == C.Qt.Key_H: s.toggle_rej()
         elif k == C.Qt.Key_F: s.view.fitInView(s.pix, C.Qt.KeepAspectRatio)
 
     def focusNextPrevChild(s, nxt): return False   # let Tab reach keyPressEvent
