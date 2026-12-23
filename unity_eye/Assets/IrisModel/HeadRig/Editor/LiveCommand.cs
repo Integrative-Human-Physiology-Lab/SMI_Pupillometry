@@ -257,6 +257,10 @@ public static class LiveCommand
             case "margin_strip": return LashLightDemo.SetStrip(On(0));
             case "refract_iris": return LashLightDemo.SetRefractIris(On(0));
             case "pt_cornea": return LashLightDemo.SetPtCornea(On(0));
+            case "refresh": { AssetDatabase.Refresh(ImportAssetOptions.ForceUpdate); UnityEditor.Compilation.CompilationPipeline.RequestScriptCompilation(); return "asset refresh + script compilation requested (no window focus needed)"; }
+            case "mirror_glint_demo": return A(0).ToLowerInvariant() == "off" ? MirrorGlintDemo.Remove() : MirrorGlintDemo.Build(F(0, 55f));
+            case "mirror_leds": return MirrorGlintDemo.SetImages(On(0));
+            case "get_pos": return MirrorGlintDemo.GetPos(Find(A(0)));
             case "save_scene": { var sc = EditorSceneManager.GetActiveScene(); bool ok = EditorSceneManager.SaveScene(sc); return (ok ? "saved " : "save FAILED ") + sc.path; }
             default: throw new Exception("unknown command " + cmd);
         }
