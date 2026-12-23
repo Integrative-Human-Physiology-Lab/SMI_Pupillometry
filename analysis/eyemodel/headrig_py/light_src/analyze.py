@@ -16,8 +16,15 @@ import sys, os, json, numpy as np, cv2
 from scipy.optimize import nnls, brentq
 sys.path.insert(0, "D:/Komisaruk_Lab/Iris Study/LASH_MATCH/depth/code"); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import geom_bn as G
-GAM = float(sys.argv[1]); D = "D:/Komisaruk_Lab/Iris Study/LASH_MATCH/light_src"; RD = f"{D}/render_g{GAM:.2f}/seed00"
-J = json.load(open(f"{D}/input_g{GAM:.2f}.json")); SRC = json.load(open(f"{D}/input_g{GAM:.2f}_sources.json")); W, H = J["width"], J["height"]; NB = len(SRC["r_mm"])
+GAM = float(sys.argv[1]); D = "D:/Komisaruk_Lab/Iris Study/LASH_MATCH/light_src"; RUN = os.environ.get("RUN", "")   # RUN=ext: the extended-source (area light) run
+TAG = "ext_" if RUN == "ext" else ""; RD = f"{D}/render_{TAG}g{GAM:.2f}/seed00"
+J = json.load(open(f"{D}/input_{TAG}g{GAM:.2f}.json")); SRC = json.load(open(f"{D}/input_{TAG}g{GAM:.2f}_sources.json")); W, H = J["width"], J["height"]
+if RUN == "ext":
+    LAB = [f"a{a['alpha_deg']:.0f}r{a['r_mm']:.0f}" for a in SRC["areas"]] + ["pt364"]; FILES = [f"A{i:03d}" for i in range(len(SRC["areas"]))] + ["B000"]
+    POS = [a["pos_rig_mm"] for a in SRC["areas"]] + [SRC["point"]["pos_rig_mm"]]; ALPHA = [a["alpha_deg"] for a in SRC["areas"]] + [0.0]
+else:
+    LAB = [f"r{r:.0f}" for r in SRC["r_mm"]]; FILES = [f"B{i:03d}" for i in range(len(LAB))]; POS = SRC["pos_rig_mm"]; ALPHA = [0.0] * len(LAB)
+NB = len(LAB)
 FR = {f["frame"]: f for f in J["frames"]}; FRAMES = [305, 93, 95, 98, 531]; X = np.arange(1451.0)
 M = np.load("D:/Komisaruk_Lab/Iris Study/LASH_MATCH/depth/v4/_clip_LScratch_u8.npy", mmap_mode="r")
 import v4_scan_streaks as S4; DEF = S4.defects()
@@ -38,7 +45,7 @@ def border(f): fr = FR[f]; return np.interp(X, fr["lidX"], fr["lidY"]), (min(fr[
 DATA = {}
 for f in FRAMES:
     g = real(f); cx, cy, rp = blob(g); b, (xa, xb) = border(f); yy, xx = np.mgrid[0:1080, 0:1451]; bord = b[None, :].repeat(1080, 0)
-    led, led_nl = rd(f"f{f:05d}_LED"), rd(f"f{f:05d}_LED_nolash"); src = [rd(f"f{f:05d}_B{i:03d}") for i in range(NB)]; src_nl = [rd(f"f{f:05d}_B{i:03d}_nolash") for i in range(NB)]
+    led, led_nl = rd(f"f{f:05d}_LED"), rd(f"f{f:05d}_LED_nolash"); src = [rd(f"f{f:05d}_{FILES[i]}") for i in range(NB)]; src_nl = [rd(f"f{f:05d}_{FILES[i]}_nolash") for i in range(NB)]
     spec = (g > 200) | (led_nl > 8 * np.median(led_nl[(yy > bord + 3) & (yy < cy + 250)]))
     spec = cv2.dilate(spec.astype(np.uint8), np.ones((11, 11), np.uint8)).astype(bool)
     fit = (yy > bord + 3) & (yy < cy + 250) & (xx > xa) & (xx < xb) & (np.hypot(xx - cx, yy - cy) > rp + 12) & ~spec
@@ -57,7 +64,7 @@ for reg, mk in REGIONS.items():
         A = np.concatenate([np.stack([d["led"][mk(d)]] + ([d["src"][i][mk(d)]] if i < NB else []), 1) for d in DATA.values()]); y = np.concatenate([d["Y"][mk(d)] for d in DATA.values()])
         w, _ = nnls(A, y); r2 = 1 - np.sum((A @ w - y) ** 2) / np.sum((y - y.mean()) ** 2); a = float(w[0]); bb = float(w[1]) if i < NB else 0.0
         wl = np.linalg.lstsq(A, y, rcond=None)[0] if i < NB else None
-        key = f"{reg}_r{SRC['r_mm'][i]:.0f}" if i < NB else "LED_only"; per = {}
+        key = f"{reg}_{LAB[i]}" if i < NB else "LED_only"; per = {}
         for f, d in DATA.items():
             Mf = a * d["led"] + (bb * d["src"][i] if i < NB else 0); Mn = a * d["led_nl"] + (bb * d["src_nl"][i] if i < NB else 0); m = mk(d); s = d["S"]
             sh = float(np.median((bb * d["src_nl"][i])[s] / np.maximum(Mn[s], 1e-12))) if i < NB else 0.0
@@ -69,9 +76,9 @@ for reg, mk in REGIONS.items():
 
 for i in range(NB):   # SOURCE ALONE (diagnostic, not a fit): scaled so its median over the globe band matches the real one - what this light's geometry alone predicts
     sc = float(np.median(np.concatenate([d["Y"][d["fit"]] for d in DATA.values()])) / np.median(np.concatenate([d["src"][i][d["fit"]] for d in DATA.values()])))
-    RES["fits"][f"srconly_r{SRC['r_mm'][i]:.0f}"] = dict(region="globe (median scale only)", a_LED=0.0, b_src=sc, b_over_a=None, R2_all=None, per_frame={})
+    RES["fits"][f"srconly_{LAB[i]}"] = dict(region="globe (median scale only)", a_LED=0.0, b_src=sc, b_over_a=None, R2_all=None, per_frame={})
 def composite(d, key):
-    F_ = RES["fits"][key]; i = [f"r{r:.0f}" for r in SRC["r_mm"]].index(key.split("_")[-1]) if key != "LED_only" else None
+    F_ = RES["fits"][key]; i = LAB.index(key.split("_", 1)[1]) if key != "LED_only" else None
     Mf = F_["a_LED"] * d["led"] + (F_["b_src"] * d["src"][i] if i is not None else 0); Mn = F_["a_LED"] * d["led_nl"] + (F_["b_src"] * d["src_nl"][i] if i is not None else 0); return Mf, Mn
 
 # ---------------- shadows
@@ -97,7 +104,7 @@ SH = {}; THR = 0.7   # geometric shadow of the SOURCE alone: source-only full / 
 for f, d in DATA.items():
     sil = cv2.dilate(silhouette(f).astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool); d["sil"] = sil; below = yy0 > d["b"][None, :] + 3
     for i in range(NB + 1):
-        key = f"src_r{SRC['r_mm'][i]:.0f}" if i < NB else "LED"
+        key = f"src_{LAB[i]}" if i < NB else "LED"
         ratio = (d["src"][i] / np.maximum(d["src_nl"][i], 1e-12)) if i < NB else (d["led"] / np.maximum(d["led_nl"], 1e-12))
         sm = (ratio < THR) & below & ~sil; d[f"shadow_{key}"] = sm; dist = cv2.distanceTransform((~sm).astype(np.uint8), cv2.DIST_L2, 5); e = {}
         if f in CLUMP:
@@ -113,6 +120,15 @@ for f, d in DATA.items():
         if os.path.exists(f"{SQ}/shadowq_f{f}_mask.npy"):
             q = np.load(f"{SQ}/shadowq_f{f}_mask.npy").astype(bool) & d["S"] & ~sil; c = d["S"] & ~sil & ~cv2.dilate(q.astype(np.uint8), np.ones((9, 9), np.uint8)).astype(bool)
             e["streak_px"] = int(q.sum()); e["streak_within_6px"] = float(np.mean(dist[q] < 6)) if q.any() else None; e["control_within_6px"] = float(np.mean(dist[c] < 6))
+        dip = 1 - ratio; ctl2 = d["S"] & ~sil
+        if f in CLUMP: x, y = CLUMP[f]; e["clump_dip_source_alone_r9"] = float(np.median(dip[(np.hypot(xx0 - x, yy0 - y) < 9) & ~sil])) if ((np.hypot(xx0 - x, yy0 - y) < 9) & ~sil).any() else None
+        if os.path.exists(f"{SQ}/shadowq_f{f}_mask.npy"): e["streak_mean_dip"] = float(dip[q].mean()) if q.any() else None; e["control_mean_dip"] = float(dip[c].mean())
+        e["S_mean_dip"] = float(dip[ctl2].mean()); e["S_p95_dip"] = float(np.percentile(dip[ctl2], 95))
+        if i < NB:   # the least-squares composite (eye region): predicted shadow dip at the clump / in the streaks
+            Mf_, Mn_ = composite(d, f"eye_{LAB[i]}"); cd = 1 - Mf_ / np.maximum(Mn_, 1e-12)
+            if f in CLUMP: e["clump_dip_composite_r9"] = float(np.median(cd[(np.hypot(xx0 - x, yy0 - y) < 9) & ~sil]))
+            if os.path.exists(f"{SQ}/shadowq_f{f}_mask.npy") and q.any(): e["streak_dip_composite"] = float(cd[q].mean()); e["control_dip_composite"] = float(cd[c].mean())
+            e["hp_corr_S_source_alone_vs_real"] = float(np.corrcoef(hp(d["src"][i])[ctl2], hp(d["Y"])[ctl2])[0, 1])
         e["shadow_px_in_S"] = int((sm & d["S"]).sum()); e["shadow_px_below_border"] = int(sm.sum()); SH.setdefault(key, {})[f] = e
 RES["shadows"] = SH; RES["shadow_threshold_source_only_ratio"] = THR
 for k in SH: print(k, {f: {a: (round(v, 2) if isinstance(v, float) else v) for a, v in e.items()} for f, e in SH[k].items()}, flush=True)
@@ -172,16 +188,17 @@ def nasal_led_flux(d):
 SIG = 3.6   # px, the pupil-edge blur (LASH_MATCH/depth calibration): a point glint's image
 for f, d in DATA.items():
     flux, pos, _ = nasal_led_flux(d); e = dict(nasal_led_glint_px=pos, nasal_led_flux_linear_lowerbound=flux)
-    for i, r in enumerate(SRC["r_mm"]):
-        Pm = mirror_point(np.array(SRC["pos_rig_mm"][i])); q, _ = G.proj(Pm); x, y = int(round(q[0])), int(round(q[1]))
+    for i, lb in enumerate(LAB):
+        Pm = mirror_point(np.array(POS[i])); rpx = (G.COR_R / 2) * np.radians(ALPHA[i]) * 66.8; q, _ = G.proj(Pm); x, y = int(round(q[0])), int(round(q[1]))
         for reg in ("eye", "globe"):
-            ba = RES["fits"][f"{reg}_r{r:.0f}"]["b_over_a"] or 0.0; bgl = float(np.median(d["Y"][y - 20:y + 21, x - 20:x + 21])); pk = ba * flux / (2 * np.pi * SIG ** 2)
-            e[f"{reg}_r{r:.0f}"] = dict(b_over_a=ba, predicted_peak_over_bg_grey_lowerbound=float(enc(bgl + pk) - enc(bgl)))
+            ba = (RES["fits"][f"{reg}_{lb}"]["b_over_a"] or 0.0) * (np.pi * np.sin(np.radians(ALPHA[i])) ** 2 * J.get("basisAreaNits", 1.0) / (345.0 / 33.0 ** 2) if ALPHA[i] > 0 else 1.0)   # -> irradiance at the eye relative to the nasal LED (area: E = L pi sin^2 alpha; point basis: 345 cd x (r/33)^2) bgl = float(np.median(d["Y"][y - 20:y + 21, x - 20:x + 21])); pk = ba * flux / (np.pi * rpx ** 2 + 2 * np.pi * SIG ** 2)   # point: blur only; disc source: the corneal image disc of radius (R/2) alpha
+            bgl = float(np.median(d["Y"][y - 20:y + 21, x - 20:x + 21])); pk = ba * flux / (np.pi * rpx ** 2 + 2 * np.pi * SIG ** 2)   # point: blur only; disc source: corneal image disc of radius (R/2) alpha
+            e[f"{reg}_{lb}"] = dict(irradiance_rel_nasal_led=ba, predicted_peak_over_bg_grey_lowerbound=float(enc(bgl + pk) - enc(bgl)))
         gr = d["g"]; loc = gr[y - 3:y + 4, x - 3:x + 4].max() - np.median(gr[y - 20:y + 21, x - 20:x + 21])
-        e[f"r{r:.0f}_px"] = [float(q[0]), float(q[1])]; e[f"r{r:.0f}_real_peak_over_bg_grey"] = float(loc); e[f"r{r:.0f}_real_sd_grey"] = float(np.std(gr[y - 20:y + 21, x - 20:x + 21]))
-        e[f"r{r:.0f}_inside_pupil"] = bool(np.hypot(x - d["cx"], y - d["cy"]) < d["rp"])
-        if f == 531: e[f"r{r:.0f}_median31_peak_over_bg_grey"] = float(MED531[y - 3:y + 4, x - 3:x + 4].max() - np.median(MED531[y - 20:y + 21, x - 20:x + 21])); e[f"r{r:.0f}_median31_sd_grey"] = float(np.std(MED531[y - 20:y + 21, x - 20:x + 21]))
+        e[f"{lb}_px"] = [float(q[0]), float(q[1])]; e[f"{lb}_real_peak_over_bg_grey"] = float(loc); e[f"{lb}_real_sd_grey"] = float(np.std(gr[y - 20:y + 21, x - 20:x + 21]))
+        e[f"{lb}_inside_pupil"] = bool(np.hypot(x - d["cx"], y - d["cy"]) < d["rp"])
+        if f == 531: e[f"{lb}_median31_peak_over_bg_grey"] = float(MED531[y - 3:y + 4, x - 3:x + 4].max() - np.median(MED531[y - 20:y + 21, x - 20:x + 21])); e[f"{lb}_median31_sd_grey"] = float(np.std(MED531[y - 20:y + 21, x - 20:x + 21]))
     RES["glint"][f] = e
-json.dump(RES, open(f"{D}/result_g{GAM:.2f}.json", "w"), indent=1, default=float)
+json.dump(RES, open(f"{D}/result_{TAG}g{GAM:.2f}.json", "w"), indent=1, default=float)
 np.save(f"{D}/_scratch/cache_keys.npy", np.array(list(RES["fits"])))
 print(json.dumps(dict(shadows=SH, feyn=RES["feyn"], fan=RES["fan"], glint=RES["glint"]), indent=0, default=float)[:6000])

@@ -56,6 +56,7 @@ public class LashMultiFrameJob : IIrisJob
         // radius basisRadiusMm, ray-traced shadows; the fitted LEDs off) into a LINEAR luminance f{frame}_B{i:03}.f32 (+ the no-lash
         // twin if basisNolash). customLightPos / customLightCd (rig mm / candela): the SOLVED lighting replaces the fitted LEDs.
         public float[] basisLights = new float[0]; public float basisRadiusMm = 1.0f; public bool basisNolash = false, basisOnly = true, basisPT = false;
+        public float[] basisArea = new float[0]; public float basisAreaNits = 1f; public int basisAvg = 1; public bool basisAreaFilter = true;   // EXTENDED basis sources: per source x, y, z (rig mm), width, height (mm): an HDRP RECTANGLE area light facing the globe centre (luminance basisAreaNits), ray-traced area shadows (32 samples, HDRP shadow filter if basisAreaFilter); written f{frame}_A{i:03}.f32 (+ _nolash), each the mean of basisAvg shots (ray-traced shadow noise)
         public float maxShadowDistanceMm = -1f;   // > 0: HDShadowSettings.maxShadowDistance overridden in every volume for this job (the default profile has 150 = mm: punctual lights farther than that from the camera got NO shadows, e.g. a source at 364 mm)
         public float[] basisCd = new float[0];   // per basis source intensity (cd; default 1): far sources need ~ (r / 33 mm)^2 x LED cd or the linear shot sits at the float floor
         public string basisNoShadowFrom = ""; public bool basisIsolate = false;   // basis shots only: renderers whose name (or parent name) contains one of these comma keys cast no shadow (e.g. goggle enclosure / temple box / room that would block a far source), and with basisIsolate every other Light is off (the basis image = that source alone)
@@ -543,6 +544,16 @@ public class LashMultiFrameJob : IIrisJob
                     if (a.basisNolash) { lmr.enabled = false; if (bPT) ShotPT(cam, $"{a.outDir}/f{fr.frame:D5}_B{i / 3:D3}_nolash.png", a.width, a.height); else ShotLinear(cam, $"{a.outDir}/f{fr.frame:D5}_B{i / 3:D3}_nolash.f32", a.width, a.height); lmr.enabled = true; }
                     UnityEngine.Object.DestroyImmediate(Lb.gameObject);
                 }
+                for (int i = 0; a.basisArea != null && i + 4 < a.basisArea.Length; i += 5)
+                {
+                    var go = new GameObject($"BasisArea_{i / 5:D3}"); go.transform.SetParent(st.transform, false); go.transform.localPosition = new Vector3(a.basisArea[i], a.basisArea[i + 1], a.basisArea[i + 2]);
+                    go.transform.rotation = Quaternion.LookRotation(st.eye.position - go.transform.position);
+                    var hdA = go.AddHDLight(LightType.Rectangle); var LA = go.GetComponent<Light>(); LA.lightUnit = LightUnit.Nits; LA.intensity = a.basisAreaNits; LA.areaSize = new Vector2(a.basisArea[i + 3], a.basisArea[i + 4]); LA.range = 5000f;
+                    LA.shadows = LightShadows.Soft; hdA.useRayTracedShadows = true; hdA.numRayTracingSamples = 32; hdA.filterTracedShadow = a.basisAreaFilter; hdA.filterSizeTraced = 16; hdA.shadowNearPlane = 0.1f;
+                    lmr.enabled = true; ShotLinearAvg(cam, $"{a.outDir}/f{fr.frame:D5}_A{i / 5:D3}.f32", a.width, a.height, a.basisAvg);
+                    if (a.basisNolash) { lmr.enabled = false; ShotLinearAvg(cam, $"{a.outDir}/f{fr.frame:D5}_A{i / 5:D3}_nolash.f32", a.width, a.height, a.basisAvg); lmr.enabled = true; }
+                    UnityEngine.Object.DestroyImmediate(go);
+                }
                 foreach (var (rd, m) in bOff) rd.shadowCastingMode = m; foreach (var lt in lOff) lt.enabled = true;
                 foreach (var g in ledGos) g.SetActive(true);
                 if (ptOn != null) ptOn.enable.Override(true);
@@ -909,6 +920,17 @@ public class LashMultiFrameJob : IIrisJob
         File.WriteAllBytes(path.Replace(".png", ".f32"), acc.SelectMany(cc => BitConverter.GetBytes((0.2126f * cc.r + 0.7152f * cc.g + 0.0722f * cc.b) / n)).ToArray());
     }
     // raster shot into a FLOAT target -> linear luminance .f32 (Unity row order, as ShotPT)
+    static void ShotLinearAvg(Camera cam, string path, int w, int h, int n)
+    {   // mean of n linear shots (ray-traced area-shadow noise differs per render)
+        n = Mathf.Max(1, n); float[] acc = null;
+        for (int k = 0; k < n; k++)
+        {
+            var tmp = path + ".tmp"; ShotLinear(cam, tmp, w, h); var b = File.ReadAllBytes(tmp); File.Delete(tmp);
+            if (acc == null) acc = new float[b.Length / 4];
+            for (int j = 0; j < acc.Length; j++) acc[j] += BitConverter.ToSingle(b, 4 * j) / n;
+        }
+        File.WriteAllBytes(path, acc.SelectMany(v => BitConverter.GetBytes(v)).ToArray());
+    }
     static void ShotLinear(Camera cam, string path, int w, int h)
     {
         var rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGBFloat); rt.Create(); var old = cam.targetTexture; cam.targetTexture = rt;
