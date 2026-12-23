@@ -55,12 +55,14 @@ class Curator(W.QMainWindow):
                 s.strands.append(dict(id=str(d["id"]), orig=cls, cls=cls, pts=np.asarray(d["points_picture_px"], float), info=d))
         for d in R.get("rejected", []):
             s.strands.append(dict(id=str(d["id"]), orig="rejected", cls="rejected", pts=np.asarray(d["points_picture_px"], float), info=d))
-        s.drawn = []; s.undo = []; s.sel = None; s.drawing = None; s.show_rej = False; s.use_stack = True
+        s.undo = []; s.sel = None; s.drawing = None; s.show_rej = False; s.use_stack = True
         if os.path.exists(OUT):   # resume earlier edits
             P = json.load(open(OUT)); ed = P.get("edits", {})
             for st in s.strands:
                 if st["id"] in ed: st["cls"] = ed[st["id"]]
-            s.drawn = [dict(pts=np.asarray(d["points_picture_px"], float)) for d in P.get("drawn_lashes", [])]
+            for j, d in enumerate(P.get("drawn_lashes", [])):   # hand-drawn strands are normal, relabelable strands
+                s.strands.append(dict(id=d.get("id", "D%03d" % (j + 1)), orig="drawn", cls=d.get("cls", "lash"),
+                                      pts=np.asarray(d["points_picture_px"], float), info={}))
         z = np.load(os.path.join(DET, "_cache", "blk_481_581.npz"), allow_pickle=False)
         s.img_stack = to_qimage(z["median"])
         try: s.img_raw = to_qimage(np.load(os.path.join(DET, "_cache", "band.npy"), mmap_mode="r")[531])
@@ -97,7 +99,7 @@ class Curator(W.QMainWindow):
         if not s.undo: return
         kind, i, old = s.undo.pop()
         if kind == "cls": s.strands[i]["cls"] = old
-        elif s.drawn: s.drawn.pop()
+        elif kind == "draw": s.strands = [t for t in s.strands if t["id"] != old]; s.sel = None
         s.save(); s.redraw()
 
     # ---- drawing ----
@@ -106,12 +108,12 @@ class Curator(W.QMainWindow):
         s.items = []
         for i, st in enumerate(s.strands if getattr(s, "lines_on", True) else []):
             if st["cls"] == "rejected" and not s.show_rej: continue
-            s.items += s._poly(st["pts"], COL[st["cls"]], 3.5 if i == s.sel else 1.6, root=(st["cls"] == "lash"))
-        for d in (s.drawn if getattr(s, "lines_on", True) else []): s.items += s._poly(d["pts"], (255, 60, 200), 2.0, root=True)
+            s.items += s._poly(st["pts"], COL[st["cls"]], 3.5 if i == s.sel else (2.4 if st["orig"] == "drawn" else 1.6),
+                               root=(st["cls"] == "lash" or st["orig"] == "drawn"), rootcol=(255, 60, 200) if st["orig"] == "drawn" else None)
         if s.drawing is not None and len(s.drawing):
             s.items += s._poly(np.asarray(s.drawing), (255, 60, 200), 2.0, root=True, dots=True)
-        n = {k: sum(1 for st in s.strands if st["cls"] == k) for k in COL}; ch = sum(1 for st in s.strands if st["cls"] != st["orig"])
-        txt = "lash %d | shadow %d | unsure %d | rejected %d | drawn %d | changed %d" % (n["lash"], n["lash_shadow"], n["unsure"], n["rejected"], len(s.drawn), ch)
+        n = {k: sum(1 for st in s.strands if st["cls"] == k) for k in COL}; ch = sum(1 for st in s.strands if st["orig"] != "drawn" and st["cls"] != st["orig"])
+        txt = "lash %d | shadow %d | unsure %d | rejected %d | drawn %d | changed %d" % (n["lash"], n["lash_shadow"], n["unsure"], n["rejected"], sum(1 for t in s.strands if t["orig"] == "drawn"), ch)
         if s.sel is not None:
             st = s.strands[s.sel]; inf = st["info"]
             txt += "    SELECTED %s: now %s (detector: %s) | len %.0f px | width %.1f | persistence %s | motion %s" % (
@@ -121,7 +123,7 @@ class Curator(W.QMainWindow):
         if s.drawing is not None: txt += "    DRAWING: click root -> tip, Enter = done, Esc = cancel"
         s.status.setText(txt)
 
-    def _poly(s, pts, rgb, w, root=False, dots=False):
+    def _poly(s, pts, rgb, w, root=False, dots=False, rootcol=None):
         out = []
         if len(pts) < 1: return out
         path = G.QPainterPath(C.QPointF(*pts[0]))
@@ -131,7 +133,7 @@ class Curator(W.QMainWindow):
         marks = [pts[0]] if root else []
         if dots: marks = list(pts)
         for x, y in marks:
-            out.append(s.scene.addEllipse(x - 3, y - 3, 6, 6, G.QPen(G.QColor(255, 255, 255)), G.QBrush(G.QColor(*rgb))))
+            out.append(s.scene.addEllipse(x - 3, y - 3, 6, 6, G.QPen(G.QColor(255, 255, 255)), G.QBrush(G.QColor(*(rootcol or rgb)))))
         return out
 
     # ---- interaction ----
@@ -148,7 +150,10 @@ class Curator(W.QMainWindow):
         k = e.key()
         if s.drawing is not None:
             if k in (C.Qt.Key_Return, C.Qt.Key_Enter):
-                if len(s.drawing) >= 2: s.drawn.append(dict(pts=np.asarray(s.drawing))); s.undo.append(("draw", None, None)); s.save()
+                if len(s.drawing) >= 2:
+                    nid = "D%03d" % (1 + max([int(t["id"][1:]) for t in s.strands if t["orig"] == "drawn"] or [0]))
+                    s.strands.append(dict(id=nid, orig="drawn", cls="lash", pts=np.asarray(s.drawing), info={}))
+                    s.sel = len(s.strands) - 1; s.undo.append(("draw", None, nid)); s.save()
                 s.drawing = None
             elif k == C.Qt.Key_Escape: s.drawing = None
             elif k == C.Qt.Key_Backspace and s.drawing: s.drawing.pop()
@@ -165,12 +170,13 @@ class Curator(W.QMainWindow):
     def focusNextPrevChild(s, nxt): return False   # let Tab reach keyPressEvent
 
     def save(s):
-        edits = {st["id"]: st["cls"] for st in s.strands if st["cls"] != st["orig"]}
+        edits = {st["id"]: st["cls"] for st in s.strands if st["orig"] != "drawn" and st["cls"] != st["orig"]}
+        drawn = [st for st in s.strands if st["orig"] == "drawn"]
         json.dump(dict(what="Valentin's review of the lash detector strands (BN f531). edits: strand id -> class he chose; "
                              "drawn_lashes: lashes he drew root->tip. Coordinates: picture px (full-frame x = picture x + 235).",
                        source=os.path.join(DET, "BN_f531_lashes.json"), saved=datetime.datetime.now().isoformat(timespec="seconds"),
-                       edits=edits, drawn_lashes=[dict(points_picture_px=np.round(d["pts"], 1).tolist(),
-                                                       points_full_px=np.round(d["pts"] + [235, 0], 1).tolist()) for d in s.drawn]),
+                       edits=edits, drawn_lashes=[dict(id=d["id"], cls=d["cls"], points_picture_px=np.round(d["pts"], 1).tolist(),
+                                                       points_full_px=np.round(d["pts"] + [235, 0], 1).tolist()) for d in drawn]),
                   open(OUT, "w"), indent=1)
 
 
