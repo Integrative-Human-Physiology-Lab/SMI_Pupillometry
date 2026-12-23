@@ -55,7 +55,11 @@ public class LashMultiFrameJob : IIrisJob
         // candidate sources fixed in the goggle frame; per frame every candidate is rendered ALONE (isotropic point source, 1 cd,
         // radius basisRadiusMm, ray-traced shadows; the fitted LEDs off) into a LINEAR luminance f{frame}_B{i:03}.f32 (+ the no-lash
         // twin if basisNolash). customLightPos / customLightCd (rig mm / candela): the SOLVED lighting replaces the fitted LEDs.
-        public float[] basisLights = new float[0]; public float basisRadiusMm = 1.0f; public bool basisNolash = false, basisOnly = true, basisPT = false;   // basisPT: path-traced basis (ptSpp samples; corneal reflections of the lashes need the cornea in PT -> set ptHideCornea false)
+        public float[] basisLights = new float[0]; public float basisRadiusMm = 1.0f; public bool basisNolash = false, basisOnly = true, basisPT = false;
+        public float maxShadowDistanceMm = -1f;   // > 0: HDShadowSettings.maxShadowDistance overridden in every volume for this job (the default profile has 150 = mm: punctual lights farther than that from the camera got NO shadows, e.g. a source at 364 mm)
+        public float[] basisCd = new float[0];   // per basis source intensity (cd; default 1): far sources need ~ (r / 33 mm)^2 x LED cd or the linear shot sits at the float floor
+        public string basisNoShadowFrom = ""; public bool basisIsolate = false;   // basis shots only: renderers whose name (or parent name) contains one of these comma keys cast no shadow (e.g. goggle enclosure / temple box / room that would block a far source), and with basisIsolate every other Light is off (the basis image = that source alone)
+        public bool basisLedShot = false;   // 2026-12-22 (light-source test): with basisLights, ALSO one LINEAR shot of the fitted glint LEDs alone (as they are) f{frame}_LED.f32 (+ _LED_nolash.f32 if basisNolash), so solved extra sources can be superposed on the LEDs in linear light   // basisPT: path-traced basis (ptSpp samples; corneal reflections of the lashes need the cornea in PT -> set ptHideCornea false)
         public float[] customLightPos = new float[0], customLightCd = new float[0]; public float customLightRadiusMm = 1.0f;
         public float ledSpotDeg = 150f, ledInnerDeg = 40f;   // LED beam (HDRP spot, full outer angle / inner angle, aimed at the corneal apex). Unknown part: bracket. A ~30 deg FWHM emitter ~ outer 60 / inner 0 (smooth falloff reaches ~0.5 at 15 deg)
         public float marginAlbedoScale = 1f;   // margin tissue albedo relative to the adjacent lid skin (wet mucocutaneous margin / mucosa is darker in NIR than skin)
@@ -147,6 +151,15 @@ public class LashMultiFrameJob : IIrisJob
         // GOGGLE-DARK environment: inside the SMI goggles the eye sees unlit goggle interior, so no sky light / sky reflection in the
         // cornea (the default HDRP sky lit the pupil backdrop and mirrored in the cornea: pupil grey 34 vs BN 15)
         var veSaved = new List<(UnityEngine.Rendering.HighDefinition.VisualEnvironment, int)>();
+        var shSaved = new List<(UnityEngine.Rendering.HighDefinition.HDShadowSettings, float, bool)>();
+        if (a.maxShadowDistanceMm > 0)
+            foreach (var vol in UnityEngine.Object.FindObjectsByType<Volume>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                foreach (var prof in new[] { vol.sharedProfile, vol.HasInstantiatedProfile() ? vol.profile : null })
+                {
+                    if (prof == null) continue;
+                    if (!prof.TryGet<UnityEngine.Rendering.HighDefinition.HDShadowSettings>(out var hs)) hs = prof.Add<UnityEngine.Rendering.HighDefinition.HDShadowSettings>();
+                    shSaved.Add((hs, hs.maxShadowDistance.value, hs.maxShadowDistance.overrideState)); hs.maxShadowDistance.Override(a.maxShadowDistanceMm);
+                }
         if (a.goggleDark)
             foreach (var vol in UnityEngine.Object.FindObjectsByType<Volume>(FindObjectsInactive.Include, FindObjectsSortMode.None))
                 foreach (var prof in new[] { vol.sharedProfile, vol.HasInstantiatedProfile() ? vol.profile : null })
@@ -508,15 +521,29 @@ public class LashMultiFrameJob : IIrisJob
             cam.cullingMask = mainMask; lmr.enabled = true; kmr.enabled = false; if (ptOn != null) ShotPT(cam, $"{a.outDir}/f{fr.frame:D5}_full.png", a.width, a.height); else Shot(cam, $"{a.outDir}/f{fr.frame:D5}_full.png", a.width, a.height, false);
             if (a.basisLights != null && a.basisLights.Length >= 3)
             {   // one linear render per candidate source (others off)
+                var lOff = new List<Light>();   // basisIsolate: every Light that is not a job LED / basis source off (room lamp, fills) for the LED shot AND the basis shots
+                if (a.basisIsolate) foreach (var lt in UnityEngine.Object.FindObjectsByType<Light>(FindObjectsSortMode.None)) if (lt.enabled && !ledGos.Contains(lt.gameObject)) { lOff.Add(lt); lt.enabled = false; }
+                if (a.basisLedShot)
+                {   // the glint LEDs alone, linear (raster), with and without lashes (normal shadow casters)
+                    lmr.enabled = true; ShotLinear(cam, $"{a.outDir}/f{fr.frame:D5}_LED.f32", a.width, a.height);
+                    if (a.basisNolash) { lmr.enabled = false; ShotLinear(cam, $"{a.outDir}/f{fr.frame:D5}_LED_nolash.f32", a.width, a.height); lmr.enabled = true; }
+                }
                 foreach (var g in ledGos) g.SetActive(false);
                 bool bPT = a.basisPT && ptOn != null; if (ptOn != null) ptOn.enable.Override(bPT);
+                var bOff = new List<(Renderer, ShadowCastingMode)>();
+                if (!string.IsNullOrEmpty(a.basisNoShadowFrom))
+                    foreach (var rd in UnityEngine.Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None))
+                        foreach (var key in a.basisNoShadowFrom.Split(','))
+                            if (key.Length > 0 && rd.shadowCastingMode != ShadowCastingMode.Off && (rd.name.Contains(key) || (rd.transform.parent != null && rd.transform.parent.name.Contains(key)) || (rd.transform.parent != null && rd.transform.parent.parent != null && rd.transform.parent.parent.name.Contains(key)))) { bOff.Add((rd, rd.shadowCastingMode)); rd.shadowCastingMode = ShadowCastingMode.Off; break; }
+                shadowLog.Append($" basisNoShadow {bOff.Count} renderers, basisIsolate {lOff.Count} lights off ({string.Join("|", lOff.Select(l => l.name))})");
                 for (int i = 0; i + 2 < a.basisLights.Length; i += 3)
                 {
-                    var Lb = HdrpUtil.PointLight($"Basis_{i / 3:D3}", new Vector3(a.basisLights[i], a.basisLights[i + 1], a.basisLights[i + 2]), 1f, a.basisRadiusMm, a.ledRtShadows, st.transform);
+                    var Lb = HdrpUtil.PointLight($"Basis_{i / 3:D3}", new Vector3(a.basisLights[i], a.basisLights[i + 1], a.basisLights[i + 2]), (a.basisCd != null && i / 3 < a.basisCd.Length) ? a.basisCd[i / 3] : 1f, a.basisRadiusMm, a.ledRtShadows, st.transform);
                     lmr.enabled = true; if (bPT) ShotPT(cam, $"{a.outDir}/f{fr.frame:D5}_B{i / 3:D3}.png", a.width, a.height); else ShotLinear(cam, $"{a.outDir}/f{fr.frame:D5}_B{i / 3:D3}.f32", a.width, a.height);
                     if (a.basisNolash) { lmr.enabled = false; if (bPT) ShotPT(cam, $"{a.outDir}/f{fr.frame:D5}_B{i / 3:D3}_nolash.png", a.width, a.height); else ShotLinear(cam, $"{a.outDir}/f{fr.frame:D5}_B{i / 3:D3}_nolash.f32", a.width, a.height); lmr.enabled = true; }
                     UnityEngine.Object.DestroyImmediate(Lb.gameObject);
                 }
+                foreach (var (rd, m) in bOff) rd.shadowCastingMode = m; foreach (var lt in lOff) lt.enabled = true;
                 foreach (var g in ledGos) g.SetActive(true);
                 if (ptOn != null) ptOn.enable.Override(true);
                 if (a.basisOnly) { log.Append((log.Length > 1 ? "," : "") + $"{{\"frame\":{fr.frame},\"basis\":{a.basisLights.Length / 3},\"cam\":{CamRig(st, cam)},\"stripRig\":[{StripRig(strip, st)}],\"lidWeight\":{wgt:F2}}}"); yield return null; continue; }
@@ -557,6 +584,7 @@ public class LashMultiFrameJob : IIrisJob
         // whatever pupilRmm said, and the sky lit the pupil)
         st.eye.localScale = eyeScale0; cam.transform.position = camPos0; if (cam.usePhysicalProperties) cam.focalLength = fl0; else cam.fieldOfView = fov0; cam.transform.rotation = camRot0; if (imM != null && !string.IsNullOrEmpty(a.irisModel)) { imM.modelPath = irisModel0; imM.Load(); imM.Rebuild(); }
         foreach (var (ve, v) in veSaved) ve.skyType.Override(v);
+        foreach (var (hs, v, o) in shSaved) { hs.maxShadowDistance.value = v; hs.maxShadowDistance.overrideState = o; }
         if (ptOn != null) { ptOn.enable.Override(false); ptOn = null; }
         if (imM != null && imM.mesh != null) { var mfI = imM.GetComponent<MeshFilter>(); if (mfI != null) mfI.sharedMesh = imM.mesh; }   // un-refracted iris back
         ctx.Result($"{{\"dir\":\"{a.outDir}\",\"frames\":{a.frames.Length},\"noShadow\":\"{shadowLog}\",\"casters\":\"{string.Join(" ", UnityEngine.Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None).Where(r => r.enabled && r.shadowCastingMode != ShadowCastingMode.Off).Select(r => r.name).Distinct().Take(40))}\"}}");
