@@ -51,6 +51,10 @@ public static class LiveCommand
         if (Application.isBatchMode) return;
         try { Directory.CreateDirectory(Dir); } catch { return; }
         lastId = SessionState.GetString("LiveCommand.lastId", null);
+        // a fresh Editor start has no SessionState: never REPLAY the last cmd.json if result.json already answered it (2026-12-24: the
+        // replayed 'cornea bn' rebuilt ray-traced geometry during the first repaints and the Editor crashed in D3D12, Crash_092505371)
+        if (string.IsNullOrEmpty(lastId))
+            try { var rp = Path.Combine(Dir, "result.json"); if (File.Exists(rp)) { var m = System.Text.RegularExpressions.Regex.Match(File.ReadAllText(rp), "\"id\"\\s*:\\s*\"([^\"]*)\""); if (m.Success) lastId = m.Groups[1].Value; } } catch { }
         EditorApplication.update += Tick;
     }
 
