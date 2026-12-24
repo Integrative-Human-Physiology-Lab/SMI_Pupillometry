@@ -30,13 +30,45 @@ def save():
 def lr_at(s, base, warm=300, total=a.max_steps): return base * min(1.0, (s + 1) / warm) * (0.5 * (1 + math.cos(math.pi * min(s, total) / total)) * 0.9 + 0.1)
 
 TKEYS = ("alpha", "shadow", "refl", "ocos", "osin", "lashfree", "sdf", "fiss")
+# ---- v3 real-data augmentation (local only): PopEYE NIR dark-floor textures (CC BY 4.0) and EyelashNet captured lash-fringe alpha mattes
+#      (non-commercial research), the latter as REAL 2D lash shapes composited into the synthetic frames with their alpha as ground truth
+import glob, cv2
+_tex = "D:/Komisaruk_Lab/Iris Study/LASH_SYNTH/external/popeye_floor_tex.npz"
+if os.path.exists(_tex): LS.FLOOR_TEX = torch.tensor(np.load(_tex)["tex"].astype(np.float32))
+MASKS = sorted(glob.glob("D:/Komisaruk_Lab/Iris Study/EXTERNAL_DATA/EyelashNet_captured/train/mask/*.jpg"))
+P_OVERLAY = 0.3
+def make_overlay(rng, Hp, Wp):
+    """a random real lash fringe: EyelashNet matte, scaled x1.5-3.5 (their lashes 1-2 px -> ours 3-6 px), rotated, flipped, defocused,
+    made translucent (x0.4-1); orientation from the matte's structure tensor; per-frame shift (motion)"""
+    m = cv2.imread(MASKS[int(rng.integers(len(MASKS)))], cv2.IMREAD_GRAYSCALE)
+    if m is None: return None
+    m = m.astype(np.float32) / 255.0; s = rng.uniform(1.5, 3.5); m = cv2.resize(m, None, fx=s, fy=s, interpolation=cv2.INTER_LINEAR)
+    M_ = cv2.getRotationMatrix2D((m.shape[1] / 2, m.shape[0] / 2), rng.uniform(-40, 40) + (180 if rng.random() < 0.5 else 0), 1.0)
+    m = cv2.warpAffine(m, M_, (m.shape[1], m.shape[0]))
+    if rng.random() < 0.5: m = m[:, ::-1]
+    ys, xs = np.nonzero(m > 0.3)
+    if len(ys) < 50: return None
+    k = int(rng.integers(len(ys))); cy, cx = ys[k] + int(rng.normal(0, Hp / 6)), xs[k] + int(rng.normal(0, Wp / 6))
+    m = np.pad(m, ((Hp, Hp), (Wp, Wp))); crop = np.ascontiguousarray(m[cy + Hp - Hp // 2:cy + Hp - Hp // 2 + Hp, cx + Wp - Wp // 2:cx + Wp - Wp // 2 + Wp])
+    if crop.shape != (Hp, Wp) or crop.max() < 0.2: return None
+    sg = rng.uniform(0.0, 2.5)
+    if sg > 0.3: crop = cv2.GaussianBlur(crop, (0, 0), sg)
+    gx = cv2.Sobel(crop, cv2.CV_32F, 1, 0, ksize=3); gy = cv2.Sobel(crop, cv2.CV_32F, 0, 1, ksize=3)
+    Jxx, Jyy, Jxy = (cv2.GaussianBlur(v, (0, 0), 2.0) for v in (gx * gx, gy * gy, gx * gy))
+    th = 0.5 * np.arctan2(2 * Jxy, Jxx - Jyy) + np.pi / 2                                    # line direction = across the gradient
+    a_ = np.clip(crop, 0, 1) * rng.uniform(0.4, 1.0)
+    l_ = LS.dec(rng.uniform(4, 60) if rng.random() < 0.7 else rng.uniform(100, 230))
+    v_ = rng.normal(0, 1.5, 2); T = lambda z: torch.tensor(np.ascontiguousarray(z), dtype=torch.float32, device=dev)
+    return dict(a=T(a_), l=l_, oc=T(np.cos(2 * th)), os=T(np.sin(2 * th)), shift=[(int(round(-v_[0])), int(round(-v_[1]))), (0, 0), (int(round(v_[0])), int(round(v_[1])))])
+
 def render_ok(seed):
     """one training sequence; a render with any non-finite value is logged and re-drawn (seed + 5e6)"""
     for tries in range(4):
         rng = np.random.default_rng(seed); p = LS.sample_params(rng)
-        if rng.random() < 0.08: p["lash"] = dict(strands=[], clumps=[], strays=[])          # lash-free sequences: no hallucination
+        if rng.random() < 0.12: p["lash"] = dict(strands=[], clumps=[], strays=[])          # lash-free sequences: no hallucination
         x0, y0 = LS.lash_window(p, rng, a.size, a.size)
-        with torch.no_grad(): o = LS.render_seq(p, x0, y0, a.size, a.size, dev=dev, noise_seed=seed)
+        ov = make_overlay(rng, a.size + 80, a.size + 80) if (MASKS and p["lash"]["strands"] and rng.random() < P_OVERLAY) else None
+        with torch.no_grad(): o = LS.render_seq(p, x0, y0, a.size, a.size, dev=dev, noise_seed=seed, overlay=ov)
         if all(bool(torch.isfinite(o[k]).all()) for k in ("obs",) + TKEYS): return o, rng
         open(OUT + "logs/nan_seeds.txt", "a").write(f"{seed} window {x0} {y0}\n"); seed += 5_000_000
     raise RuntimeError("4 non-finite renders in a row")
@@ -89,8 +121,10 @@ while time.time() < t_end and step < a.max_steps:
         ob = B(X)
     lf = ob["lashfree"].float(); under = F.max_pool2d((al > 0.03).float()[:, None], 7, 1, 3)[:, 0]
     edge = ((T["sdf"].abs() < 0.06) & (T["fiss"] > 0.5)).float()
-    wb = 1 + 4 * under + 6 * edge
-    LB = ((lf - T["lashfree"]).abs() / 255 * wb).mean() + grad_l1(lf / 255, T["lashfree"] / 255, wb) + 0.3 * (ob["alpha_aux"].float() - al).abs().mean()
+    # v3: away from lashes LashFree must not change the scene (x3), and invented brightening is penalised everywhere (BN's lower-lid blobs)
+    wb = 3 * (1 - under) + 5 * under + 6 * edge
+    LB = (((lf - T["lashfree"]).abs() / 255 * wb).mean() + grad_l1(lf / 255, T["lashfree"] / 255, wb) + 0.3 * (ob["alpha_aux"].float() - al).abs().mean()
+          + 2.0 * (torch.relu(lf - T["lashfree"] - 3.0) / 255).mean())
     oB.zero_grad(set_to_none=True); scaler.scale(LB).backward(); scaler.unscale_(oB); torch.nn.utils.clip_grad_norm_(B.parameters(), 1.0); scaler.step(oB)
     scaler.update(); step += 1
     if step % 25 == 0:

@@ -9,6 +9,8 @@ if a.gpu:
     import ls_gpu; ls_gpu.acquire("preview")
 import torch, matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
 import ls_scene as LS
+_tex = "D:/Komisaruk_Lab/Iris Study/LASH_SYNTH/external/popeye_floor_tex.npz"
+if os.path.exists(_tex): LS.FLOOR_TEX = torch.tensor(np.load(_tex)["tex"].astype(np.float32))
 dev = "cuda" if a.gpu else "cpu"; os.makedirs(a.out, exist_ok=True)
 if a.gpu:          # cross-check: the CUDA kernels vs the pure-torch maths on one window (same segments, origins, lights)
     rng = np.random.default_rng(7); p = LS.sample_params(rng); x0, y0 = LS.lash_window(p, rng, 96, 96, "edge"); cam = LS.Cam(dev)

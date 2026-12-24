@@ -11,7 +11,7 @@ def worker(wid, nw, q, a):
     while True:
         seed = a.seed_base + k * nw + wid; k += 1
         rng = np.random.default_rng(seed); p = LS.sample_params(rng)
-        if rng.random() < 0.08: p["lash"] = dict(strands=[], clumps=[], strays=[])
+        if rng.random() < 0.12: p["lash"] = dict(strands=[], clumps=[], strays=[])          # v3: 12 % lash-free
         x0, y0 = LS.lash_window(p, rng, a.size, a.size)
         try:
             with torch.no_grad(): o = LS.render_seq(p, x0, y0, a.size, a.size, dev=a.render_dev, noise_seed=seed)
@@ -85,8 +85,9 @@ def main():
         oA.zero_grad(set_to_none=True); scaler.scale(LA).backward(); scaler.unscale_(oA); torch.nn.utils.clip_grad_norm_(A.parameters(), 1.0); scaler.step(oA)
         with torch.autocast("cuda", dtype=torch.float16): ob = B(X)
         lf = ob["lashfree"].float(); under = F.max_pool2d((al > 0.03).float()[:, None], 7, 1, 3)[:, 0]
-        edge = ((T["sdf"].abs() < 0.06) & (T["fiss"] > 0.5)).float(); wb = 1 + 4 * under + 6 * edge
-        LB = ((lf - T["lashfree"]).abs() / 255 * wb).mean() + grad_l1(lf / 255, T["lashfree"] / 255, wb) + 0.3 * (ob["alpha_aux"].float() - al).abs().mean()
+        edge = ((T["sdf"].abs() < 0.06) & (T["fiss"] > 0.5)).float(); wb = 3 * (1 - under) + 5 * under + 6 * edge     # v3 (as ls_train.py)
+        LB = (((lf - T["lashfree"]).abs() / 255 * wb).mean() + grad_l1(lf / 255, T["lashfree"] / 255, wb) + 0.3 * (ob["alpha_aux"].float() - al).abs().mean()
+              + 2.0 * (torch.relu(lf - T["lashfree"] - 3.0) / 255).mean())
         oB.zero_grad(set_to_none=True); scaler.scale(LB).backward(); scaler.unscale_(oB); torch.nn.utils.clip_grad_norm_(B.parameters(), 1.0); scaler.step(oB)
         scaler.update(); step += 1
         if step % 50 == 0:

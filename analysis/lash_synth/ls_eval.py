@@ -17,6 +17,8 @@ a = ap.parse_args()
 import ls_gpu; ls_gpu.acquire("eval")
 import torch, torch.nn.functional as F, matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
 import ls_scene as LS, ls_nets as N
+_tex = "D:/Komisaruk_Lab/Iris Study/LASH_SYNTH/external/popeye_floor_tex.npz"
+if os.path.exists(_tex): LS.FLOOR_TEX = torch.tensor(np.load(_tex)["tex"].astype(np.float32))      # same sensor-floor bank as training (v3)
 dev = "cuda"; VD = OUT + "validation/"; os.makedirs(VD, exist_ok=True)
 A = N.LashNet(pretrained=False).to(dev).eval(); A.load_state_dict(torch.load(OUT + f"weights/lashnet_{a.weights}.pt", map_location=dev, weights_only=True))
 B = N.LashFree().to(dev).eval(); B.load_state_dict(torch.load(OUT + f"weights/lashfree_{a.weights}.pt", map_location=dev, weights_only=True))
@@ -157,30 +159,32 @@ for i in range(a.nfree):
                      max_alpha_pred=float(oa["alpha"].max()), mean_alpha_pred=float(oa["alpha"].mean()), lf_change_grey=float((lf - o["obs"][1]).abs().mean())))
 res["lash_free_sequences"] = {k: float(np.mean([h[k] for h in hall])) for k in hall[0]} if hall else None
 
-# ---- injection: a known shape change under the lashes
-inj = []
+# ---- injection (v3: hundreds of pairs): a known LOCAL bump placed where the lashes cross the pupil edge must be recovered unbiased.
+# Per eye: render the base, find the image angle where the TRUE lash alpha on the true contour is largest (>= 0.1, eye opening), put a
+# +4 % sector bump (width 0.35 rad) there (iris-plane angle = image angle + pi for the mirrored camera, gaze ignored: the bump's
+# actual image position is measured, not assumed), render again with identical lashes / noise; 1 pair in 4 is a cos 2theta (+2 %).
+inj = []; n_skip = 0
 for i in range(a.ninj):
-    p, rng = val_params(9_700_000 + i); x0, y0 = window_on_pupil(p, a.size); kind = "cos2" if i % 2 == 0 else "sector"
-    q = json.loads(json.dumps(p))
-    if kind == "cos2":
-        # add 0.02 relative cos 2(theta - pi/2): the vertical diameter grows (lid / lash side), the horizontal shrinks
-        q["harm"][0] = [0.0, 0.0]; p["harm"][0] = [0.0, 0.0]; q["harm"][0] = [0.02, math.pi / 2]
-    else:
-        p["sector"] = [0.0, math.pi / 2, 0.35]; q["sector"] = [0.04, math.pi / 2, 0.35]                  # +4 % bump at the TOP (under the lashes)
-    pair = []
-    for pp in (p, q):
-        o = LS.render_seq(pp, x0, y0, a.size, a.size, dev=dev, noise_seed=9_700_000 + i); oa, lf, _ = run_nets(o["obs"]); pair.append((o, lf))
-    pos = (pair[0][0]["sdf"] > 0).float()
-    if pos.sum() < 50: continue
+    p, rng = val_params(9_700_000 + i); x0, y0 = window_on_pupil(p, a.size); p["sector"] = [0.0, math.pi / 2, 0.35]; p["harm"][0] = [0.0, 0.0]
+    o0 = LS.render_seq(p, x0, y0, a.size, a.size, dev=dev, noise_seed=9_700_000 + i)
+    pos = (o0["sdf"] > 0).float()
+    if pos.sum() < 50: n_skip += 1; continue
     yy, xx = torch.meshgrid(torch.arange(a.size, device=dev), torch.arange(a.size, device=dev), indexing="ij")
-    c = np.array([float((xx * pos).sum() / pos.sum()), float((yy * pos).sum() / pos.sum())])
-    rt0, rt1 = true_contour(pair[0][0]["sdf"], c), true_contour(pair[1][0]["sdf"], c); rpr = np.nanmedian(rt0)
+    c = np.array([float((xx * pos).sum() / pos.sum()), float((yy * pos).sum() / pos.sum())]); rt0 = true_contour(o0["sdf"], c)
     xs, ys = c[0] + np.cos(TH) * rt0, c[1] + np.sin(TH) * rt0
     g = torch.tensor(np.stack([np.nan_to_num(xs) / (a.size - 1) * 2 - 1, np.nan_to_num(ys) / (a.size - 1) * 2 - 1], -1), dtype=torch.float32, device=dev)[None, None]
-    alT = F.grid_sample(pair[0][0]["alpha"][None, None], g, align_corners=True)[0, 0, 0].cpu().numpy(); fiT = F.grid_sample(pair[0][0]["fiss"][None, None], g, align_corners=True)[0, 0, 0].cpu().numpy()
-    dtrue = rt1 - rt0
-    rec = dict(i=i, kind=kind, true_change_px=float(np.nanmax(np.abs(dtrue))))
-    for name, f0, f1 in (("plain", pair[0][0]["obs"][1], pair[1][0]["obs"][1]), ("lashfree_net", pair[0][1], pair[1][1])):
+    alT = F.grid_sample(o0["alpha"][None, None], g, align_corners=True)[0, 0, 0].cpu().numpy(); fiT = F.grid_sample(o0["fiss"][None, None], g, align_corners=True)[0, 0, 0].cpu().numpy()
+    cand = np.where((alT > 0.1) & (fiT > 0.99) & np.isfinite(rt0))[0]
+    if len(cand) < 3: n_skip += 1; continue
+    kind = "cos2" if i % 4 == 0 else "sector"; phi = TH[cand[np.argmax(alT[cand])]]
+    q = json.loads(json.dumps(p))
+    if kind == "cos2": q["harm"][0] = [0.02, float(phi + math.pi)]
+    else: q["sector"] = [0.04, float(phi + math.pi), 0.35]
+    o1 = LS.render_seq(q, x0, y0, a.size, a.size, dev=dev, noise_seed=9_700_000 + i)
+    _, lf0, _ = run_nets(o0["obs"]); _, lf1, _ = run_nets(o1["obs"])
+    rt1 = true_contour(o1["sdf"], c); dtrue = rt1 - rt0
+    rec = dict(i=i, kind=kind, true_change_px=float(np.nanmax(np.abs(dtrue))), alpha_at_bump=float(alT[cand].max()), prior=p.get("lash_prior"))
+    for name, f0, f1 in (("plain", o0["obs"][1], o1["obs"][1]), ("lashfree_net", lf0, lf1), ("truth_lashfree", o0["lashfree"], o1["lashfree"])):
         d = radial_edge(f1, c, rt1) - radial_edge(f0, c, rt0)
         for zone, sel in (("under_lashes", (alT > 0.1) & (fiT > 0.99)), ("clear", (alT < 0.02) & (fiT > 0.99))):
             s_ = sel & np.isfinite(d) & np.isfinite(dtrue) & (np.abs(dtrue) > 0.2)
@@ -189,16 +193,23 @@ for i in range(a.ninj):
             rec[f"{name}_{zone}"] = dict(n=int(s_.sum()), gain=float(np.sum(d[s_][ok] * dtrue[s_][ok]) / max(np.sum(dtrue[s_][ok] ** 2), 1e-9)),
                                          bias_px=float(np.mean(d[s_][ok] - dtrue[s_][ok])) if ok.any() else None, outlier_frac=float(1 - ok.mean()))
     inj.append(rec); ls_gpu.between()
-def agg(key):
-    v = [r[key] for r in inj if key in r]
-    if not v: return None
-    return dict(n_pairs=len(v), gain_median=float(np.median([x["gain"] for x in v])), gain_iqr=[float(np.percentile([x["gain"] for x in v], 25)), float(np.percentile([x["gain"] for x in v], 75))],
-                bias_px_median=float(np.median([x["bias_px"] for x in v if x["bias_px"] is not None])), outlier_frac_mean=float(np.mean([x["outlier_frac"] for x in v])))
-res["injection"] = {f"{k}|{nm}_{z}": agg(f"{nm}_{z}") for k in ("cos2", "sector") for nm in ("plain", "lashfree_net") for z in ("under_lashes", "clear")}
-for k in list(res["injection"]):
-    kind = k.split("|")[0]; sub = [r for r in inj if r["kind"] == kind]; key = k.split("|")[1]; v = [r[key] for r in sub if key in r]
-    res["injection"][k] = None if not v else dict(n_pairs=len(v), gain_median=float(np.median([x["gain"] for x in v])), gain_iqr=[float(np.percentile([x["gain"] for x in v], 25)), float(np.percentile([x["gain"] for x in v], 75))],
-                                                 bias_px_median=float(np.median([x["bias_px"] for x in v if x["bias_px"] is not None])), outlier_frac_mean=float(np.mean([x["outlier_frac"] for x in v])))
+    if (i + 1) % 50 == 0: print(f"injection {i + 1}/{a.ninj}: {len(inj)} pairs, {n_skip} skipped", flush=True)
+def boot(v, f=np.median, B=2000):
+    v = np.asarray(v, float); v = v[np.isfinite(v)]
+    if len(v) < 3: return None
+    bs = np.random.default_rng(0).choice(v, (B, len(v))); s = np.sort([f(b) for b in bs]); return [float(s[int(0.025 * B)]), float(s[int(0.975 * B)])]
+res["injection"] = {}
+for kind in ("cos2", "sector"):
+    for nm in ("plain", "lashfree_net", "truth_lashfree"):
+        for z in ("under_lashes", "clear"):
+            v = [r[f"{nm}_{z}"] for r in inj if r["kind"] == kind and f"{nm}_{z}" in r]
+            if not v: res["injection"][f"{kind}|{nm}_{z}"] = None; continue
+            gains = [x["gain"] for x in v]; biases = [x["bias_px"] for x in v if x["bias_px"] is not None]
+            res["injection"][f"{kind}|{nm}_{z}"] = dict(n_pairs=len(v), gain_median=float(np.median(gains)), gain_ci95=boot(gains),
+                                                        bias_px_median=float(np.median(biases)) if biases else None, bias_ci95=boot(biases),
+                                                        outlier_frac_mean=float(np.mean([x["outlier_frac"] for x in v])))
+res["injection_meta"] = dict(attempted=a.ninj, pairs=len(inj), skipped_no_lash_on_edge=n_skip)
+json.dump(inj, open(VD + "injection_pairs.json", "w"))
 res["meta"] = dict(n_val=a.n, n_points=len(rows), size=a.size, weights=a.weights, seconds=time.time() - t0)
 json.dump(res, open(VD + "validation.json", "w"), indent=1); json.dump(rows, open(VD + "edge_points.json", "w"))
 print(json.dumps(res, indent=1)[:6000], flush=True)

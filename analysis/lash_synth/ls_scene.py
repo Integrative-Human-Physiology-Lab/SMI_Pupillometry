@@ -112,6 +112,11 @@ def sample_params(rng):
     p["skin_spec"] = (U(rng, 0.0, 1.5) if rng.random() < 0.6 else 0.0, U(rng, 15, 80)); p["hot_frac"] = float(np.exp(rng.uniform(np.log(2e-5), np.log(6e-4))))
     # the lash's own (lit) grey: dark against skin / sclera, but BRIGHTER than the pupil floor (WT's lash over the pupil is bright)
     p["lash_grey"] = U(rng, 4, 30) if rng.random() < 0.6 else U(rng, 30, 90)
+    # v3: LED-lit hair lobes (R specular streak, TT forward scatter), relative to the lid-skin radiance; ~1/3 of eyes unlit
+    p["lash_light"] = dict(ks=(0.0 if rng.random() < 0.3 else float(np.exp(rng.uniform(np.log(0.2), np.log(5.0))))), n=U(rng, 4, 80),
+                           kt=(0.0 if rng.random() < 0.5 else U(rng, 0.0, 1.0)), m=U(rng, 3, 16))
+    # v3 sensor structure: banding and a real NIR dark-floor texture (if the PopEYE bank is loaded)
+    p["band"] = (U(rng, 0.0, 1.5) if rng.random() < 0.6 else 0.0, U(rng, 3, 40), U(rng, 0, 6.28)); p["floor_amp"] = U(rng, 0.0, 1.5) if rng.random() < 0.7 else 0.0
     # ---- optics
     p["focus"], p["aper"], p["psf"] = U(rng, 70, 90), float(np.exp(rng.uniform(np.log(0.3), np.log(3.0)))), U(rng, 0.8, 1.3)
     p["fps"] = 30 if rng.random() < 0.5 else 60; p["shutter"] = U(rng, 0.2, 1.0)
@@ -120,9 +125,53 @@ def sample_params(rng):
     # ---- motion over the 3-frame sequence
     p["lid_v"] = float(rng.normal(0, 10)) if rng.random() < 0.75 else float(rng.choice([-1, 1]) * rng.uniform(50, 250))   # deg/s
     p["gaze_jit"] = [list(rng.normal(0, 0.15, 2)) for _ in range(3)]
-    # ---- lashes
-    p["lash"] = sample_lashes(rng, p)
+    # ---- lashes: half the eyes from the wide CG-clump prior, half from the literature prior (v3)
+    if rng.random() < 0.5: p["lash"] = sample_lashes(rng, p); p["lash_prior"] = "wide"
+    else: p["lash"] = sample_lashes_lit(rng, p); p["lash_prior"] = "literature"
     return p
+
+def sample_lashes_lit(rng, p):
+    """LITERATURE prior (EYE_ANATOMY_REFERENCE/EYELASH_BIOLOGY/README.md), mapped to this generator's strand parameters:
+      upper N ~ 130 +- 25 (Kerbiriou 2024; Aumond 2018: 90-160), root density peaking at 0.6 of the lash line from the inner canthus
+        (Beta(3.4, 2.6)); the nasal end medial to the punctum bare (first 5 %);
+      length 7.5 +- 1 mm (Kikuchi 2015, Glaser 2014), longest temporally (Kerbiriou), cap 12 mm; ~10 % regrowing lashes 2-4 mm;
+      near-circular arcs, total turn 0.36 rad (Kerbiriou), root curvature > tip (Tohmyoh 2018: k0 = 1.3, k1 = 0.7 x mean);
+        25-60 % 'straight' lashes (Kikuchi: curly in 40-76 %), turn ~ 0.1 rad;
+      take-off: Kikuchi's root angle 66.6 +- 14 deg from vertical (upper), 95 +- 10 deg (lower) -> initial elevation above the horizontal
+        (Kerbiriou's pitch -0.8 +- 0.15 rad is in his own lid frame, which I could not map reliably: not used);
+      yaw 0 -> +0.2 rad from nasal to temporal (Kerbiriou); diameter 0.06-0.085 mm (Fukami 2014: 78 x 64 um);
+      NIR translucency: black lashes transmit ~33-45 % through a central chord -> rho 0.5-0.75; 20 % of eyes brown lashes rho 0.15-0.4;
+      clumping: none measured for dry lashes -> weak (c 0-0.3); 20 % 'wet' eyes (tears; elastocapillary coalescence L > 2 mm) c 0.5-0.9;
+      lower N ~ 60 +- 15 (Kikuchi ~3/mm), central (Beta(2.5, 2.5)), length 5.3 +- 0.7 mm, turn 2 x upper (Kerbiriou)."""
+    S = []; clumps = []; Rl = p["Rs"] + p["skin_t"]; mm2deg = 57.2958 / Rl
+    brown = rng.random() < 0.2; wet = rng.random() < 0.2; q_straight = U(rng, 0.25, 0.6)
+    for lid in (0, 1):
+        n_l = int(np.clip(rng.normal(130, 25), 80, 180)) if lid == 0 else int(np.clip(rng.normal(60, 15), 25, 90))
+        az0, az1 = -U(rng, 45, 65), U(rng, 50, 70)
+        tp = 0.05 + 0.95 * (rng.beta(3.4, 2.6, n_l) if lid == 0 else rng.beta(2.5, 2.5, n_l)); tp.sort()
+        i = 0
+        while i < n_l:
+            nch = 1 + int(rng.poisson(2.5 if wet else 0.4)); c = U(rng, 0.5, 0.9) if wet else U(rng, 0.0, 0.3); gam = U(rng, 0.7, 2.0)
+            clumps.append(dict(lid=lid, n=nch, clumping=c, gamma=gam, prior="literature")); cid = len(clumps) - 1
+            for j in range(i, min(n_l, i + nch)):
+                t_ = float(tp[j]); az = az0 + t_ * (az1 - az0)
+                el_u, el_l = margins(p, az, 0.6 * p["pitch"]); el_r = el_u + p["du"] * mm2deg if lid == 0 else el_l - p["dl"] * mm2deg
+                if lid == 0:
+                    L = float(np.clip(rng.normal(7.5, 1.0) + 1.2 * (t_ - 0.5), 4, 12)) if rng.random() > 0.1 else U(rng, 2, 4)
+                    turn = abs(rng.normal(0.1, 0.05)) if rng.random() < q_straight else max(0.0, rng.normal(0.36, 0.1))
+                    e_t = 90 - rng.normal(66.6, 14); phi0 = e_t - el_r; psi = math.degrees(0.2 * t_) + rng.normal(0, 5)
+                else:
+                    L = float(np.clip(rng.normal(5.3, 0.7), 2.5, 8)); turn = max(0.0, rng.normal(0.72, 0.2))
+                    e_t = 90 - rng.normal(95, 10); phi0 = el_r - e_t; psi = rng.normal(0, 8)
+                km = math.degrees(turn) / L
+                S.append(dict(lid=lid, az=az, row=U(rng, 0, 0.12), phi0=phi0, k0=1.3 * km, k1=0.7 * km, psi=psi, L=L, w0=U(rng, 0.06, 0.085),
+                              rho=(U(rng, 0.15, 0.4) if brown else U(rng, 0.5, 0.75)), fa=U(rng, 0, 0.04), ff=U(rng, 0.05, 0.3), fph=U(rng, 0, 6.28),
+                              cid=cid, c=c, gam=gam, kind=3))
+            i += nch
+    strays = []
+    if rng.random() < 0.05:
+        strays.append(dict(seed=int(rng.integers(1 << 30)), L=U(rng, 8, 22), w0=U(rng, 0.05, 0.08), rho=U(rng, 0.3, 0.8)))
+    return dict(strands=S, clumps=clumps, strays=strays)
 
 def sample_lashes(rng, p):
     """CG-hair clumps -> strand parameter table. Per strand: lid (0 upper, 1 lower), root az (deg), root row offset (mm across the
@@ -577,8 +626,50 @@ def dct4_quant(g, q, rng_t):
     y = B2.permute(0, 2, 1, 3).reshape(x.shape)[:h, :w]
     return y
 
+# =============================================================================================== lit lashes (v3)
+def lash_radiance(p, P, cam):
+    """per-vertex lash radiance (N, K), linear, exposure-normalised like the background: a dark diffuse base (lash grey) + the LED-lit
+    hair lobes (EYELASH_BIOLOGY: NIR lashes are semi-translucent fibres, eta 1.55):
+      R  : Kajiya-Kay specular streak, (sqrt(1 - (t.h)^2))^n, h = half vector of LED and camera directions, t = lash tangent;
+      TT : forward scatter through the fibre when the LED is behind it, (-(l_perp . v_perp))^m (perp = across the fibre).
+    Strengths are relative to the lid-skin radiance, so a lit lash can be brighter than the iris or even the skin (WT's 295 deg lash)."""
+    LL = p.get("lash_light", None); base = dec(p["lash_grey"])
+    rad = torch.full(P.shape[:2], base, device=P.device)
+    if LL is None or P.shape[0] == 0: return rad
+    t = torch.zeros_like(P); t[:, 1:-1] = P[:, 2:] - P[:, :-2]; t[:, 0] = P[:, 1] - P[:, 0]; t[:, -1] = P[:, -1] - P[:, -2]
+    t = t / t.norm(dim=-1, keepdim=True).clamp(min=1e-9); v = cam.C - P; v = v / v.norm(dim=-1, keepdim=True)
+    skin = dec(p["skin_grey"])
+    for Lp, I in ((p["LT"], 1.0), (p["LN"], p["IN"])):
+        l = torch.tensor(Lp, dtype=torch.float32, device=P.device) - P; r = l.norm(dim=-1); l = l / r[..., None]; E = I * (30.0 / r.clamp(min=22.0)) ** 2
+        h = l + v; h = h / h.norm(dim=-1, keepdim=True); th = (t * h).sum(-1)
+        spec = (1 - th * th).clamp(min=0).sqrt() ** LL["n"]
+        tl, tv = (t * l).sum(-1), (t * v).sum(-1); lp = l - tl[..., None] * t; vp = v - tv[..., None] * t
+        lp = lp / lp.norm(dim=-1, keepdim=True).clamp(min=1e-9); vp = vp / vp.norm(dim=-1, keepdim=True).clamp(min=1e-9)
+        tt = (-(lp * vp).sum(-1)).clamp(min=0) ** LL["m"]
+        lob = skin * E * (LL["ks"] * spec + LL["kt"] * tt)
+        rad = rad + lob
+    # per-lash melanin / translucency spread (fixed per eye): highlight strength x 0.3-1.7
+    g = torch.Generator(device="cpu").manual_seed(p["iris_seed"] % (2 ** 31)); f = (0.3 + 1.4 * torch.rand(P.shape[0], 1, generator=g)).to(P.device)
+    return base + (rad - base) * f
+
+def mean_lash_radiance(seg2, radseg, x0, y0, w, h, zocc, base):
+    """coverage-weighted mean lash radiance per pixel: sum_s cov_s l_s / sum_s cov_s (segments as their own 'lashes', rho = eps * weight)"""
+    dev = seg2.device; eps = 1e-3; M = seg2.shape[0]
+    if M == 0: return torch.full((h, w), base, device=dev)
+    rmax = float(radseg.max().clamp(min=1e-6)); Wt = torch.zeros(h, w, device=dev); Rt = torch.zeros(h, w, device=dev)
+    for i in range(0, M, 600):
+        s2 = seg2[i:i + 600].contiguous(); n_ = s2.shape[0]; sl = torch.arange(n_, device=dev, dtype=torch.int32)
+        Wt = Wt - map2d(s2, sl, torch.full((n_,), eps, device=dev), x0, y0, w, h, zocc) / eps
+        Rt = Rt - map2d(s2, sl, (eps * radseg[i:i + 600] / rmax).contiguous(), x0, y0, w, h, zocc) / eps * rmax
+    return torch.where(Wt > 1e-4, Rt / Wt.clamp(min=1e-6), torch.full_like(Wt, base))
+
+FLOOR_TEX = None              # optional bank (N, S, S) of real NIR dark-floor textures (zero mean, grey units): ls_popeye.py
+
 # =============================================================================================== a whole sequence
-def render_seq(p, x0, y0, w, h, dev="cpu", nfr=3, pad=40, want=("all",), noise_seed=0):
+def render_seq(p, x0, y0, w, h, dev="cpu", nfr=3, pad=40, want=("all",), noise_seed=0, overlay=None):
+    """overlay (optional, v3): a REAL 2D lash-fringe alpha matte (EyelashNet captured masks) composited in linear light before the
+    sensor: dict(a=(Hp, Wp) alpha on the padded window, l=linear radiance, oc/os=(Hp, Wp) its orientation, shift=[(dy, dx)] per
+    frame); it is part of the alpha / orientation ground truth and absent from lashfree."""
     """3-frame sequence (t = -1, 0, +1) of the window (x0, y0, w, h) picture px. Returns a dict of float tensors:
          obs (nfr, h, w) grey after optics / noise / codec;   lashfree (h, w) grey of the centre frame without lashes, lash shadows,
          lash reflections and glint bites (same optics, no noise / codec);   alpha (h, w) camera lash matte 1 - T_cam;
@@ -597,6 +688,7 @@ def render_seq(p, x0, y0, w, h, dev="cpu", nfr=3, pad=40, want=("all",), noise_s
         sub = [dU + p["lid_v"] * exp_t * a for a in (-0.5, 0.0, 0.5)]
         Psub = torch.stack([strand_curves(p, dev, su)[0] for su in sub]) if abs(p["lid_v"] * exp_t) > 0.02 else None
         seg2, seg3 = segments(cam, P, wv, p["focus"], p["aper"], p["psf"], Psub, [1, 1, 1] if Psub is not None else None)
+        rad = lash_radiance(p, P, cam); radseg = (0.5 * (rad[:, :-1] + rad[:, 1:])).reshape(-1)
         orig = torch.stack(Fr.orig_d + Fr.orig_g)                                            # (4, Hp, Wp, 4)
         lite = torch.cat([Fr.lite, Fr.lite], 0)
         M = lash_maps(seg2, seg3, rho, K_LASH, X0, Y0, Wp, Hp, Fr.zsurf, orig, lite, orient=centre)
@@ -616,8 +708,12 @@ def render_seq(p, x0, y0, w, h, dev="cpu", nfr=3, pad=40, want=("all",), noise_s
             VB = var_blur(torch.stack([Bdiff_free, Bdiff, Gfree, Gb, Rfree, Rb]), sig)
             Lfree = VB[0] + VB[2] + VB[4]; Lwith = VB[1] + VB[3] + VB[5]
         else: Lwith = var_blur(Bdiff + Gb + Rb, sig)
-        l_lash = dec(p["lash_grey"])
-        L = Lwith * Tcam + l_lash * (1 - Tcam)
+        lbar = mean_lash_radiance(seg2, radseg, X0, Y0, Wp, Hp, Fr.zsurf, dec(p["lash_grey"])) if "lash_light" in p else dec(p["lash_grey"])
+        L = Lwith * Tcam + lbar * (1 - Tcam)
+        if overlay is not None:
+            dy, dx = overlay["shift"][fi]; a_ov = torch.roll(overlay["a"], (dy, dx), (0, 1))
+            L = L * (1 - a_ov) + overlay["l"] * a_ov
+            if centre: A_ov = a_ov
         grey = enc(L).clamp(0, 255)
         # sensor noise + codec
         nz = torch.randn(grey.shape, generator=g).to(dev); var = p["sig_r"] ** 2 + p["kap"] * (grey - BLACK).clamp(min=0)
@@ -626,6 +722,15 @@ def render_seq(p, x0, y0, w, h, dev="cpu", nfr=3, pad=40, want=("all",), noise_s
             hp = torch.rand(grey.shape, generator=g) < p.get("hot_frac", 2e-4); hv = 60 + 195 * torch.rand(grey.shape, generator=g)
             sp_, sc_, sr_ = p.get("fpn", (0.0, 0.0, 0.0))
             fpn = sp_ * torch.randn(grey.shape, generator=g) + sc_ * torch.randn(1, grey.shape[1], generator=g) + sr_ * torch.randn(grey.shape[0], 1, generator=g)
+            ba, bl, bp = p.get("band", (0.0, 20.0, 0.0))                                      # row / column banding (v3)
+            yy_ = torch.arange(grey.shape[0], dtype=torch.float32)[:, None]; xx_ = torch.arange(grey.shape[1], dtype=torch.float32)[None]
+            fpn = fpn + ba * torch.sin(2 * math.pi * (yy_ + Y0) / bl + bp) + 0.5 * ba * torch.sin(2 * math.pi * (xx_ + X0) / (1.7 * bl) + 2 * bp)
+            if FLOOR_TEX is not None and p.get("floor_amp", 0) > 0:                         # a REAL NIR dark-floor texture (PopEYE pupils), tiled
+                k_ = int(torch.randint(FLOOR_TEX.shape[0], (1,), generator=g)); T_ = FLOOR_TEX[k_].float().cpu()
+                if bool(torch.rand(1, generator=g) < 0.5): T_ = T_.flip(-1)
+                if bool(torch.rand(1, generator=g) < 0.5): T_ = T_.T
+                ry, rx = -(-grey.shape[0] // T_.shape[0]), -(-grey.shape[1] // T_.shape[1])
+                fpn = fpn + p["floor_amp"] * T_.repeat(ry, rx)[:grey.shape[0], :grey.shape[1]]
             hp, hv, fpn = hp.to(dev), hv.to(dev), fpn.to(dev)
         gn = (grey + fpn + nz * torch.sqrt(var)).clamp(0, 255)
         gn = torch.where(hp, torch.maximum(gn, hv), gn)
@@ -633,10 +738,14 @@ def render_seq(p, x0, y0, w, h, dev="cpu", nfr=3, pad=40, want=("all",), noise_s
         sl = (slice(pad, pad + h), slice(pad, pad + w))
         outs["obs"].append(gn[sl])
         if centre:
-            gf = enc(Lfree).clamp(0, 255); outs["lashfree"] = gf[sl]; outs["alpha"] = (1 - Tcam)[sl]
+            gf = enc(Lfree).clamp(0, 255); outs["lashfree"] = gf[sl]; alpha_full = 1 - Tcam
+            if overlay is not None: alpha_full = 1 - (1 - alpha_full) * (1 - A_ov)
+            outs["alpha"] = alpha_full[sl]
             outs["shadow"] = (gf - enc(VB[1] + VB[2] + VB[4]).clamp(0, 255))[sl].clamp(min=0)
             outs["refl"] = (gf - enc(VB[0] + VB[2] + VB[5]).clamp(0, 255))[sl].clamp(min=0)
             outs["bite"] = (gf - enc(VB[0] + VB[3] + VB[4]).clamp(0, 255))[sl].clamp(min=0)
+            if overlay is not None:                                                         # merge the overlay's orientation (weight = its alpha)
+                M["ocos"] = M["ocos"] + overlay["oc"] * A_ov; M["osin"] = M["osin"] + overlay["os"] * A_ov; M["owt"] = M["owt"] + A_ov
             nrm = torch.sqrt(M["ocos"] ** 2 + M["osin"] ** 2).clamp(min=1e-6)
             outs["ocos"] = (M["ocos"] / nrm)[sl] * (M["owt"][sl] > 1e-3); outs["osin"] = (M["osin"] / nrm)[sl] * (M["owt"][sl] > 1e-3); outs["owt"] = M["owt"][sl]
             outs["sdf"] = Fr.sdf[sl]; outs["fiss"] = Fr.fiss[sl].float(); outs["skin"] = Fr.is_skin[sl].float()
@@ -648,9 +757,11 @@ def render_seq(p, x0, y0, w, h, dev="cpu", nfr=3, pad=40, want=("all",), noise_s
 def lash_window(p, rng, w, h, mode=None):
     """a training window: 60 % centred where the upper lash line meets the pupil / iris top, else anywhere over the eye opening"""
     cam = Cam("cpu"); G = np.asarray(p["G"]); Rl = p["Rs"] + p["skin_t"]
-    u_ = rng.random(); mode = mode or ("edge" if u_ < 0.65 else ("pupil" if u_ < 0.8 else "any"))     # pupil windows: lash-free dark floors too
+    u_ = rng.random(); mode = mode or ("edge" if u_ < 0.6 else ("pupil" if u_ < 0.75 else ("lower" if u_ < 0.87 else "any")))   # v3: lower-lid windows
     if mode == "edge":
         az = rng.uniform(-25, 25); el = p["U0"] + 0.6 * p["pitch"] - p["a_u"] * (az - p["p_u"]) ** 2 + rng.uniform(-4, 6)
+    elif mode == "lower":
+        az = rng.uniform(-30, 30); el = p["L0"] + p["a_l"] * (az - p["p_l"]) ** 2 + rng.uniform(-6, 3)
     elif mode == "pupil":
         az, el = p["yaw"] * 0.9, p["pitch"] * 0.9
     else:
