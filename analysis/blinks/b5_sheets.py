@@ -1,7 +1,7 @@
 """BLINKS pass 5: contact sheets to check by eye (q8 cache frames = the pixels the detector saw; red tick = detected upper-lid
 row per strip, green = open-lid border, blue = where the lids meet; text = openness mm and flags).
   sheets/random_<k>.png      random events, stratified by kind (seed 7)
-  sheets/borderline_<k>.png  smallest partials, min openness near 2 mm (full/partial), closed time near 1 s (long), lid_with_gaze,
+  sheets/borderline_<k>.png  smallest partials, pupil nearly covered (the full/partial boundary), closed time near 1 s (long), lid_with_gaze,
                              constriction and no_eye episodes, s90border disagreements
   sheets/old_errors.png      the frames the old blinks.json got wrong (BN 41003 light, 13165 dark) + random old 'long' events
 usage: python b5_sheets.py"""
@@ -70,8 +70,8 @@ def main():
     bl = []
     P = sorted([x for x in allev if x[1]["kind"] == "partial" and not x[1]["lid_with_gaze"]], key=lambda x: x[1]["depth"])[:6]
     bl += [("smallest partial", x) for x in P]
-    F = [x for x in allev if 1.5 <= x[1]["min_mm"] <= 2.5 and x[1]["kind"] != "long"]
-    bl += [("min near 2 mm", F[i]) for i in rng.choice(len(F), min(6, len(F)), replace=False)] if F else []
+    F = [x for x in allev if x[1]["kind"] == "partial" and x[1]["pupil_vis"] == x[1]["pupil_vis"] and 0 < x[1]["pupil_vis"] <= 0.15]
+    bl += [("pupil nearly covered (partial)", F[i]) for i in rng.choice(len(F), min(6, len(F)), replace=False)] if F else []
     Lg = [x for x in allev if 0.7 <= x[1]["closed_s"] <= 1.4]
     bl += [("closed near 1 s", Lg[i]) for i in rng.choice(len(Lg), min(5, len(Lg)), replace=False)] if Lg else []
     G = [x for x in allev if x[1]["lid_with_gaze"]]

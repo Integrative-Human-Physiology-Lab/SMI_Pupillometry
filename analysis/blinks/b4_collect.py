@@ -13,15 +13,16 @@ METHOD = dict(
               "authors' code github.com/marcus-nystrom/BlinkDetector (HEAD 27184ea, MIT), vendored in analysis/blinks/nystrom2024.py with marked changes C1-C5",
     openness_signal="b2_signals.py: upper-lid margin = first row (top-down) starting a 3-row run darker than the recording's closed-lid skin template "
                     "(5 strips at the fissure centre, 1/8-scale cache); clipped at the open-lid border of LID_COVARIATE/s90border; "
-                    "openness = distance to the row where the lids meet; median of strips; mm via the calibrated limbus radius / 5.855 mm",
-    kinds=dict(full="min openness <= 2 mm (Nystrom Settings.full_blink_max_opening)", partial="min openness > 2 mm",
-               long="closed (<= 2 mm) for > 1 s: voluntary closure or eyes closed"),
+                    "openness = upper-lid travel left to the closed resting row (frame bottom where the closed lid fills the strip); median of strips; mm via the calibrated limbus radius / 5.855 mm",
+    kinds=dict(full="pupil completely covered (no pupil core) with the lid >= half way down, at some frame of the event",
+               partial="Nystrom event with part of the pupil visible throughout",
+               long="pupil covered with the lid >= half way down for > 1 s: voluntary closure or eyes closed"),
     not_blinks=dict(no_image="camera dark (frame mean < 0.6 x or sd < 0.4 x the recording median)",
                     no_eye="no pupil and no closed-lid match (NCC < 0.7) for >= 0.5 s, plus < 2-s islands between such runs (goggle off / re-seat)",
                     constriction="pupil area < 0.8 and height, width < 0.92 x the previous 10 s with the lid clear of the pupil, >= 1 s (light reflex)",
                     lid_with_gaze="partial event with the pupil visible (>= 80 %) and the pupil top moving down >= 50 % of the lid descent"),
-    settings=dict(gap_fill_ms=40, filter_samples=3, min_amplitude="10 % of the running 60-s median openness", min_peak_velocity="2 x T_vel",
-                  T_vel="max(3 MAD(v), 8 px/frame)", min_blink_ms=30, merge_ms=100))
+    settings=dict(gap_fill_ms=40, filter_samples=3, min_amplitude="15 % (C7; Table 2: 10 %) of the running 60-s median openness of open-ish samples", min_peak_velocity="2 x T_vel",
+                  T_vel="max(3 MAD(v), 10 mm/s)", min_blink_ms=30, merge_ms=100))
 
 
 def load_res():

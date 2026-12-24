@@ -27,7 +27,7 @@ def main():
         M = json.load(open(os.path.join(MAN, meta["sub"] + ".json")))
         hit = None
         for Rec in M["recordings"]:
-            if Rec["eye"] != meta["eye"]: continue
+            if Rec["eye"] != meta["eye"] or Rec["id"] not in meta["name"]: continue   # the clip name carries the recording id
             for b in Rec["blocks"]:
                 if b["name"] == meta["task"] and abs(b["label_s"] - meta["lc0"]) < 1.0 and Rec["id"] in [r["rid"] for r in R[key]]: hit = (Rec, b)
         if hit is None: continue
@@ -46,14 +46,16 @@ def main():
         cov = sum(1 for e in ev_in if bl[np.abs(tv - e["min_s"]) <= 2.5 / 30].any())
         # time-since-blink covariate, old vs new (s), on the clip frames
         def tsb(times):
-            times = np.sort(np.asarray(times)); k = np.searchsorted(times, tv, side="right") - 1
+            times = np.sort(np.asarray(times))
+            if len(times) == 0: return np.full(len(tv), np.nan)
+            k = np.searchsorted(times, tv, side="right") - 1
             return np.where(k >= 0, tv - times[np.maximum(k, 0)], np.nan)
         old_t = tv[bl]; new_t = np.concatenate([t[e["start_f"]:e["end_f"] + 1] for e in E]) if E else np.array([])
         d = np.abs(tsb(old_t) - tsb(new_t)); rec_old = np.exp(-tsb(old_t) / 1.5); rec_new = np.exp(-tsb(new_t) / 1.5)
         rows.append(dict(clip=os.path.basename(f)[:-10], subject=meta["sub"], eye=meta["eye"], task=meta["task"], n_frames=len(bl),
                          illum_blink_frames=int(bl.sum()), **cat, new_events=len(ev_in), new_events_flagged_by_illum=cov,
                          tsb_absdiff_median_s=round(float(np.nanmedian(d)), 2) if np.isfinite(d).any() else None,
-                         recovery_r=round(float(np.corrcoef(np.nan_to_num(rec_old), np.nan_to_num(rec_new))[0, 1]), 3) if len(bl) > 10 else None))
+                         recovery_r=round(float(np.corrcoef(np.nan_to_num(rec_old), np.nan_to_num(rec_new))[0, 1]), 3) if len(bl) > 10 and np.nanstd(np.nan_to_num(rec_old)) > 0 and np.nanstd(np.nan_to_num(rec_new)) > 0 else None))
     # (2) reopenings
     reo = json.load(open("D:/Komisaruk_Lab/Iris Study/LASH_MATCH/fullrec/reopenings.json"))["reopenings"]
     bn = [x for x in R.get(("BN_070622", "LEFT"), [])]

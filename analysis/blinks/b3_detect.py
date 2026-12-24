@@ -7,12 +7,13 @@ Per recording (cache key):
   2. Nystrom detection on each valid segment (EO not NaN after the 40 ms gap fill), with ONE T_vel per recording.
   3. Per event, from the raw EO between onset and offset:
        min (time of minimum EO), depth = 1 - EO_min / EO_onset (fraction of the opening closed),
-       closed_s = time with EO <= 2 mm (the authors' Settings.full_blink_max_opening = 2 mm, 'full vs partial'),
+       closed_s = time with the pupil completely covered (no pupil core) and EO < 0.5 x fully open,
        closing_s = onset -> first minimum, opening_s = last minimum -> offset, peak closing / opening velocity (mm/s),
-       pupil_vis = visible pupil area at the minimum / pupil area just before onset.
+       pupil_vis = visible pupil-core area at the minimum / that area just before onset.
      kind = 'long'    closed_s > 1 s (voluntary closure or eyes closed; the task's definition)
-            'full'    EO_min <= 2 mm (lids meet within 2 mm, Nystrom Settings)
-            'partial' otherwise
+            'full'    the pupil is completely covered at some frame (lid at least half way down)
+            'partial' the lid descends (a Nystrom event) but part of the pupil stays visible
+     (the authors' own full/partial split, openness <= 2 mm, needs the lids-meet row, which these goggles do not show reliably)
      lid_with_gaze = partial event whose pupil stays visible (pupil_vis >= 0.8) while the pupil top moves down with the lid by
             >= 50 % of the lid descent: a lid movement that follows a downward eye movement (Nystrom 2024 Discussion: EO
             alone cannot separate a vertical saccade from a blink). Reported, not counted as a blink.
@@ -29,6 +30,10 @@ import nystrom2024 as NY
 SIG = "D:/Komisaruk_Lab/Iris Study/BLINKS/signals"; OUT = "D:/Komisaruk_Lab/Iris Study/BLINKS/out"
 CACHE = "D:/Komisaruk_Lab/Iris Study/BLINKS/cache"; CAL = "C:/Users/sider/Documents/GitHub/SMI_Pupillometry/analysis/_cache"
 HVID_R_MM = 11.71 / 2; FULL_MM = 2.0; LONG_S = 1.0
+# C7 min amplitude 15 % of fully open (Table 2: 10 %): in the open state the lid row toggles between the lash line and the
+# border by ~12 q8 rows (~96 px, 11 % of BN's aperture, f48478-48523), which 10 % admits as 'blinks' that then merge into the
+# real blink before them (BN L Scratch 315 became a 1.8-s event). 15 % = 1.5 x that measured step.
+MIN_AMP = 0.15
 
 
 def san(f):
@@ -63,12 +68,15 @@ def detect(key):
         if b - a >= 3:
             v_all[a:b] = np.gradient(eo_f[a:b]) * fps                      # = 3-point SG derivative (C1)
     from scipy import stats
-    T_vel = max(3 * stats.median_abs_deviation(v_all, nan_policy="omit"), 8.0 * fps)
-    fully = median_filter(np.nan_to_num(eo_f, nan=np.nanmedian(eo_f)), NY.nearest_odd_integer(60 * fps), mode="nearest")
+    T_vel = max(3 * stats.median_abs_deviation(v_all, nan_policy="omit"), 10.0 * ppm)     # C3 floor 10 mm/s
+    # C2: 'fully open' = running 60-s median of the open-ish samples (EO > 0.3 x recording median), sampled every 0.5 s
+    med = np.nanmedian(eo_f); oo = np.where(eo_f > 0.3 * med, eo_f, np.nan); step = max(1, int(0.5 * fps)); h = int(30 * fps)
+    ii = np.arange(0, n, step); fv = np.array([np.nanmedian(oo[max(0, i - h):i + h]) if np.isfinite(oo[max(0, i - h):i + h]).any() else med for i in ii])
+    fully = np.interp(np.arange(n), ii, fv)
     rows = []
     for a, b in runs(good):
         if b - a < fps: continue
-        bp, _, _, _ = NY.blink_detector_eo(tms[a:b], eo_f[a:b], fps, ppm, T_vel=T_vel)
+        bp, _, _, _ = NY.blink_detector_eo(tms[a:b], eo_f[a:b], fps, ppm, T_vel=T_vel, fully_open=fully[a:b], min_amplitude=MIN_AMP)
         rows += bp
     ev = []
     for r in rows:
@@ -77,15 +85,21 @@ def detect(key):
         if not np.isfinite(seg).any(): continue
         mn_v = np.nanmin(seg); imn = on + int(np.nanargmin(seg)); ilast = on + len(seg) - 1 - int(np.nanargmin(seg[::-1]))
         eo_on = eo_f[on] if np.isfinite(eo_f[on]) else np.nanmax(seg)
-        closed = seg <= FULL_MM * ppm; closed_s = float(closed.sum() / fps)
-        pre = PU[max(0, on - int(0.3 * fps)):on, 0]; pre_a = float(np.median(pre)) if len(pre) else np.nan
-        pv = float(PU[imn, 0] / pre_a) if pre_a and pre_a > 0 else np.nan
+        # CLOSED frame = pupil completely covered (no pupil core >= 2000 full px visible) with the lid at least half way down.
+        # 'Lids meet' cannot be located reliably in these goggles (the closed margin rests anywhere from mid-frame to out of view,
+        # DB_070922 vs BN_070622), so full/partial follows pupil coverage (Stevenson et al. 1986 'medium/large' and the pupil-loss
+        # blinks of P-CR trackers, both reviewed in Nystrom 2024 'Blink classification')
+        cov = (PU[on:off + 1, 5] < 31) & (seg < 0.5 * fully[on:off + 1])
+        closed_s = float(cov.sum() / fps); covered = bool(cov.any())
+        # visible pupil = the shape-free pupil CORE area (a lid-cut pupil fails the blob shape test, BN f6784, f1192)
+        pre = PU[max(0, on - int(0.3 * fps)):on, 5]; pre_a = float(np.median(pre)) if len(pre) else np.nan
+        pv = float(np.clip(PU[imn, 5] / pre_a, 0, 1.5)) if pre_a and pre_a > 0 else np.nan
         # lid-with-gaze test: pupil top shift vs lid descent (both full px)
         lid_desc = eo_on - mn_v
         ptop0 = np.nanmedian(PU[max(0, on - int(0.3 * fps)):on, 3]) if on > 0 else np.nan
         ptop1 = PU[imn, 3]
         gaze = bool(np.isfinite(pv) and pv >= 0.8 and np.isfinite(ptop0) and np.isfinite(ptop1) and lid_desc > 0 and 8 * (ptop1 - ptop0) >= 0.5 * lid_desc)
-        kind = "long" if closed_s > LONG_S else ("full" if mn_v <= FULL_MM * ppm else "partial")
+        kind = "long" if closed_s > LONG_S else ("full" if covered else "partial")
         ev.append(dict(start_s=float(t[on]), end_s=float(t[off]), min_s=float(t[imn]), start_f=on, end_f=off, min_f=imn, kind=kind,
                        depth=float(np.clip(1 - mn_v / eo_on, 0, 1)) if eo_on > 0 else np.nan,
                        min_mm=float(mn_v / ppm), onset_mm=float(eo_on / ppm), fully_open_mm=float(fully[imn] / ppm),

@@ -13,12 +13,19 @@ next to this file). The logic is kept line for line; every change is marked '# C
      not smooth; its derivative is the central difference. (The authors' 120 Hz Fusion example already ran at 3 samples.)
   C2 'Fully open'. Table 2: 'the median value of the eye openness signal represents when the eyelids are considered to be
      fully open', computed per 60-s trial in the paper. Our recordings are ~1 h with slow lid changes, so the median is taken
-     over a running 60-s window (the paper's trial length), evaluated at each peak.
+     over a running 60-s window (the paper's trial length) of the OPEN-ish samples (EO > 0.3 x the recording median; a long
+     closure would otherwise pull the median to 0, BN 28-s closure), evaluated at each peak.
   C3 Velocity threshold floor. Step 5: T_vel = 3 MAD(v). Our EO is clipped at the open-lid border (b2_signals.py), so most
-     samples have v = 0 and MAD(v) can be 0. T_vel is floored at one q8 row (8 px) per frame, the signal's quantum.
+     samples have v = 0 and MAD(v) can be 0. T_vel is floored at 10 mm/s, so the 2 x T_vel peak-velocity criterion (Table 2)
+     rejects lid drifts slower than 20 mm/s: the post-blink lid settling (BN f48247: ~18 mm/s, the 'oscillatory up-phase' of
+     Cruz et al. 2011 quoted in the paper) was otherwise accepted and merged into the blink; the slowest partial blinks
+     checked by eye peaked at >= 25 mm/s.
   C4 Units. t in ms (as the original), EO in full-frame px; the original's 0.1 (mm) onset-to-peak-velocity distance guard is
      converted with the recording's px/mm. min blink duration = 30 ms (Table 2; the original passed the 15 ms width in
      samples to _merge_blinks).
+  C6 Onset at low frame rate: the onset is at the latest one sample before the fastest-closing sample (see the code).
+  C7 Min amplitude 15 % of fully open instead of 10 % (set by the caller, b3_detect.py MIN_AMP): the open-state lid row of
+     this signal toggles by ~11 % of the aperture (lash line vs border), measured on BN.
   C5 Data loss. Step 1 interpolates gaps < 40 ms; longer gaps (no-image / no-eye frames) split the signal and each valid
      segment is detected separately (the original would propagate NaN through the filter)."""
 import numpy as np
@@ -78,13 +85,14 @@ COLS = ['onset', 'offset', 'duration', 'time_peak', 'openness_at_onset', 'openne
 
 
 def blink_detector_eo(t, eo, Fs, px_per_mm, gap_dur=40, filter_length=25, width_of_blink=15, min_separation=100,
-                      min_amplitude=0.1, min_blink_dur=30, fully_open_window_s=60.0, T_vel=None):
+                      min_amplitude=0.1, min_blink_dur=30, fully_open_window_s=60.0, T_vel=None, fully_open=None):
     """BlinkDetector.blink_detector_eo on ONE valid segment (t ms, eo px). Returns (list of rows in COLS order, velocity px/s,
     filtered eo, T_vel). Settings = Table 2 defaults."""
     ms_to_sample = Fs / 1000; sample_to_ms = 1000 / Fs
     # CHANGED C2: running 60-s median instead of one per-trial median
     w = nearest_odd_integer(fully_open_window_s * Fs)
-    fully_open_run = median_filter(np.nan_to_num(eo, nan=np.nanmedian(eo)), size=min(w, nearest_odd_integer(len(eo)) if len(eo) > 2 else 1), mode='nearest')
+    if fully_open is not None: fully_open_run = fully_open
+    else: fully_open_run = median_filter(np.nan_to_num(eo, nan=np.nanmedian(eo)), size=min(w, nearest_odd_integer(len(eo)) if len(eo) > 2 else 1), mode='nearest')
     distance_between_blinks = 1
     width_of_blink = width_of_blink * ms_to_sample
     filter_length = max(3, nearest_odd_integer(filter_length * ms_to_sample))          # CHANGED C1
@@ -119,6 +127,10 @@ def blink_detector_eo(t, eo, Fs, px_per_mm, gap_dur=40, filter_length=25, width_
         onset = np.where(temp >= -T_vel)[0][0] if np.any(temp >= -T_vel) else 0
         if np.any(np.isnan(temp)): onset = np.min([onset, np.where(np.isnan(temp))[0][0]])
         onset_idx = int(idx_max_closing_vel - onset)
+        # CHANGED C6: at 30/60 fps a blink can close within one frame interval, so the backward search can stop ON the
+        # fastest-closing sample and the 10 ms onset-to-peak-velocity guard below rejects a clear blink (BN L Scratch f48469:
+        # v of the previous sample -658 vs -T_vel -660 px/s). The onset is at the latest the sample before it.
+        onset_idx = min(onset_idx, max(0, idx_max_closing_vel - 1))
         openness_at_onset = eo_f[onset_idx]; openness_at_offset = eo_f[offset_idx]; openness_at_peak = eo_f[peak_idx]
         closing_amplitude = np.abs(openness_at_onset - openness_at_peak); opening_amplitude = np.abs(openness_at_offset - openness_at_peak)
         distance_onset_peak_vel = np.abs(eo_f[onset_idx] - eo_f[idx_max_closing_vel])

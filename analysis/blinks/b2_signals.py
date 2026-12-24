@@ -4,17 +4,20 @@ Physical model (lid occlusion; "motion is data"): during a blink the upper lid s
 the lid covers shows closed-lid SKIN, which is bright in NIR; rows below the lid margin show the eye (iris, pupil, lashes),
 which are darker than skin. So, in vertical column strips through the fissure centre:
   P(y)   = strip-mean grey profile of the frame (q8 rows, 8 full px each)
-  S(y)   = the recording's CLOSED-LID SKIN template (per-row median over frames that are certainly closed: valid image, no
-           pupil blob, strip brighter than 97 % of frames), re-estimated per 10-min block where possible
-  y_meet = where the lids meet: the steepest skin -> lash-fringe descent of S in the lower 45 % of the frame
+  S(y)   = the recording's CLOSED-LID SKIN template (per-row median over typical closed frames: valid image, no pupil blob
+           or pupil core, strip brightness >= the median of such frames), re-estimated per 10-min block where possible
+  y_meet = where the lids meet: the resting row of the closed lid margin = mode of y_u over STEADY closed frames
+           (pupil-free runs >= 0.15 s) with the margin in view; the frame bottom if most have it out of view; per 10-min
+           block (recording-level fallback)
   d(y)   = P(y) - S(y);  C = median over rows above y_meet of (S - O), O = median open-eye profile;  m = C / 2
   y_u    = the first row from the top that starts a run of 3 rows (24 full px) with d < -m (clearly darker than lid skin),
-           searched above y_meet; y_meet if there is none (lid down to the meeting line). Rows BELOW the margin do not enter:
+           after normalising P to S's brightness over the rows above the open border (a relaxed closed lid is uniformly
+           dimmer than the template); the frame bottom if there is none (lid down to the meeting line). Rows BELOW the margin do not enter:
            the open eye's lower sclera / lower lid can be brighter than the closed template there (gaze-dependent; a two-sided
            change point failed on BN f31130). A single dark lash cannot start a 3-row run.
   y_open = the open-lid border at the strip column from the validated two-line detector (LID_COVARIATE/s90border, median
            of open measured samples); above it the lid is not on the eye, so y_u is clipped to it.
-  EO_px  = 8 * (y_meet - max(y_u, y_open)), median over 5 strips (fissure centre +- 192 full px), in FULL-FRAME px:
+  EO_px  = 8 * (y_meet - max(y_u, y_open)), median over 5 strips (pupil column +- 128 full px, held through closures), in FULL-FRAME px:
            0 = lids meet, A_open = 8 * (y_meet - y_open) = the open aperture (upper-lid travel to closure).
 Pupil constriction turns pupil into iris, which is still far darker than skin, so it does not move y_u; that is the failure of
 the old 'visible pupil area / running max' openness (LASH_MATCH/fullrec/blinks.py).
@@ -66,7 +69,8 @@ def pupil_feats(g, c0, c1, t_core):
     core = np.bincount(lab[b < t_core].ravel(), minlength=n)[1:].astype(float)
     # pupil CORE: largest very dark (< t_core) component, no shape test (a lid-cut pupil merged with the lash band, BN f17840)
     mc = ((b < t_core) & (m > 0)).astype(np.uint8); nc, _, stc, _ = cv2.connectedComponentsWithStats(mc)
-    okc = (stc[1:, 2] <= 0.6 * (c1 - c0)) & (stc[1:, 3] <= 0.8 * H) if nc > 1 else np.zeros(0, bool)
+    # ... but not the lash band of a closed lid (wide and thin, w/h ~10 in DB_070922 closed frames): w/h <= 4
+    okc = ((stc[1:, 2] <= 0.6 * (c1 - c0)) & (stc[1:, 3] <= 0.8 * H) & (stc[1:, 2] <= 4 * np.maximum(stc[1:, 3], 1))) if nc > 1 else np.zeros(0, bool)
     core_a = float(stc[1:, 4][okc].max()) if okc.any() else 0.0
     w, h, a = st[1:, 2].astype(float), st[1:, 3].astype(float), st[1:, 4].astype(float)
     ok = ((a >= 4) & (core >= np.maximum(3, 0.3 * a)) & (a / np.maximum(w * h, 1) >= 0.45) & (w / np.maximum(h, 1) <= 4)
@@ -76,9 +80,14 @@ def pupil_feats(g, c0, c1, t_core):
     return (float(a), cen[k][0], cen[k][1], float(st[k, 1]), float(st[k, 1] + st[k, 3]), core_a, float(st[k, 2]))
 
 
-def first_dark_run(P, S, m, ymax, L=3):
+def first_dark_run(P, S, m, ymax, L=3, gain_rows=None):
     """y_u = first row (from the top) that starts a run of L rows darker than the skin template by more than m, searched
-    above ymax (where the lids meet); ymax if none (the lid covers everything down to the meeting line). P (F, Y), S (Y,)."""
+    above ymax; ymax if none (the lid covers everything down to there). P (F, Y), S (Y,).
+    gain_rows: rows used to normalise each profile to the template's brightness first (gain = median P/S there, clipped
+    0.6-1.25): a relaxed closed lid is uniformly dimmer than the template (ML_070222: without this the lid row stopped
+    half-way down the closed lid, and closed eyes read as 'partial')."""
+    if gain_rows is not None:
+        g = np.clip(np.median(P[:, gain_rows] / np.maximum(S[None, gain_rows], 1), 1), 0.6, 1.25); P = P / g[:, None]
     dk = (P[:, :ymax] - S[None, :ymax]) < -m
     c = np.concatenate([np.zeros((len(P), 1), int), np.cumsum(dk, 1)], 1)
     run = (c[:, L:] - c[:, :-L]) == L                                  # run[f, y] = rows y..y+L-1 all dark
@@ -104,7 +113,17 @@ def main(key):
     for b in np.unique(blk_id):
         s = (blk_id == b) & big
         if s.sum() > 200: xc[blk_id == b] = np.nanmedian(PU[s, 1])
-    offs = np.linspace(-24, 24, NSTRIP)
+    # strips FOLLOW the pupil column per frame (a gaze turn otherwise puts bright sclera, as bright as skin, under a fixed strip:
+    # BN f1933 / f50876 looked aside and read as closed). During a closure the last visible pupil x is held (<= 2 s; the eye
+    # barely moves under the lid), else the 5-min block median.
+    px = np.where(PU[:, 0] >= MIN_PUPIL, PU[:, 1], np.nan); last = np.nan; age = 1e9; hold = int(2 * fps)
+    for i in range(n):
+        if np.isfinite(px[i]): last = px[i]; age = 0
+        else:
+            age += 1
+            if age <= hold and np.isfinite(last): px[i] = last
+    xc = np.where(np.isfinite(px), px, xc).astype(np.float32)
+    offs = np.linspace(-16, 16, NSTRIP)                                # +- 128 full px: within the iris (limbus R ~390 px)
     # ---- strip profiles (F, NSTRIP, H) ----
     PR = np.zeros((n, NSTRIP, H), np.float32)
     for i0 in range(0, n, 4000):
@@ -115,11 +134,17 @@ def main(key):
                 PR[i0 + j, k] = blk[j, :, x - SW // 2:x + SW // 2].mean(1)
     sb = PR.mean((1, 2))                                               # strip brightness
     # ---- templates per 10-min block: closed = valid, no pupil, strip brightness >= 97th pct of valid frames ----
-    nopup = PU[:, 0] < MIN_PUPIL
-    thr_c = np.percentile(sb[valid], 97); closed0 = valid & nopup & (sb >= thr_c)
+    # closed template frames = TYPICAL closures: valid, no pupil and no pupil core, strip brightness >= the median of such
+    # frames (the brightest 3 % used before were squeezed closures; relaxed closed lids are dimmer, ML_070222)
+    nopup = (PU[:, 0] < MIN_PUPIL) & (PU[:, 5] < MIN_PUPIL)
+    thr_c = np.median(sb[valid & nopup]) if (valid & nopup).sum() > 50 else np.percentile(sb[valid], 97)
+    closed0 = valid & nopup & (sb >= thr_c)
     openm = valid & (PU[:, 0] >= MIN_PUPIL)
     tb = np.floor((t - t[0]) / BLOCK_S).astype(int)
     S_glob = np.median(PR[closed0], 0); O_glob = np.median(PR[openm][::7], 0)
+    yopen, src = open_border(meta, xc, offs)
+    if yopen is None: yopen, src = np.full(NSTRIP, 4.0, np.float32), "fallback: none (row 4)"
+    closed0g = closed0
     YU = np.zeros((n, NSTRIP), np.float32); TEMPL = {}; YM = np.zeros((n, NSTRIP), np.float32)
     for b in np.unique(tb):
         sel = tb == b; cs = sel & closed0; os_ = sel & openm
@@ -128,15 +153,38 @@ def main(key):
         ym = np.zeros(NSTRIP, np.float32)
         for k in range(NSTRIP):
             # y_meet = where the lids meet in the closed template: the steepest skin -> lash-fringe descent in the lower 45 %
-            ss = np.convolve(S[k], np.ones(3) / 3, "same"); dS = np.gradient(ss); lo_ = int(0.55 * H)
-            ym[k] = lo_ + int(np.argmin(dS[lo_:H - 2]))
-            Cc = np.median((S[k] - O[k])[:int(ym[k])]); m = max(0.5 * Cc, 6.0)
-            YU[sel, k] = first_dark_run(PR[sel, k], S[k], m, int(ym[k]))
+            # y_meet = where the lids meet = the median lid row of the block's closed-template frames (self-consistent)
+            Cc = np.median((S[k] - O[k])[:int(0.8 * H)]); m = max(0.5 * Cc, 6.0)
+            gr = np.arange(0, max(4, int(np.ceil(yopen[k])) + 2))
+            YU[sel, k] = first_dark_run(PR[sel, k], S[k], m, H, gain_rows=gr)
         YM[sel] = ym; TEMPL[int(b)] = dict(S=S, O=O, n_closed=int(cs.sum()), n_open=int(os_.sum()), y_meet=ym.copy())
     # ---- open-lid border per strip: the validated two-line border (LID_COVARIATE/s90border, open measured samples) ----
-    yopen, src = open_border(meta, xc, offs)
-    if yopen is None:                                                  # no s90border for this subject-eye: 5th pct of open y_u
-        yopen = np.percentile(YU[openm], 5, axis=0); src = "fallback: 5th percentile of open-frame y_u"
+    # y_meet = where the lids meet = the RESTING row of the closed lid margin: the mode of y_u over pupil-free frames whose
+    # margin is in view (y_u < H - 2, below the open border). Closures (>= 2-3 frames each, plus long closures) outnumber the
+    # transient frames of partial blinks. The closed-template median was wrong where squeezed closures push the margin out of
+    # view (DB_070922: template frames y_u = frame bottom, relaxed closed margin at rows 80-100 = on the lower lid).
+    pf = valid & (PU[:, 0] < MIN_PUPIL) & (PU[:, 5] < MIN_PUPIL)
+    def mode_row(v):
+        v = v[(v < H - 2)]
+        if len(v) < 30: return np.nan
+        h = np.bincount(v.astype(int), minlength=H).astype(float); h = np.convolve(h, np.ones(5) / 5, "same"); return float(np.argmax(h))
+    # only STEADY closed frames (pupil-free runs >= 0.15 s), not the transient frames of a lid passing; if most of them have the
+    # margin out of view (lid down to the frame bottom, BN_070622), y_meet = the frame bottom
+    st = np.zeros(n, bool)
+    d_ = np.diff(np.r_[0, pf.astype(int), 0])
+    for a_, b_ in zip(np.where(d_ == 1)[0], np.where(d_ == -1)[0]):
+        if b_ - a_ >= max(3, int(round(0.15 * fps))): st[a_ + 1:b_ - 1] = True
+    def meet(m_):
+        out = []
+        for k in range(NSTRIP):
+            v = YU[m_, k]
+            if len(v) < 30: out.append(np.nan); continue
+            out.append(float(H) if np.mean(v >= H - 2) > 0.5 else mode_row(v[v > yopen[k] + 5]))
+        return np.array(out)
+    ymg = meet(st); ymg = np.where(np.isfinite(ymg), ymg, H)
+    for b in np.unique(tb):
+        sel = tb == b; ym = meet(sel & st) if (sel & st).sum() >= 100 else ymg
+        ym = np.where(np.isfinite(ym), ym, ymg); YM[sel] = ym; TEMPL[int(b)]["y_meet"] = ym
     yop = np.minimum(yopen[None, :], YM - 2)
     eo = 8.0 * (YM - np.maximum(YU, yop))                              # full-frame px, per strip; 0 = lids meet
     EO = np.clip(np.median(eo, 1), 0, None).astype(np.float32)
