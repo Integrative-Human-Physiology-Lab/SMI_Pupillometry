@@ -211,6 +211,7 @@ public class LashMultiFrameJob : IIrisJob
                 }
             }
         {   // ONE-EYE GUARD: list the eye's renderers; fail loudly if an old-eye part is still drawn or the iris is not exactly one
+            if (TwoEyesDemo.IsOn()) throw new Exception("ONE-EYE GUARD: two_eyes is on (a second eye, face and goggle unit are in the scene and light the eye): run 'two_eyes off' before a lash job");
             var rs = st.eye.GetComponentsInChildren<Renderer>(true).Where(r0 => r0.enabled && r0.gameObject.activeInHierarchy).ToList();
             eyeLog = string.Join(", ", rs.Select(r0 => r0.name)); int nIris = rs.Count(r0 => r0.GetComponent<IrisMorph>() != null || r0.name == "IrisGeo");
             bool oldDrawn = rs.Any(r0 => r0.name == "PupilGeo" || r0.name == "IrisGeo");

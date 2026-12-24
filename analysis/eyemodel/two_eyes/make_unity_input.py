@@ -1,0 +1,21 @@
+"""TWO_EYES -> UNITY_VIEW2/two_eyes_input.json for TwoEyesDemo.cs (Unity rig frame = the LEFT unit's RIG_REFIT frame: mm, -z to
+the camera, +x temporal for the left eye; identical axes). Symmetric hardware: the RIGHT unit's LEDs and plate are the mirror images
+of the left unit's about the goggle midplane x = -SEP/2; the right (virtual) camera is the mirrored left camera turned by R_rel^T
+about the right cornea centre (the right camera's aim differs from the mirrored left one by R_rel, from the LED fits).
+The face is mirrored about GAWAIN's midline (x = -34.1 + eye offset 0: his crop is anchored to the rig eye), so the demo subject has
+Gawain's IOD; the right eye sits in its mirrored orbit."""
+import json, numpy as np
+import te_core as C
+rig = C.rig; G = json.load(open(C.OUT + "parts/geometry.json")); SEP = G["S_mm"]; Rr = np.array(G["R_rel"]); O = np.array([0, 0, rig.COR_Z])
+def mir(p): return np.array([-SEP - p[0], p[1], p[2]])
+def mirv(v): return np.array([-v[0], v[1], v[2]])
+def R2Lp(p): return mir(Rr.T @ (np.asarray(p, float) - O) + O)
+def R2Lv(v): return mirv(Rr.T @ np.asarray(v, float))
+out = dict(source="TWO_EYES/parts/geometry.json (analysis/eyemodel/two_eyes)", sep=SEP, hardwareMirrorX=-SEP / 2, faceMirrorX=-34.1, rnMm=G["r_nasal_L"],
+           leftNasal=G["LED_nasal_L"], leftTemporal=G["LED_temporal_L"],
+           rightNasal=G["LED_nasal_R_in_L"], rightTemporal=G["LED_temporal_R_in_L"],
+           rightCamPos=R2Lp(rig.C0).tolist(), rightCamFwd=R2Lv(rig.FW).tolist(), rightCamUp=R2Lv(rig.UP).tolist(), camVfov=12.93346,
+           rRel=Rr.ravel().tolist(), beamHalfDeg=25.0, aim="back",
+           note="aim back: the nasal LEDs face +z (straight back, normal to the goggle front); the N2 brightness (1-5 % of N) needs it, an apex-aimed LED sends ~0 to the other eye. cd rescaled so the own nasal glint keeps its brightness.")
+json.dump(out, open("D:/Komisaruk_Lab/Iris Study/UNITY_VIEW2/two_eyes_input.json", "w"), indent=1)
+print(json.dumps(out, indent=1))
