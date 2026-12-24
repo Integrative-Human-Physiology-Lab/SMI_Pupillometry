@@ -13,6 +13,7 @@ def proj(P):
 def stats(strands, frame="O"):
     """strands: list of (n,3) mm; frame 'O' (lid frame of O) or 'f531' (eye frame at f531)"""
     S = [np.asarray(q, float) for q in strands if len(q) >= 2]
+    if not S: return dict(n_strands=0, per_mm=0.0, per_mm_by_third=[0, 0, 0], up_mm_median=float("nan"), forward_mm_median=float("nan"), length_mm_median=float("nan"), length_mm_p10_p90=[])
     Sf = [q @ Rx.T for q in S] if frame == "O" else S
     roots = np.array([q[0] for q in Sf]); rp = proj(roots)                                   # f531 picture px of the root (pose of f531)
     th = np.digitize(rp[:, 0], [0, 1270 / 3, 2 * 1270 / 3, 1270]) - 1; n = np.array([(th == k).sum() for k in range(3)])
@@ -39,6 +40,7 @@ v = json.load(open(LM + "detector/validation.json")); out["detector_v6.1"] = dic
 ev = sorted(glob.glob(LM + "closure/tomo/eval_*.json"))
 out["closure_evals"] = {os.path.basename(e): dict(summary=json.load(open(e)).get("summary"), f531=json.load(open(e)).get("f531")) for e in ev}
 mc = LM + "montecarlo/"; out["montecarlo_files"] = sorted(os.path.basename(p) for p in glob.glob(mc + "*.json") + glob.glob(mc + "*.npz"))
+er = T9 + "eval_reopen.json"; out["eval_reopen"] = {k: {kk: vv for kk, vv in v.items() if kk != "frames"} for k, v in json.load(open(er)).items() if k != "note"} if os.path.exists(er) else {}
 json.dump(out, open(T9 + "compare.json", "w"), indent=1)
 for k, v_ in out.items():
     if isinstance(v_, dict) and "all" in v_:
