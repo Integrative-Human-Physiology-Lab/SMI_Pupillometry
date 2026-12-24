@@ -32,13 +32,15 @@ def blinks(fname):
     c = glob.glob(REPO + "/analysis/_cache/calib_" + san(fname) + "_*.npz")
     return np.load(c[0])['blink'] if c else None
 
-def decode_block(sub, eye, bname):
-    """analysis frames of one block, as s90_final_v2 decodes them -> (frames uint8 (n, 1080, W), blink flags, x)"""
+def decode_block(sub, eye, bname, label_s=None):
+    """analysis frames of one block, as s90_final_v2 decodes them -> (frames uint8 (n, 1080, W), blink flags, x).
+    label_s: the record's own block label (a manifest can list a block name twice, e.g. ML_070222 Deep Breath; s90 keeps the LAST)"""
     M = json.load(open(os.path.join(D.MAN, sub + ".json")))
     for R in M['recordings']:
         if R['eye'] != eye or not R['blocks']: continue
         for b in R['blocks']:
             if b['name'] != bname or not b['on_video']: continue
+            if label_s is not None and abs(b['label_s'] - label_s) > 1e-6: continue
             fps = R['fps']; STEP = int(round(fps / 5))
             on = b['stim_on_s'] if b['stim_on_s'] is not None else b['label_s'] + 3
             off = b['stim_off_s'] if b['stim_off_s'] is not None else (b['end_s'] if b['end_s'] else on + 20)
@@ -64,7 +66,7 @@ def decode_block(sub, eye, bname):
     raise KeyError((sub, eye, bname))
 
 def run_block(sub, eye, bname, Wrec, Lb, variant_plain=False):
-    G_, BL, x, info = decode_block(sub, eye, bname)
+    G_, BL, x, info = decode_block(sub, eye, bname, Wrec['block']['label_s'])
     assert len(G_) == len(Wrec['x']) and np.allclose(x, Wrec['x'], atol=1e-6), ("frame mismatch", sub, eye, bname, len(G_), len(Wrec['x']))
     C = Wrec['C']; R = Wrec['R']; cx, cy = np.nanmedian(C[:, 0]), np.nanmedian(C[:, 1]); rmax = np.nanpercentile(R, 99) if np.isfinite(R).any() else 150
     sx = np.nanmax(np.abs(C[:, 0] - cx)); sy = np.nanmax(np.abs(C[:, 1] - cy)); h = rmax + 110; Wd = G_.shape[2]
@@ -82,7 +84,7 @@ def run_block(sub, eye, bname, Wrec, Lb, variant_plain=False):
         pst = np.maximum.reduce([parts['lid'], parts['glint'], parts['family']])
         st = []
         if not BL[k]:
-            st = LS.detect(g, cst, rho0s[k], pst, speck=parts['speck'])
+            st = LS.detect(g, cst, rho0s[k], pst, speck=parts['speck'], border=bd, x0=x0, y0=y0)
             nb = [F[j] for j in (k - 1, k + 1) if 0 <= j < n]
             for s in st: s['p'], s['motion'] = LS.presence(s, g, nb, cst, rho0s[k], bd, x0, y0)
         spk = parts['speck']

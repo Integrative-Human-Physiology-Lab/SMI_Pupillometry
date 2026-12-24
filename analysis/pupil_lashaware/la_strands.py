@@ -102,11 +102,15 @@ SECTOR = (200.0, 340.0)   # crossing angle (image coords, 270 = up): lashes hang
 MIN_CROSS_DEG = 40.0      # the fitted strand must cross the local edge tangent at >= this angle (v2, 2026-12-24)
 GLINT_CLEAR = 20          # px: no candidate pixel within this distance of a saturated glint (v2)
 
-def detect(gray, cstar, rho0, pi_static, border_crop_y=None, ann=34.0, ann_det=15.0, speck=None):
+LIDBAND_DEG, LIDBAND_PX = 15.0, 60.0   # v3: a strand this parallel to the lid border and this close below it is the lid-lip band edge
+
+def detect(gray, cstar, rho0, pi_static, border_crop_y=None, ann=34.0, ann_det=15.0, speck=None, border=None, x0=0, y0=0):
     """data strands of one frame (crop coords). pi_static: the lid / glint occluder map (pixels there are not lash evidence).
     v2 (after the production eye check: glint-side ridges at 0/180 deg and speck rows parallel to the edge were taken as strands):
     candidates must lie in the upper-lid sector, clear of saturated glints by GLINT_CLEAR px and off bright specks; the fitted
-    strand must cross the edge in SECTOR at >= MIN_CROSS_DEG to the tangent."""
+    strand must cross the edge in SECTOR at >= MIN_CROSS_DEG to the tangent.
+    v3 (production eye check, DB LEFT / CL LEFT): no candidate within 15 px of the black picture padding; a strand within
+    LIDBAND_DEG of the lid border's direction and within LIDBAND_PX below it is the lid-lip band edge, not a lash."""
     g = gray.astype(np.float32); H, W = g.shape; ys, xs = np.mgrid[0:H, 0:W].astype(np.float32)
     rr = np.hypot(xs - cstar[0], ys - cstar[1]); R0 = r0_at(cstar, rho0, xs, ys)
     big, small, ang_line = _hessian_lines(g)
@@ -117,6 +121,7 @@ def detect(gray, cstar, rho0, pi_static, border_crop_y=None, ann=34.0, ann_det=1
     band = np.abs(rr - R0) < ann_det + 3; upper = (th_ > SECTOR[0] - 10) & (th_ < SECTOR[1] + 10); free = pi_static < 0.5
     sat = cv2.dilate((gray > 200).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * GLINT_CLEAR + 1, 2 * GLINT_CLEAR + 1))) > 0
     free &= ~sat
+    free &= ~(cv2.dilate((gray < 4).astype(np.uint8), np.ones((31, 31), np.uint8)) > 0)   # v3: picture padding
     if speck is not None:   # compact bright specks only (elongated top-hat responses are lash highlights, not specks)
         n_, lab_, st_, _ = cv2.connectedComponentsWithStats((speck > 0.5).astype(np.uint8), 8); comp = np.zeros(n_, bool)
         for i in range(1, n_):
@@ -167,6 +172,10 @@ def detect(gray, cstar, rho0, pi_static, border_crop_y=None, ann=34.0, ann_det=1
         if not (SECTOR[0] <= np.degrees(thx) % 360 <= SECTOR[1]): continue
         tg = np.array([-np.sin(thx), np.cos(thx)])
         if np.degrees(np.arccos(min(1.0, abs(float(s_['d'] @ tg))))) < MIN_CROSS_DEG: continue
+        if border is not None and np.all(np.isfinite(border)):    # v3: the lid-lip band edge
+            xm = s_['c'][0] + x0; by = np.polyval(border, xm) - y0; slope = np.polyval(np.polyder(border), xm)
+            bd = np.array([1.0, slope]) / np.hypot(1.0, slope)
+            if np.degrees(np.arccos(min(1.0, abs(float(s_['d'] @ bd))))) < LIDBAND_DEG and -10 < s_['c'][1] - by < LIDBAND_PX: continue
         ap = appearance(g, P, s_['d'], cstar, rho0)
         if ap is None: continue
         out.append(dict(P=P[::4] if len(P) > 8 else P, w=None, s=np.full(len(P[::4] if len(P) > 8 else P), ap['sigma']), Tc=ap['Tc'],

@@ -20,7 +20,7 @@ import pp_data as D, pp_model as PM, pp_occluders as OC, pp_run as RN
 OUT = "D:/Komisaruk_Lab/Iris Study/PUPIL_LASHAWARE"
 
 def strands_for(w, F, k, cst, rho_k, bpf, x0, y0, variant, pst, g, border_ref=None, speck=None):
-    S_ = LS.detect(g, cst, rho_k, pst, speck=speck)
+    S_ = LS.detect(g, cst, rho_k, pst, speck=speck, border=bpf[k], x0=x0, y0=y0)
     nb = [np.asarray(F[j]) for j in (k - w['STEP'], k + w['STEP']) if 0 <= j < w['n']]
     for s in S_: s['p'], s['motion'] = LS.presence(s, g, nb, cst, rho_k, bpf[k], x0, y0)
     if variant.startswith("lam"):

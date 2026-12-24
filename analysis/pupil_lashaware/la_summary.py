@@ -18,8 +18,12 @@ def per_eye(d):
         if f.endswith("_plain.npz"): continue
         b = os.path.basename(f)[:-4]; Z = np.load(f); M = json.load(open(f.replace(".npz", "_strands.json")))['strands']
         ok = ~Z['blink']; sr = Z['strand_rays']; has = sr.any(1) & ok
+        rm = Z['rmean'].astype(float); X_ = rm * np.cos(TH); Y_ = rm * np.sin(TH)                 # outline about its OWN centroid
+        rc = np.hypot(X_ - X_.mean(1, keepdims=True), Y_ - Y_.mean(1, keepdims=True)); med = np.median(rc, 1)
+        qc = ((rc.max(1) - rc.min(1)) > 0.4 * med) | (np.median(Z['rsd'].astype(float), 1) > 3.0) | ~Z['site_ok']   # implausible outline / failed frame
         S['blocks'][b] = dict(frames=int(len(ok)), open_frames=int(ok.sum()), frac_frames_lash=float(has.sum() / max(ok.sum(), 1)),
-                              frac_angles_lash=float(sr[ok].mean()) if ok.any() else None)
+                              frac_angles_lash=float(sr[ok].mean()) if ok.any() else None, frac_qc_fail=float((qc & ok).sum() / max(ok.sum(), 1)))
+        A.setdefault('qc', 0); A['qc'] += int((qc & ok).sum())
         A['n'] += len(ok); A['nb'] += int(ok.sum()); A['fr_lash'] += int(has.sum()); A['ray_frac'].append(sr[ok])
         for m, o in zip(M, ok):
             if not o: continue
@@ -41,7 +45,7 @@ def per_eye(d):
     rf = np.concatenate(A['ray_frac']) if A['ray_frac'] else np.zeros((0, 360), bool)
     q = lambda v, f=np.median: float(f(v)) if len(v) else None
     p = np.array(A['p'])
-    S.update(frames=A['n'], open_frames=A['nb'], frac_frames_lash=A['fr_lash'] / max(A['nb'], 1), frac_angles_lash=float(rf.mean()) if len(rf) else None,
+    S.update(frac_qc_fail=A.get('qc', 0) / max(A['nb'], 1), frames=A['n'], open_frames=A['nb'], frac_frames_lash=A['fr_lash'] / max(A['nb'], 1), frac_angles_lash=float(rf.mean()) if len(rf) else None,
              lash_angle_hist_10deg=(rf.mean(0).reshape(36, 10).mean(1).round(4).tolist() if len(rf) else None),
              strands_per_lash_frame=q([n for n in A['nstr'] if n > 0], np.mean), Tc_median=q(A['Tc']), kappa0_median=q(A['k0']),
              p_frac_informative=float(np.mean(np.abs(p - 0.5) > 0.05)) if len(p) else None, p_frac_lidborne=float(np.mean(p > 0.55)) if len(p) else None,
