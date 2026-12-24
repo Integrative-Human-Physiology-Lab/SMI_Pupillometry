@@ -87,8 +87,19 @@ class ViewSet:
         lo = (q.amin((2, 3)) - r).floor() + PAD; hi = (q.amax((2, 3)) + r).ceil() + PAD
         lo = lo.clamp(0, None); hi = torch.minimum(hi, torch.tensor([s.Wp - 1.0, s.Hp - 1.0], device=q.device))
         return lo, hi
-    def alpha_patch(s, g, org, Ph, Pw, vidx=None):
-        """alpha (N, V, Ph, Pw) of each lash on the patch grid with origin org (V, 2) (padded half px x0, y0)"""
+    def alpha_patch(s, g, org, Ph, Pw, vidx=None, max_elems=40_000_000):
+        """alpha (N, V, Ph, Pw) of each lash on the patch grid with origin org (V, 2) (padded half px x0, y0); views processed in chunks
+        so that the per-segment distance tensors stay below max_elems elements (GPU memory)"""
+        N, V, S_, K = g[0].shape[:4]
+        per_view = N * Ph * Pw * (K - 1)
+        if vidx is None and per_view * V > max_elems and V > 1:
+            step = max(1, max_elems // per_view); out = []
+            for v0 in range(0, V, step):
+                sl = slice(v0, min(V, v0 + step)); gv = tuple(x[:, sl] if x.dim() > 1 else x for x in g)
+                out.append(s.alpha_patch(gv, org[sl], Ph, Pw, vidx=torch.arange(sl.start, sl.stop, device=dev), max_elems=max_elems))
+            return torch.cat(out, 1)
+        return s._alpha_patch(g, org, Ph, Pw, vidx)
+    def _alpha_patch(s, g, org, Ph, Pw, vidx=None):
         q, w, sig, rho = (x.to(dev, non_blocking=True) for x in g); org = org.to(dev); N, V, S, K, _ = q.shape
         sw = s.sw if vidx is None else s.sw[vidx]
         gx = org[:, 0, None] + torch.arange(Pw, device=dev)[None] - PAD; gy = org[:, 1, None] + torch.arange(Ph, device=dev)[None] - PAD   # unpadded half px

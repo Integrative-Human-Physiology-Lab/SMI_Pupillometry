@@ -76,7 +76,7 @@ def sweep_figs(group):
     cv2.putText(img, "temporal end (s = 0)", (40, Hh - 8), 0, 0.45, (0, 0, 0), 1); cv2.putText(img, "nasal end", (W - 120, Hh - 8), 0, 0.45, (0, 0, 0), 1)
     v = MV.load_view("f531"); ims = []
     for k, c in (("tn", (255, 0, 0)), ("nt", (0, 200, 0))):
-        r = d[k]; p = int(np.argmax(r["weights"])); M = np.array(r["particles"][p]).reshape(-1, 12); ims.append(draw(v, M, [c] * len(M)))
+        r = d[k]; p = int(np.argmax(r["weights"])); M = np.array(r["particles"][p]).reshape(-1, 13); ims.append(draw(v, M, [c] * len(M)))
     sv = np.array([0.5 * (edges[i] + edges[i + 1]) for i in np.where(dis)[0]])
     bot = np.hstack([cv2.resize(ims[0][:300], (600, 248)), cv2.resize(ims[1][:300], (600, 248))])
     cv2.imwrite(MG.OUT + f"SWEEP_COMPARE_{group}.png", np.vstack([img, bot]))

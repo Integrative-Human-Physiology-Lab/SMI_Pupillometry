@@ -9,9 +9,8 @@ import sys, math, numpy as np, torch, cv2
 import mc_geom as MG, mc_render as MR, mc_views as MV, mc_rjmcmc as RJ, mc_gpu
 mc_gpu.acquire(); rng = np.random.default_rng(0)
 A = MG.anchors(); RL = MG.RootLine(A); v = MV.load_view("f531"); VS = MR.ViewSet([v], sigma_n=4.74, ll_scale=0.0082)
-z = dict(np.load(MG.OUT + "anchor_marks.npz")); ids = list(z["ids"]); M0 = z["marks"][:, :9].copy(); M0[:, 6] = 0.10; M0[:, 7] = 0.8
-M0 = np.c_[M0, np.full(len(M0), 0.5), np.zeros(len(M0)), np.zeros(len(M0))]                      # fk, ka, type 0 (regular)
-lo, hi = RJ.LO.copy(), np.array([RL.length + 0.5, 0.8, 12.0, 60.0, 40.0, 50.0, 0.18, 1.0, 40.0, 0.85, 90.0, 6.0]); M0[:, :11] = np.clip(M0[:, :11], lo[:11] + 1e-3, hi[:11] - 1e-3)
+z = dict(np.load(MG.OUT + "anchor_marks.npz")); ids = list(z["ids"]); M0 = z["marks"].copy(); M0[:, 6] = 0.10; M0[:, 7] = 0.8; M0[:, 11] = 0                          # 13 marks, type 0 (regular)
+lo, hi = RJ.LO.copy(), np.array([RL.length + 0.5, 0.8, 12.0, 60.0, 40.0, 50.0, 0.18, 1.0, 40.0, 0.85, 90.0, 6.0, 1.5]); C_ = RJ.CONT; M0[:, C_] = np.clip(M0[:, C_], lo[C_] + 1e-3, hi[C_] - 1e-3)
 M0[:, 4] = np.maximum(M0[:, 4], -0.99); M0[:, 8] = np.maximum(M0[:, 8], -0.99); M0[:, 2] = np.maximum(M0[:, 2], 2.01)   # regular-type support
 S = RJ.State(RL, VS, list(M0), [True] * len(M0), rng, T0=1.0)
 cam = MG.Cam(MG.REF_T); TP = {i: cam.proj(MG.T64(A[i]["P"]))[0].cpu().numpy() for i in ids}            # detector points, f531 picture px

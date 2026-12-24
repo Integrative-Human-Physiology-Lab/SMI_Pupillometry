@@ -32,11 +32,11 @@ import sys, os, json, time, math, numpy as np, torch
 import mc_geom as MG, mc_render as MR, mc_views as MV
 dev = MG.dev; T64 = MG.T64
 
-LO = np.array([-1.0, -0.8, 1.0, -80.0, -20.0, -50.0, 0.04, 0.2, -20.0, 0.15, -90.0, 0.0]); HI = None    # HI set from the root line
-NAMES = MG.MARKS; NC = 11                                                                    # continuous marks: columns 0..10; column 11 = type
-SIG_SPLIT = np.array([0.15, 0.2, 1.0, 8.0, 3.0, 8.0, 0.01, 0.08, 3.0, 0.05, 5.0])
-GROUPS = [(0, 1), (3, 4, 8), (5, 2), (6, 7), (9, 10)]
-STEP0 = {0: [0.10, 0.10], 1: [4.0, 1.5, 1.5], 2: [4.0, 0.4], 3: [0.008, 0.05], 4: [0.05, 8.0]}
+LO = np.array([-1.0, -0.8, 1.0, -80.0, -20.0, -50.0, 0.04, 0.2, -20.0, 0.15, -90.0, 0.0, -1.5]); HI = None    # HI set from the root line
+NAMES = MG.MARKS; NM = 13; CONT = np.array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12])             # continuous marks; column 11 = type
+SIG_SPLIT = np.array([0.15, 0.2, 1.0, 8.0, 3.0, 8.0, 0.01, 0.08, 3.0, 0.05, 5.0, 0.2])           # over CONT
+GROUPS = [(0, 1, 12), (3, 4, 8), (5, 2), (6, 7), (9, 10)]
+STEP0 = {0: [0.10, 0.10, 0.10], 1: [4.0, 1.5, 1.5], 2: [4.0, 0.4], 3: [0.008, 0.05], 4: [0.05, 8.0]}
 M_DENS = np.array([5.0, 6.0, 3.0]); A_DENS = 4.0
 # hyper-means (prior mean, prior sd, population sd). th: Kerbiriou et al. 2024 Fig. 19h pitch about -46 deg in their root frame (radial
 # normal), the robust anchor fits give a median -24 here -> prior mean -35 +- 15; psi per third (T, C, N) from Fig. 19i (yaw rises
@@ -57,7 +57,7 @@ class State:
     def __init__(s, RL, VS, M0, anchor, rng, T0=30.0):
         s.RL, s.VS, s.rng = RL, VS, rng
         global HI
-        HI = np.array([RL.length + 0.5, 0.8, 12.0, 60.0, 40.0, 50.0, 0.18, 1.0, 40.0, 0.85, 90.0, 6.0]); s.lo, s.hi = LO, HI
+        HI = np.array([RL.length + 0.5, 0.8, 12.0, 60.0, 40.0, 50.0, 0.18, 1.0, 40.0, 0.85, 90.0, 6.0, 1.5]); s.lo, s.hi = LO, HI
         s.M = [np.asarray(m, float) for m in M0]; s.anchor = list(anchor)
         s.lam = M_DENS.copy(); s.mu = {k: (np.array(v[0], float) if np.ndim(v[0]) else np.full(3, v[0])) if k in ("L", "th", "psi") else v[0] for k, v in HYP.items()}
         s.len3 = np.array(RL.third_len, float); s.len3[0] += 1.0; s.len3[2] += 0.5            # s range [-1, length + 0.5]
@@ -74,6 +74,7 @@ class State:
         nm = NAMES[j]
         if nm == "fk": return ("u", 0.15, 0.85)                                  # pseudo-prior in every type, the kink position
         if nm == "ka": return ("tn", 0.0, 35.0, -90.0, 90.0)                    # kink angle (active in type 1 only; pseudo-prior otherwise)
+        if nm == "dv": return ("tn", 0.0, 0.6, -1.5, 1.5)                        # root across the margin face (margin ~2 mm wide)
         mu, sd = s.mark_mu_sd(j, th); lo, hi = s.lo[j], s.hi[j]
         if nm in ("k0", "k1"):
             if t == 2: return ("tn", 0.0, 0.7, lo, hi)                           # straight
@@ -85,9 +86,9 @@ class State:
         return ("tn", mu, sd, lo, hi)
     def log_mark(s, m):
         """log lambda(s) + log pi_type + log p(continuous marks | type), -inf outside the box"""
-        if np.any(m[:NC] < s.lo[:NC]) or np.any(m[:NC] > s.hi[:NC]): return -np.inf
+        if np.any(m[CONT] < s.lo[CONT]) or np.any(m[CONT] > s.hi[CONT]): return -np.inf
         t = int(round(m[11])) if len(m) > 11 else 0; th = s.third(m[0]); out = math.log(s.lam[th]) + math.log(PI_TYPE[t])
-        for j in range(1, NC):
+        for j in CONT[1:]:
             law = s.mark_law(j, th, t)
             if law[0] == "u":
                 if not (law[1] <= m[j] <= law[2]): return -np.inf
@@ -97,8 +98,8 @@ class State:
                 out += log_tn(m[j], law[1], law[2], law[3], law[4])
         return out
     def sample_marks(s, sv, t=None):
-        th = s.third(sv); t = int(s.rng.choice(len(PI_TYPE), p=PI_TYPE)) if t is None else t; m = np.zeros(12); m[0] = sv; m[11] = t
-        for j in range(1, NC):
+        th = s.third(sv); t = int(s.rng.choice(len(PI_TYPE), p=PI_TYPE)) if t is None else t; m = np.zeros(NM); m[0] = sv; m[11] = t
+        for j in CONT[1:]:
             law = s.mark_law(j, th, t)
             if law[0] == "u": m[j] = s.rng.uniform(law[1], law[2]); continue
             for _ in range(1000):
@@ -193,7 +194,7 @@ class State:
         n = len(s.M)
         if n == 0: return False
         i = int(s.rng.integers(n)); m = s.M[i]
-        a = m.copy(); b = m.copy(); a[:NC] += s.rng.normal(0, SIG_SPLIT); b[:NC] += s.rng.normal(0, SIG_SPLIT)
+        a = m.copy(); b = m.copy(); a[CONT] += s.rng.normal(0, SIG_SPLIT); b[CONT] += s.rng.normal(0, SIG_SPLIT)
         if abs(a[0] - b[0]) >= 0.6: s.tries["split"] = s.tries.get("split", 0) + 1; return False
         la, lb, lm = s.log_mark(a), s.log_mark(b), s.log_mark(m)
         if not (np.isfinite(la) and np.isfinite(lb)): s.tries["split"] = s.tries.get("split", 0) + 1; return False
@@ -202,20 +203,20 @@ class State:
         M2 = [x for k, x in enumerate(s.M) if k != i] + [a, b]; A2 = [x for k, x in enumerate(s.anchor) if k != i] + [s.anchor[i], False]
         npairs = len(s._pairs(M2, A2))
         dU = s.U_with(a, exclude=[i]) + s.U_with(b, exclude=[i]) + U_pair(a, b) - s.U_with(m, exclude=[i])
-        lq_rev = math.log(s.P_MOVE["merge"]) - math.log(npairs) + s._lnorm(m[:NC], (a[:NC] + b[:NC]) / 2, SIG_SPLIT / math.sqrt(2))
-        lq_fwd = math.log(s.P_MOVE["split"]) - math.log(n) + math.log(c) + s._lnorm(a[:NC], m[:NC], SIG_SPLIT) + s._lnorm(b[:NC], m[:NC], SIG_SPLIT)
+        lq_rev = math.log(s.P_MOVE["merge"]) - math.log(npairs) + s._lnorm(m[CONT], (a[CONT] + b[CONT]) / 2, SIG_SPLIT / math.sqrt(2))
+        lq_fwd = math.log(s.P_MOVE["split"]) - math.log(n) + math.log(c) + s._lnorm(a[CONT], m[CONT], SIG_SPLIT) + s._lnorm(b[CONT], m[CONT], SIG_SPLIT)
         lr = la + lb - lm - dU + lq_rev - lq_fwd
         return s.try_move("split", [i], [a, b], lr)
     def merge(s):
         P = s._pairs(s.M, s.anchor)
         if not P: return False
         i, j = P[s.rng.integers(len(P))]; a, b = s.M[i], s.M[j]
-        m = a.copy(); m[:NC] = (a[:NC] + b[:NC]) / 2 + s.rng.normal(0, SIG_SPLIT / math.sqrt(2)); lm = s.log_mark(m)
+        m = a.copy(); m[CONT] = (a[CONT] + b[CONT]) / 2 + s.rng.normal(0, SIG_SPLIT / math.sqrt(2)); lm = s.log_mark(m)
         if not np.isfinite(lm): s.tries["merge"] = s.tries.get("merge", 0) + 1; return False
         anc = s.anchor[i] or s.anchor[j]; c = 1.0 if anc else 2.0; n2 = len(s.M) - 1
         dU = s.U_with(m, exclude=[i, j]) - (s.U_with(a, exclude=[i, j]) + s.U_with(b, exclude=[i, j]) + U_pair(a, b))
-        lq_fwd = math.log(s.P_MOVE["merge"]) - math.log(len(P)) + s._lnorm(m[:NC], (a[:NC] + b[:NC]) / 2, SIG_SPLIT / math.sqrt(2))
-        lq_rev = math.log(s.P_MOVE["split"]) - math.log(n2) + math.log(c) + s._lnorm(a[:NC], m[:NC], SIG_SPLIT) + s._lnorm(b[:NC], m[:NC], SIG_SPLIT)
+        lq_fwd = math.log(s.P_MOVE["merge"]) - math.log(len(P)) + s._lnorm(m[CONT], (a[CONT] + b[CONT]) / 2, SIG_SPLIT / math.sqrt(2))
+        lq_rev = math.log(s.P_MOVE["split"]) - math.log(n2) + math.log(c) + s._lnorm(a[CONT], m[CONT], SIG_SPLIT) + s._lnorm(b[CONT], m[CONT], SIG_SPLIT)
         lr = lm - s.log_mark(a) - s.log_mark(b) - dU + lq_rev - lq_fwd
         # keep the anchor flag on the merged lash: put the anchor first among the removed
         old = [i, j] if s.anchor[i] or not s.anchor[j] else [j, i]
@@ -251,7 +252,7 @@ class State:
         if k == "death": return s.death()
         if k == "split": return s.split()
         if k == "merge": return s.merge()
-        if k == "swap": return s.swap([2, 3, 4, 5, 8, 9, 10, 11], "swap")
+        if k == "swap": return s.swap([2, 3, 4, 5, 8, 9, 10, 11], "swap")      # shape + type exchanged; roots (s, dr, dv) stay
         if k == "dswap": return s.swap([1], "dswap")
         if k == "switch": return s.switch()
         return s.local()
@@ -331,7 +332,7 @@ def run(group, seed, outdir, n_anneal=300, n_sample=600, T0=30.0, views=None, in
     anchor = [True] * len(M0)
     if init == "empty": M0 = M0[:0]; anchor = []
     elif init.startswith("sweep:"):                                              # start from a spatial-SMC particle (highest weight)
-        sw = json.load(open(init[6:])); k = int(np.argmax(sw["weights"])); extra = np.array(sw["particles"][k]).reshape(-1, 12)
+        sw = json.load(open(init[6:])); k = int(np.argmax(sw["weights"])); extra = np.array(sw["particles"][k]).reshape(-1, NM)
         M0 = np.r_[M0, extra] if len(extra) else M0; anchor = anchor + [False] * len(extra)
         log(f"   init from sweep {init[6:]} particle {k} (weight {sw['weights'][k]:.3f}): +{len(extra)} lashes")
     t0 = time.time(); S = State(RL, VS, list(M0), anchor, rng, T0=T0)

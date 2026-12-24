@@ -45,7 +45,7 @@ def feasibility(group):
     A = MG.anchors(); RL = MG.RootLine(A); S = sources(); rng = np.random.default_rng(0)
     import mc_rjmcmc as RJ
     names = [n for n in MV.list_views(group)]; V = [MV.load_view(n) for n in names]
-    St = RJ.State.__new__(RJ.State); St.RL = RL; St.rng = rng; RJ.HI = np.array([RL.length + 0.5, 0.8, 12.0, 60.0, 40.0, 50.0, 0.18, 1.0, 40.0, 0.85, 90.0, 6.0]); St.lo, St.hi = RJ.LO, RJ.HI
+    St = RJ.State.__new__(RJ.State); St.RL = RL; St.rng = rng; RJ.HI = np.array([RL.length + 0.5, 0.8, 12.0, 60.0, 40.0, 50.0, 0.18, 1.0, 40.0, 0.85, 90.0, 6.0, 1.5]); St.lo, St.hi = RJ.LO, RJ.HI
     St.lam = RJ.M_DENS.copy(); St.mu = {k: (np.array(v[0], float) if np.ndim(v[0]) else np.full(3, v[0])) if k in ("L", "th", "psi") else v[0] for k, v in RJ.HYP.items()}
     n = 1500; M = np.array([St.sample_marks(rng.uniform(0, RL.length), t=0) for _ in range(n)])
     Mt = torch.as_tensor(M, dtype=torch.float32); P, wv = MG.lash_curves(RL, Mt)                   # (n, K, 3) lid frame (CPU)

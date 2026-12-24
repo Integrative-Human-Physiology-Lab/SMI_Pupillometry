@@ -19,7 +19,9 @@ A lash (9 marks, all physical; a SMOOTH PLANAR curve with linearly varying curva
   rho    darkness = opacity of the hair core (0..1)
 The ROOT LINE is a smooth 3D curve fitted to the roots of the detector v6.1 lashes (bundle depths, fullrec motionlash_model.npz),
 which reproject onto f531 to 0.01 px."""
-import sys, os, json, math, numpy as np, torch, torch.nn.functional as Fn
+import os
+os.environ.setdefault("PYTORCH_NVML_BASED_CUDA_CHECK", "1")       # device check via NVML: no CUDA context before the GPU lock
+import sys, json, math, numpy as np, torch, torch.nn.functional as Fn
 for k in ("TEMP", "TMP", "TORCH_HOME", "HF_HOME"): os.environ.setdefault(k, "D:/Komisaruk_Lab/Iris Study/TOOLS/_cache/")
 LM = "D:/Komisaruk_Lab/Iris Study/LASH_MATCH/"; FR = LM + "fullrec/"; OUT = LM + "montecarlo/"
 sys.path.insert(0, LM + "depth/code")
@@ -29,9 +31,11 @@ OFF, WPIC, HPIC = 235, 1451, 1080
 F_PX = float(G.F); FOCUS, APER, SIG0 = 70.0, 4.486, 1.7          # blur_model / light_model calibration
 BLACK, SPAN, GAM = 14.0, 241.0, 0.45                                # tone curve grey = 14 + 241 Y^0.45
 NSEG = 20                                                            # polyline segments per lash
-MARKS = ["s", "dr", "L", "th", "k0", "psi", "w", "rho", "k1", "fk", "ka", "type"]   # k0 / k1: curvature at the base / tip (deg / mm);
+MARKS = ["s", "dr", "L", "th", "k0", "psi", "w", "rho", "k1", "fk", "ka", "type", "dv"]   # k0 / k1: curvature at the base / tip (deg / mm);
 # fk, ka: kink position (fraction of L) and kink angle (deg), active only for type 1 (kinked); type: 0 regular, 1 kinked, 2 straight,
-# 3 S-curve, 4 misdirected, 5 short / broken, 6 twin (mc_rjmcmc: the shape-type mixture prior)
+# 3 S-curve, 4 misdirected, 5 short / broken, 6 twin (mc_rjmcmc: the shape-type mixture prior); dv: root offset ACROSS the margin face
+# (along the local up vector, mm): the root's second coordinate on the margin (Kerbiriou's v), so a lash can leave the margin where its
+# visible strand starts instead of hooking back to the lash line
 REF_RAW = 48686
 _ml = np.load(FR + "motionlash_model.npz")
 REF_T = _ml["ref_eyeT"].astype(np.float64)
@@ -97,6 +101,7 @@ def lash_curves(RL, M):
     """M (N, 9) marks -> smooth planar polyline (N, NSEG+1, 3) in the f531 lid frame, and per-vertex width (N, NSEG+1) mm"""
     s, dr, L, th, k0, psi, w = (M[:, i] for i in range(7)); k1 = M[:, 8]
     P0, t, n, u = RL.torch_xyz(s); P0 = P0 + dr[:, None] * n
+    if M.shape[1] >= 13: P0 = P0 + M[:, 12:13] * u
     tt = t * (-RL.tempo_sign)                                                                      # unit tangent toward the temporal end
     ps = torch.deg2rad(psi)[:, None]; n2 = torch.cos(ps) * n + torch.sin(ps) * tt; n2 = n2 / n2.norm(dim=-1, keepdim=True)
     u2 = u - (u * n2).sum(-1, keepdim=True) * n2; u2 = u2 / u2.norm(dim=-1, keepdim=True)
@@ -132,20 +137,23 @@ def fit_anchor_marks(RL, A, iters=1500, cam=None):
         q = f0[:, None] + (1 - f0[:, None]) * torch.linspace(0, 1, Qn, device=dev)[None]; P = curve_at(RL, Mg, q)
         tp = Tpx if j is None else Tpx[j][None]; t3 = T if j is None else T[j][None]
         return (cauchy((((cam.proj(P)[0] - tp) / 3.0) ** 2).sum(-1)).mean(-1) + (((P - t3) / 1.5) ** 2).sum(-1).mean(-1) * 0.2)
-    g = np.array(np.meshgrid(np.arange(-80, 41, 10), [0.0, 4.0, 10.0], [4.0, 6.0, 8.0, 10.0], np.arange(-30, 31, 15), [0.0, 0.3, 0.5, 0.7], indexing="ij")).reshape(5, -1).T
-    Gt = T64(g); raw = torch.zeros(N, 10, device=dev)
+    g = np.array(np.meshgrid(np.arange(-80, 41, 10), [0.0, 4.0, 10.0], [4.0, 6.0, 8.0, 10.0], np.arange(-30, 31, 15), [0.0, 0.2, 0.4], [-1.0, 0.0, 1.0], indexing="ij")).reshape(6, -1).T
+    Gt = T64(g); raw = torch.zeros(N, 11, device=dev)
     with torch.no_grad():
         for j in range(N):
-            Mg = torch.zeros(len(g), 9, device=dev); Mg[:, 0] = float(s0[j]); Mg[:, 3] = Gt[:, 0]; Mg[:, 4] = Gt[:, 1]; Mg[:, 8] = Gt[:, 1]; Mg[:, 2] = Gt[:, 2]; Mg[:, 5] = Gt[:, 3]; Mg[:, 6] = 0.1
-            l = loss_of(Mg, Gt[:, 4], j); k = int(torch.argmin(l))
-            raw[j, :9] = Mg[k]; raw[j, 2] = float(np.log(np.expm1(float(Gt[k, 2]) - 0.3))); raw[j, 9] = float(np.log((float(Gt[k, 4]) + 0.02) / (0.98 - float(Gt[k, 4]))))
+            Mg = torch.zeros(len(g), 13, device=dev); Mg[:, 0] = float(s0[j]); Mg[:, 3] = Gt[:, 0]; Mg[:, 4] = Gt[:, 1]; Mg[:, 8] = Gt[:, 1]; Mg[:, 2] = Gt[:, 2]; Mg[:, 5] = Gt[:, 3]; Mg[:, 6] = 0.1; Mg[:, 12] = Gt[:, 5]
+            l = loss_of(Mg, Gt[:, 4], j) + (Gt[:, 4] / 0.3) ** 2 * 0.3; k = int(torch.argmin(l))
+            raw[j, :9] = Mg[k, :9]; raw[j, 10] = Mg[k, 12]; raw[j, 2] = float(np.log(np.expm1(float(Gt[k, 2]) - 0.3))); raw[j, 9] = float(np.log((float(Gt[k, 4]) + 0.02) / (0.98 - float(Gt[k, 4]))))
     raw.requires_grad_(True); opt = torch.optim.Adam([raw], lr=0.03)
     def marks(raw):
-        M = raw[:, :9].clone(); M[:, 2] = Fn.softplus(raw[:, 2]) + 0.3; M[:, 6] = 0.1; M[:, 7] = 0.8; return M
+        M = torch.cat([raw[:, :9], torch.full((N, 1), 0.5, device=dev), torch.zeros(N, 2, device=dev), raw[:, 10:11]], 1).clone()
+        M[:, 2] = Fn.softplus(raw[:, 2]) + 0.3; M[:, 6] = 0.1; M[:, 7] = 0.8; return M
     for it in range(iters):
         opt.zero_grad(); M = marks(raw); f0 = torch.sigmoid(raw[:, 9])
         # smoothness / plausibility: root offset sd 0.5 mm; curl prior: |k| < 25 deg/mm softly, k0 ~ k1 (sd 10)
-        loss = loss_of(M, f0).mean() + ((M[:, 1] / 0.5) ** 2).mean() * 0.1 + (((M[:, 4] - M[:, 8]) / 10.0) ** 2).mean() * 0.1
+        # the visible strand should start near the root (f0 small: sd 0.3); dv prior sd 0.6 mm; curl prior: curls UP (k >= -1, soft)
+        loss = (loss_of(M, f0).mean() + ((M[:, 1] / 0.5) ** 2).mean() * 0.1 + (((M[:, 4] - M[:, 8]) / 10.0) ** 2).mean() * 0.1 + ((f0 / 0.3) ** 2).mean() * 0.3
+                + ((M[:, 12] / 0.6) ** 2).mean() * 0.1 + (Fn.relu(-1 - M[:, 4]) ** 2 + Fn.relu(-1 - M[:, 8]) ** 2).mean())
         loss.backward(); opt.step()
     with torch.no_grad():
         M = marks(raw); f0 = torch.sigmoid(raw[:, 9]); q = f0[:, None] + (1 - f0[:, None]) * torch.linspace(0, 1, Qn, device=dev)[None]; P = curve_at(RL, M, q)
