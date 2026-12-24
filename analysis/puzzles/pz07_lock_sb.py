@@ -34,7 +34,7 @@ def session(sub, eye, method, rng):
         scal = dict(pupil_size=100 * (size / np.nanmean(size) - 1), pupil_cx=Cc[:, 0], pupil_cy=Cc[:, 1], limbus_R=100 * (lc[:, 2] / np.nanmean(lc[:, 2]) - 1), limbus_cx=lc[:, 0], limbus_cy=lc[:, 1],
                     gT_x=gl[:, 0], gT_y=gl[:, 1], gN_x=gl[:, 2], gN_y=gl[:, 3], glint_sep=100 * (sep / np.nanmean(sep) - 1), gmid_limb_x=(gl[:, 0] + gl[:, 2]) / 2 - lc[:, 0],
                     gmid_limb_y=(gl[:, 1] + gl[:, 3]) / 2 - lc[:, 1], lid=ch['lid'][:n], defect_x=np.nanmean(df[:, 0::3], 1), defect_y=np.nanmean(df[:, 1::3], 1),
-                    HR=gap_interp(D['rr_t'], D['hr'], x) if D else np.full(n, np.nan), SBP=gap_interp(D['bp_t'], D['sbp'], x, maxgap=5.0) if D else np.full(n, np.nan))
+                    HR=gap_interp(D['rr_t'], D['hr'], x) if D else np.full(n, np.nan), MAP=gap_interp(D['bp_t'], D['map'], x, maxgap=5.0) if D else np.full(n, np.nan))
         chans = {k: [] for k in ['pupil_shape', 'pupilLAT_shape', 'pupilL_shape', 'limbus_shape'] + list(scal)}
         for c0 in np.arange(a0, a1 - CHUNK + 1e-9, CHUNK):
             w = (x >= c0) & (x < c0 + CHUNK)

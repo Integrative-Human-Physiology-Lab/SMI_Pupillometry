@@ -1,6 +1,6 @@
 """Puzzle 7 summary: Stouffer z of every channel under every variant (group_*.csv), phase relations, and the figure.
 Phase relations (per session, preferred phase = angle of A; for shape the dominant coefficient): circular difference pupil-shape vs
-HR, SBP, nasal-glint y, pupil centre y; Rayleigh test of the differences across sessions (consistent lag -> common drive).
+HR, MAP, nasal-glint y, pupil centre y; Rayleigh test of the differences across sessions (consistent lag -> common drive).
 -> PUZZLES/p7/summary.md, fig/P7_channels.png"""
 import os, glob, numpy as np, pandas as pd
 import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
@@ -13,16 +13,16 @@ for f in sorted(glob.glob(P + "group_*.csv")) + sorted(glob.glob(P + "groupSB_*.
     g = pd.read_csv(f); tag = os.path.basename(f)[:-4]
     for _, r in g.iterrows(): rows.append(dict(variant=tag, block=r.get('block', 'rest windows'), channel=r['channel'], n=int(r['n']), n_p05=int(r['n_p05']), z=r['stouffer_z'], amp=r['mean_stat'], null=r['mean_null_med']))
 T = pd.DataFrame(rows); T.to_csv(P + "summary_all.csv", index=False)
-KEY = ['pupil_shape', 'pupilLAT_shape', 'limbus_shape', 'pupil_size', 'pupil_cy', 'gN_y', 'gT_y', 'glint_sep', 'limbus_R', 'defect_x', 'defect_y', 'HR', 'SBP']
+KEY = ['pupil_shape', 'pupilLAT_shape', 'limbus_shape', 'pupil_size', 'pupil_cy', 'gN_y', 'gT_y', 'glint_sep', 'limbus_R', 'defect_x', 'defect_y', 'HR', 'MAP']
 piv = T[T.channel.isin(KEY)].pivot_table(index=['variant', 'block'], columns='channel', values='z').reindex(columns=KEY)
 md = ["# Puzzle 7 channel summary (Stouffer z; one-sided, surrogate p per session)", "", piv.round(2).to_markdown(), ""]
 # phases
 L = pd.read_csv(P + "lock_LEFT_gradient.csv"); ph = L.pivot_table(index='subject', columns='channel', values='phase_deg')
 md.append("## Phase of the pupil-shape lock relative to other channels (LEFT gradient, p09; per-session differences, Rayleigh)")
-for c in ['HR', 'SBP', 'gN_y', 'gT_y', 'pupil_cy', 'pupil_size']:
+for c in ['HR', 'MAP', 'gN_y', 'gT_y', 'pupil_cy', 'pupil_size']:
     if c in ph and 'pupil_shape' in ph:
         d = (ph['pupil_shape'] - ph[c]).dropna(); R, mu, p = rayleigh(d); md.append("- shape - %s: mean %+.0f deg, R %.2f, p %.3f (n %d)" % (c, mu, R, p, len(d)))
-for c in ['HR', 'SBP', 'gN_y', 'pupil_size']:
+for c in ['HR', 'MAP', 'gN_y', 'pupil_size']:
     if c in ph: R, mu, p = rayleigh(ph[c].dropna()); md.append("- %s preferred phase across sessions: %+.0f deg, R %.2f, p %.3f" % (c, mu, R, p))
 open(P + "summary.md", "w", encoding="utf-8").write("\n".join(md)); print("\n".join(md))
 # figure
@@ -38,7 +38,8 @@ for i, c in enumerate(['pupil_shape', 'pupilLAT_shape', 'limbus_shape', 'glint_s
 ax.set_xticks(range(6)); ax.set_xticklabels(['pupil k>=2', 'pupil lateral', 'limbus k>=2', 'glint sep', 'nasal glint y', 'defect y'], rotation=30, fontsize=8)
 ax.set_ylabel('amplitude / null median (grey: null 95 %; red: session p < .05)'); ax.set_title('Per session, against its own surrogate null')
 ax = fig.add_subplot(1, 3, 3, projection='polar')
-for c, col in (('pupil_shape', 'C3'), ('gN_y', 'C0'), ('HR', 'C2'), ('SBP', 'C1')):
-    if c in ph: a = np.radians(ph[c].dropna().values); ax.scatter(a, np.ones(len(a)) * {'pupil_shape': 1, 'gN_y': 0.8, 'HR': 0.6, 'SBP': 0.4}[c], c=col, label=c, s=30)
+for c, col in (('pupil_shape', 'C3'), ('gN_y', 'C0'), ('HR', 'C2'), ('MAP', 'C1')):
+    if c in ph: a = np.radians(ph[c].dropna().values); ax.scatter(a, np.ones(len(a)) * {'pupil_shape': 1, 'gN_y': 0.8, 'HR': 0.6, 'MAP': 0.4}[c], c=col, label=c, s=30)
 ax.set_rticks([]); ax.legend(fontsize=8, loc='lower left', bbox_to_anchor=(-0.1, -0.15)); ax.set_title('preferred respiratory phase per session\n(0 = end-inspiration, PHYSIO convention)', fontsize=9)
-fig.tight_layout(); fig.savefig(OUT + "fig/P7_channels.png", dpi=110); print("fig ok")
+fig.text(0.01, 0.005, 'HR from R-R intervals (ECG; Finometer pulse intervals in KC rec0 and ML rec6-7, where the ECG was unusable). MAP = per-beat mean arterial pressure from the Finometer finger-pressure waveform: the mean of the waveform from one beat\'s foot to the next beat\'s foot (PHYSIO p02_beats.bp_beats; not the empty LabChart MAP channel), interpolated to the video frame times. Both are positive controls for the breathing phase.', fontsize=8, wrap=True)
+fig.tight_layout(rect=(0, 0.03, 1, 1)); fig.savefig(OUT + "fig/P7_channels.png", dpi=110); print("fig ok")

@@ -10,7 +10,7 @@ detector pupil centre removed, exactly p09):
              horizontal: the lids hide the limbus top and bottom), >= 60 angles; pupil@L uses the same lateral, limbus-valid angles
 Scalar channels (per trial demeaned, no gaze regression; px unless noted): pupil size (%), pupil centre x/y, limbus R (%), limbus
 centre x/y, glint T x/y, N x/y, glint separation (%), glint midpoint - limbus centre x/y, upper-lid height, sensor-defect centroid x/y
-(mean of 6 image-fixed blobs), HR (bpm) and SBP (mmHg) interpolated to the frame times (beats from PHYSIO).
+(mean of 6 image-fixed blobs), HR (bpm) and MAP (mmHg; per beat, the mean of the Finometer waveform from the beat's foot to the next beat's foot, PHYSIO p02_beats.bp_beats) interpolated to the frame times.
 Per session: A = mean(c e^{i phi}); amplitude a = 2|A| (the sinusoid's amplitude; peak-to-peak = 2a); M = 2 x 100 x RMS_theta|sum A_c
 basis_c| (% radius, = p09). Null: NS surrogates, an independent U(0, 2pi) phase offset per trial; p one-sided; group Stouffer z.
 Also returned: the preferred phase of each channel (angle of A; for shape the dominant coefficient), for the phase comparisons.
@@ -63,7 +63,7 @@ def session(sub, eye, method, phd, shift, rng):
     if not (os.path.exists(fw) and os.path.exists(fc) and os.path.exists(pz)): return None
     W = np.load(fw, allow_pickle=True).item(); CH = np.load(fc, allow_pickle=True).item(); Z = np.load(pz); beats = {}
     chans = {k: [] for k in ['pupil_shape', 'pupilLAT_shape', 'pupilL_shape', 'limbus_shape', 'pupil_size', 'pupil_cx', 'pupil_cy', 'limbus_R', 'limbus_cx', 'limbus_cy', 'gT_x', 'gT_y', 'gN_x', 'gN_y',
-                             'glint_sep', 'glint_angle', 'gmid_limb_x', 'gmid_limb_y', 'lid', 'defect_x', 'defect_y', 'HR', 'SBP']}
+                             'glint_sep', 'glint_angle', 'gmid_limb_x', 'gmid_limb_y', 'lid', 'defect_x', 'defect_y', 'HR', 'MAP']}
     cen = {k: [] for k in ('pupil_shape', 'pupilL_shape', 'limbus_shape')}
     for cond, v in W.items():
         if cond not in LABELS or cond not in CH: continue
@@ -90,13 +90,13 @@ def session(sub, eye, method, phd, shift, rng):
         gl = ch['glint']; df = ch['defect']
         if rec not in beats: beats[rec] = load(sub, rec)
         D = beats[rec]
-        hr = gap_interp(D['rr_t'], D['hr'], x) if D is not None else np.full(n, np.nan); sbp = gap_interp(D['bp_t'], D['sbp'], x, maxgap=5.0) if D is not None else np.full(n, np.nan)
+        hr = gap_interp(D['rr_t'], D['hr'], x) if D is not None else np.full(n, np.nan); mapv = gap_interp(D['bp_t'], D['map'], x, maxgap=5.0) if D is not None else np.full(n, np.nan)
         sc = dict(pupil_size=100 * (size / np.nanmean(size[w]) - 1), pupil_cx=Cc[:, 0], pupil_cy=Cc[:, 1], limbus_R=100 * (lc[:n, 2] / np.nanmean(lc[:n, 2][w]) - 1),
                   limbus_cx=lc[:n, 0], limbus_cy=lc[:n, 1], gT_x=gl[:n, 0], gT_y=gl[:n, 1], gN_x=gl[:n, 2], gN_y=gl[:n, 3],
                   glint_sep=100 * (np.hypot(gl[:n, 2] - gl[:n, 0], gl[:n, 3] - gl[:n, 1]) / np.nanmean(np.hypot(gl[:n, 2] - gl[:n, 0], gl[:n, 3] - gl[:n, 1])[w]) - 1),
                   gmid_limb_x=(gl[:n, 0] + gl[:n, 2]) / 2 - lc[:n, 0], gmid_limb_y=(gl[:n, 1] + gl[:n, 3]) / 2 - lc[:n, 1], lid=ch['lid'][:n],
                   glint_angle=np.degrees(np.arctan2(gl[:n, 3] - gl[:n, 1], gl[:n, 2] - gl[:n, 0])),
-                  defect_x=np.nanmean(df[:n, 0::3], 1), defect_y=np.nanmean(df[:n, 1::3], 1), HR=hr, SBP=sbp)
+                  defect_x=np.nanmean(df[:n, 0::3], 1), defect_y=np.nanmean(df[:n, 1::3], 1), HR=hr, MAP=mapv)
         for k, s in sc.items():
             ok = w & np.isfinite(s) & np.isfinite(phf)
             if k.startswith('glint') or k.startswith('g'):   # glint outliers (wrong component): > 5 MAD from the trial median
