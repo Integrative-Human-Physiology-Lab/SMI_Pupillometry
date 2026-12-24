@@ -321,5 +321,75 @@ def inventory(z, J, cell=24):
               ["clump lash count = residual darkening / one lash's darkening (0.4 darkness x ~60 grey contrast x 5 px width per row x 24 rows x 0.5 overlap): a rough estimate"])
     return E, tab
 
+
+# ------------------------------------------------------------------------------------------------ step (ii-c): clumps
+def step2c(sub="main"):
+    d = DA.OUT + f"step2c/{sub}/"; z = np.load(d + "clump.npz"); J = json.load(open(d + "clump.json")); res = J["results"]; moves = json.load(open(d + "moves.json"))
+    obs = z["obs"]; mask = z["mask"] > 0; oz = np.load(DA.OUT + "orient/orient.npz"); th = oz[f"theta_{DA.F531}"][:obs.shape[0]]; cf = oz[f"conf_{DA.F531}"][:obs.shape[0]]
+    alone = u8(14 + 241 * (0.5 * z["T_m"] + float(z["l_m"]) * (1 - z["T_m"])) ** 0.45)
+    START2 = ("START: the 88 detector v6.1 strands (single lashes, smooth fits) + CLUMPS born by the model itself from the missed-lash map (ridge-filtered dark residual, "
+              "grouped by proximity + the GH Gabor orientation field); Valentin's SANITY features are NOT used (held-out check only)")
+    METH2 = ("RENDER: 3D tubes in the Unity rig (nvdiffrast), MEASURED optics 81.7 mm / 0.5 mm / PSF 1.06 px; BACKGROUND: lash-free from 31 OTHER frames (motion), "
+             "lash-like leftovers -> local upper envelope; LOSS: photometric + Gaussian Haircut or_loss vs its Gabor orientation map; births / deaths of whole clumps on f531 only")
+    origin = z["origin"]; px = z["px_model"]; isc = np.array([o.startswith("clump") for o in origin])
+    def orient_panel(sl):
+        """orientation field (GH map, confident pixels) as short ticks + the clump guides (orange) + single strands (cyan)"""
+        o = bgr(zoom(u8(obs[sl]), 4)).copy(); y0, x0 = sl[0].start, sl[1].start; hh, ww = obs[sl].shape
+        for yy in range(4, hh, 8):
+            for xx in range(4, ww, 8):
+                if not mask[y0 + yy, x0 + xx] or cf[y0 + yy, x0 + xx] > np.percentile(cf[mask], 40): continue
+                a = th[y0 + yy, x0 + xx]; c = np.array([xx, yy]) * 4 + 2; e = 10 * np.array([np.cos(a), np.sin(a)])
+                cv2.line(o, tuple((c - e).astype(int)), tuple((c + e).astype(int)), (120, 255, 120), 1, cv2.LINE_AA)
+        for q in z["guides_px"]: cv2.polylines(o, [np.round((q - [x0, y0]) * 4 + 2).astype(np.int32)], False, (0, 160, 255), 2, cv2.LINE_AA)
+        return o
+    CR = json.load(open("D:/Komisaruk_Lab/Iris Study/SHADER_RENDER/crops.json"))["rows"]; rows = []
+    for nm in ("temporal", "nasal", "central"):
+        c = CR[nm]; sl = (slice(c["y0"], c["y0"] + c["h"]), slice(c["x0"], c["x0"] + c["w"]))
+        pans = [label(bgr(zoom(u8(obs[sl]), 4)), ["RAW (nothing drawn)"]), label(orient_panel(sl), ["orientation field (GH Gabor map, green) + clump GUIDES (orange)"]),
+                label(bgr(zoom(alone[sl], 4)), ["lashes alone (singles + clump children)"]), label(bgr(zoom(u8(z["p_m"][sl]), 4)), ["CLUMP MODEL render"]),
+                label(bgr(zoom(diff(obs[sl], z["p_m"][sl]), 4)), ["raw - model (128 + 2x)"])]
+        k = DA.THIRD_NAMES.index(nm)
+        rows.append(label(hstack_pad(pans), [f"{nm.upper()} (SHADER crop x {c['x0']} y {c['y0']}), x4 nearest. rms f531 | held-out mean: model {res['model']['train'][k]:.2f} | {np.mean([h[k] for h in res['model']['held']]):.2f}   "
+                                              f"detector best {res['det_best']['train'][k]:.2f} | {np.mean([h[k] for h in res['det_best']['held']]):.2f}   NO LASHES {res['none']['train'][k]:.2f} | {np.mean([h[k] for h in res['none']['held']]):.2f}"], col=(120, 255, 120)))
+    ms = J["moves_summary"]
+    head = ["A x4 (step ii-c): Valentin's CLUMP model on f531"] + wrap(START2) + wrap(METH2) + [
+        f"clumps kept {J['n_clumps']}; lashes per third (T / C / N) {J['lashes_per_third']} (prior expectation {J['lambda_prior']}); births per third: " +
+        "; ".join(f"{t}: proposed {v['proposed']}, accepted {v['accepted']}, deaths {v['deaths']}, rejected by data {v['rejected_by']['data']} / count prior {v['rejected_by']['count prior']} / shape {v['rejected_by']['shape prior']} / lift {v['rejected_by']['lift']}" for t, v in ms.items())]
+    cv2.imwrite(REV + "A_step2c_x4.png", label(vstack_pad(rows), head))
+    # missed-lash map AFTER the clump fit (what is still missing), per third
+    r = np.nan_to_num(z["p_m"] - obs) * mask; g = cv2.GaussianBlur(r.astype(np.float32), (0, 0), 1.5)
+    dxx = cv2.Sobel(g, cv2.CV_32F, 2, 0); dyy = cv2.Sobel(g, cv2.CV_32F, 0, 2); dxy = cv2.Sobel(g, cv2.CV_32F, 1, 1); lam = 0.5 * (dxx + dyy) - np.sqrt(0.25 * (dxx - dyy) ** 2 + dxy ** 2)
+    rz = np.nan_to_num(z["p_none"] - obs) * mask; gz = cv2.GaussianBlur(rz.astype(np.float32), (0, 0), 1.5)
+    def comps(gg, ll, thr):
+        rid = (-ll > thr) & (gg > 2.0) & mask; n, lab, st, cen = cv2.connectedComponentsWithStats(rid.astype(np.uint8), 8)
+        keep = [k for k in range(1, n) if st[k, cv2.CC_STAT_AREA] >= 18]; return rid, lab, keep, cen
+    dxx0 = cv2.Sobel(gz, cv2.CV_32F, 2, 0); dyy0 = cv2.Sobel(gz, cv2.CV_32F, 0, 2); dxy0 = cv2.Sobel(gz, cv2.CV_32F, 1, 1); lam0 = 0.5 * (dxx0 + dyy0) - np.sqrt(0.25 * (dxx0 - dyy0) ** 2 + dxy0 ** 2)
+    thr = np.percentile(-lam0[mask], 96)                                   # ONE threshold (from the no-lash residual) for before / after
+    rid0, lab0, k0, c0 = comps(gz, lam0, thr); rid1, lab1, k1, c1 = comps(g, lam, thr)
+    cnt = lambda keep, cen: [int(sum(int((lab_ == k).sum()) for lab_ in [cen] for k in [] ))] if False else None
+    def cnt(keep, cen, lab_): return [int(sum(int((lab_ == k).sum()) for k in keep if DA.third_of_col(cen[k][0]) == t)) for t in range(3)]   # missed RIDGE PIXELS (length), not components (fragmentation)
+    n0, n1 = cnt(k0, c0, lab0), cnt(k1, c1, lab1)
+    ov = bgr(u8(obs)).copy()
+    for k in k1: ov[lab1 == k] = (0, 0, 255)
+    cv2.imwrite(REV + "I_missed_lash_map_step2c.png", label(vstack_pad([label(bgr(u8(obs)), ["RAW f531 band, native px, nothing drawn"]), label(ov, ["RED = raw dark strands with NO model lash (ridge-filtered raw - model, >= 18 px)"])]),
+                ["I (step ii-c): MISSED-LASH MAP after the clump fit (same ridge threshold as for the no-lash residual)",
+                 f"missed dark-strand RIDGE PIXELS (~ length in px), per third T / C / N: no lashes {n0}, after the clump model {n1}"]))
+    json.dump(dict(missed_before_no_lashes=dict(zip(DA.THIRD_NAMES, n0)), missed_after_clump_model=dict(zip(DA.THIRD_NAMES, n1)), moves_summary=ms), open(REV + "I_missed_lash_counts_step2c.json", "w"), indent=1)
+    # births report (B for this step): the biggest accepted and rejected clump births, x4 raw with the proposal
+    acc = sorted([m for m in moves if m["decision"] == "accept"], key=lambda m: -m["net"])[:6]; rej = sorted([m for m in moves if m["decision"] == "reject" and "net" in m], key=lambda m: -m["data_gain"])[:6]
+    tiles_ = []
+    for tag, lst in (("ACCEPTED", acc), ("REJECTED", rej)):
+        for m in lst:
+            P2 = np.array(m["polyline"]); cc = P2.mean(0); x0 = int(np.clip(cc[0] - 50, 0, DA.W - 100)); y0 = int(np.clip(cc[1] - 40, 0, obs.shape[0] - 80)); sl = (slice(y0, y0 + 80), slice(x0, x0 + 100))
+            o = bgr(zoom(u8(obs[sl]), 4)).copy(); cv2.polylines(o, [np.round((P2 - [x0, y0]) * 4 + 2).astype(np.int32)], False, (0, 160, 255) if tag == "ACCEPTED" else (0, 0, 255), 1, cv2.LINE_AA)
+            tiles_.append(label(hstack_pad([bgr(zoom(u8(obs[sl]), 4)), o, bgr(zoom(diff(obs[sl], z["p_m"][sl]), 4))]),
+                                [f"{tag} clump birth ({m['third']}, round {m['round']}, N {m['N']}, {m.get('source')}): data gain {m['data_gain']:+.1f}, count prior {m['count_prior']:+.1f}, shape {m['shape_prior']:+.1f} -> net {m['net']:+.1f}" + (f"  reason: {m.get('reason')}" if tag == "REJECTED" else ""),
+                                 "RAW | RAW + proposal (guide stroke from the residual) | raw - final model"]))
+    if tiles_: cv2.imwrite(REV + "B_step2c_births.png", label(vstack_pad(tiles_), ["B (step ii-c): the biggest accepted and rejected CLUMP births, x4 nearest"] + wrap(START2)))
+    # inventory + sanity with the clump model
+    zz = dict(z); zz["ev_ho"] = np.ones(len(px)); E, tab = inventory(zz, dict(tiles=J["tiles"])); cv2.imwrite(REV + "E_step2c_inventory.png", E); json.dump(tab, open(REV + "E_step2c_inventory.json", "w"), indent=1)
+    gate = sanity_gate(zz, "step2c"); cands = sanity_candidates(zz, "step2c"); NM, _ = near_metrics(dict(zz, p_dd=z["p_db"], ho_det_default=z["ho_det_best"]), J)
+    json.dump(NM, open(REV + "step2c_near_lash_rms.json", "w"), indent=1); print("missed before/after", n0, n1, "sanity", gate, "near", NM)
+
 if __name__ == "__main__":
-    {"step1": step1, "step2": step2}[sys.argv[1]](*sys.argv[2:])
+    {"step1": step1, "step2": step2, "step2c": step2c}[sys.argv[1]](*sys.argv[2:])

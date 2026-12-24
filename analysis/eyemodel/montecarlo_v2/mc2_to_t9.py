@@ -12,11 +12,12 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import mc_geom as MG
 T9 = "D:/Komisaruk_Lab/Iris Study/BENCHMARK/T9_cuda_tools/"
 def main():
-    d = sys.argv[1].rstrip("/") + "/"; z = np.load(d + "fit1.npz"); tmpl = np.load(T9 + "gh/det_frozen.npz", allow_pickle=True)
+    d = sys.argv[1].rstrip("/") + "/"; z = np.load(d + ("clump.npz" if os.path.exists(d + "clump.npz") else "fit1.npz")); tmpl = np.load(T9 + "gh/det_frozen.npz", allow_pickle=True)
     A = MG.anchors(); RL = MG.RootLine(A)
-    with torch.no_grad():
-        P, wv = MG.lash_curves(RL, torch.tensor(z["marks"], dtype=torch.float32))
-    P = P.numpy().astype(np.float64); c = np.r_[0, 0]
+    if "P3" in z.files: P = z["P3"].astype(np.float64)                          # clump model: the strands themselves (singles + children)
+    else:
+        with torch.no_grad(): P, wv = MG.lash_curves(RL, torch.tensor(z["marks"], dtype=torch.float32))
+        P = P.numpy().astype(np.float64)
     out = []
     for p in P:
         s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]; q = np.linspace(0, s[-1], 17)
@@ -25,8 +26,8 @@ def main():
     M = np.load("D:/Komisaruk_Lab/Iris Study/LASH_MATCH/closure/O_ref.npz")["M_f531_to_O"]; rx0 = np.radians(-float(M[1, 2]) / 15.5)
     cs, sn = np.cos(rx0), np.sin(rx0); R = np.array([[1, 0, 0], [0, cs, -sn], [0, sn, cs]]); pts = (out @ R).astype(np.float32)
     keep = {k: tmpl[k] for k in tmpl.files if k not in ("pts", "thick", "opac", "ids", "extra", "l_lash", "note", "args", "log")}
-    np.savez_compressed(d + "t9_mc2.npz", pts=pts, thick=(z["w"] / np.sqrt(12)).astype(np.float32), opac=np.clip(z["rho"], 1e-4, 0.999).astype(np.float32),
-                        ids=np.array([str(i)[:5] for i in z["ids"]]), extra=np.zeros(len(pts), bool), l_lash=float(z["l_m"]), log=np.zeros((1, 2)),
+    np.savez_compressed(d + "t9_mc2.npz", pts=pts, thick=((z["w"] if "w" in z.files else np.full(len(pts), 0.09)) / np.sqrt(12)).astype(np.float32), opac=np.clip(z["rho"], 1e-4, 0.999).astype(np.float32),
+                        ids=np.array([f"M{i:04d}" for i in range(len(pts))]), extra=np.zeros(len(pts), bool), l_lash=float(z["l_m"]), log=np.zeros((1, 2)),
                         note=np.array("montecarlo_v2 step (ii): 88 detector-started smooth 3D lashes fitted on f531 alone in the Unity-rig renderer"),
                         args=np.array(d), **keep)
     code = T9 + "code/"
