@@ -87,7 +87,7 @@ class ViewSet:
         lo = (q.amin((2, 3)) - r).floor() + PAD; hi = (q.amax((2, 3)) + r).ceil() + PAD
         lo = lo.clamp(0, None); hi = torch.minimum(hi, torch.tensor([s.Wp - 1.0, s.Hp - 1.0], device=q.device))
         return lo, hi
-    def alpha_patch(s, g, org, Ph, Pw, vidx=None, max_elems=40_000_000):
+    def alpha_patch(s, g, org, Ph, Pw, vidx=None, max_elems=10_000_000):
         """alpha (N, V, Ph, Pw) of each lash on the patch grid with origin org (V, 2) (padded half px x0, y0); views processed in chunks
         so that the per-segment distance tensors stay below max_elems elements (GPU memory)"""
         N, V, S_, K = g[0].shape[:4]

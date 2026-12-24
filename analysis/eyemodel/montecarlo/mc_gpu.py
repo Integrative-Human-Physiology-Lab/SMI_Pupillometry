@@ -22,8 +22,8 @@ def acquire():
                 fd = os.open(LOCK, os.O_CREAT | os.O_EXCL | os.O_WRONLY); os.write(fd, f"{NAME} pid {os.getpid()} {datetime.datetime.now()}\n".encode()); os.close(fd)
                 atexit.register(release)
                 if window_open(): release(); continue
-                import torch; torch.cuda.set_per_process_memory_fraction(min(1.0, 2048 / (torch.cuda.get_device_properties(0).total_memory / 2 ** 20)))
-                print("GPU lock taken (VRAM cap 2 GB)", flush=True); return
+                import torch; torch.cuda.set_per_process_memory_fraction(0.25)      # hard cap ~2 GB on the 8 GB display GPU
+                print("GPU lock taken (VRAM cap: memory fraction 0.25)", flush=True); return
             except FileExistsError: pass
         held = open(LOCK).read().strip() if os.path.exists(LOCK) else ""
         if int(time.time()) % 60 < 3: print(f"{time.strftime('%X')} waiting for GPU: lock '{held}'", flush=True)
@@ -32,3 +32,16 @@ def release():
     try:
         if os.path.exists(LOCK) and f"pid {os.getpid()}" in open(LOCK).read(): os.remove(LOCK)
     except OSError: pass
+
+def guard(tag="", min_free_mb=2560, log=None):
+    """call between rounds: empty the cache, log this round's PEAK allocated VRAM, and back off while the GPU has < 2.5 GB free
+    (coordinator rule 2026-12-23 22:3x). Returns the round's peak in MiB."""
+    import torch
+    if not torch.cuda.is_available() or os.environ.get("CUDA_VISIBLE_DEVICES") == "-1": return 0.0
+    peak = torch.cuda.max_memory_allocated() / 2 ** 20; torch.cuda.reset_peak_memory_stats(); torch.cuda.empty_cache()
+    while True:
+        free = torch.cuda.mem_get_info()[0] / 2 ** 20
+        if free >= min_free_mb: break
+        msg = f"{time.strftime('%X')} VRAM guard {tag}: only {free:.0f} MiB free (< {min_free_mb}); backing off 20 s"
+        (log or print)(msg); time.sleep(20); torch.cuda.empty_cache()
+    return peak

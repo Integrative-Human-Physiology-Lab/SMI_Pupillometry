@@ -46,7 +46,9 @@ def main():
     def neigh_last(pl):
         return pl[-1] if pl else None
     t0 = time.time()
+    peaks = []
     for k in steps:
+        peaks.append(mc_gpu.guard(f"step {k}", log=log))
         s0, s1 = edges[k], edges[k + 1]; th = St.third(0.5 * (s0 + s1)); lam = RJ.M_DENS[th] * ds; na = int(((a_s >= s0) & (a_s < s1)).sum())
         pn = np.array([math.exp(-lam) * lam ** (na + n) / math.factorial(na + n) for n in range(4)]); pn /= pn.sum()
         new_logw = np.zeros(P); chosen = []
@@ -96,7 +98,7 @@ def main():
             u = (rng.random() + np.arange(P)) / P; idx = np.searchsorted(np.cumsum(wn), u).clip(0, P - 1)
             parts = [list(parts[i]) for i in idx]; logw = np.zeros(P)
         if k % 5 == 0 or k == steps[-1]:
-            cnt = np.mean([len(pp) for pp in parts]); log(f"step s {s0:.1f}-{s1:.1f} mm (third {th}, anchors {na}): ESS {ess:.1f}, mean new lashes so far {cnt:.1f} ({time.time() - t0:.0f} s)")
+            cnt = np.mean([len(pp) for pp in parts]); log(f"step s {s0:.1f}-{s1:.1f} mm (third {th}, anchors {na}): ESS {ess:.1f}, mean new lashes so far {cnt:.1f} ({time.time() - t0:.0f} s; peak VRAM {max(peaks):.0f} MiB)")
         # for the 'nt' direction the last placed lash in sweep order is the FIRST of the list
         if direc == "nt":
             for p in range(P): parts[p] = parts[p]

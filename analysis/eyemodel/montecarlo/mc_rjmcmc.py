@@ -346,7 +346,7 @@ def run(group, seed, outdir, n_anneal=300, n_sample=600, T0=30.0, views=None, in
     S.refresh_r(); trace = []; saved = []; n_total = n_anneal + n_sample
     for sw in range(n_total):
         S.T = max(1.0, T0 * (1.0 / T0) ** (sw / max(1, n_anneal - 1))) if sw < n_anneal else 1.0
-        nm = max(60, len(S.M)); ts = time.time()
+        peak = mc_gpu.guard(f"sweep {sw}", log=log); nm = max(60, len(S.M)); ts = time.time()
         for _ in range(nm): S.step_one()
         S.hyper()
         if sw < n_anneal and sw % 10 == 9:                                        # adapt local steps (burn-in only) and refresh r(s)
@@ -356,11 +356,11 @@ def run(group, seed, outdir, n_anneal=300, n_sample=600, T0=30.0, views=None, in
         if sw % 50 == 49: VS.rebuild(RL, T64(np.array(S.M))); ll_new = VS.total_ll(); drift = ll_new - S.ll; S.ll = ll_new
         else: drift = 0.0
         c = S.counts(); ty = np.bincount(np.round(np.array(S.M)[:, 11]).astype(int), minlength=len(PI_TYPE)).tolist() if S.M else [0] * len(PI_TYPE)
-        trace.append(dict(sweep=sw, T=S.T, ll=S.ll, n=len(S.M), third=c, types=ty, lam=S.lam.tolist(), mu={k: (np.round(v, 3).tolist() if np.ndim(v) else round(float(v), 4)) for k, v in S.mu.items()}))
+        trace.append(dict(sweep=sw, T=S.T, ll=S.ll, n=len(S.M), third=c, types=ty, peak_vram_mib_prev_round=round(peak, 1), lam=S.lam.tolist(), mu={k: (np.round(v, 3).tolist() if np.ndim(v) else round(float(v), 4)) for k, v in S.mu.items()}))
         if sw >= n_anneal and (sw - n_anneal) % 5 == 0: saved.append(dict(sweep=sw, marks=np.array(S.M).tolist(), anchor=list(S.anchor), ll=S.ll))
         if sw % 10 == 0 or sw == n_total - 1:
             acc = {k: f"{S.acc.get(k, 0)}/{S.tries.get(k, 0)}" for k in sorted(S.tries)}
-            log(f"sweep {sw} T {S.T:.2f} ll {S.ll:.1f} n {len(S.M)} thirds {c} lam {np.round(S.lam, 2).tolist()} muL {np.round(S.mu['L'], 2).tolist()} drift {drift:.2f} ({time.time() - ts:.1f}s/sweep) acc {acc}")
+            log(f"sweep {sw} T {S.T:.2f} ll {S.ll:.1f} n {len(S.M)} thirds {c} lam {np.round(S.lam, 2).tolist()} muL {np.round(S.mu['L'], 2).tolist()} drift {drift:.2f} ({time.time() - ts:.1f}s/sweep) peakVRAM(prev round) {peak:.0f} MiB acc {acc}")
             json.dump(dict(group=group, seed=seed, views=names, sigma_n=VS.sigma_n, ll_scale=VS.ll_scale, corr_area=ca, trace=trace), open(outdir + "/trace.json", "w"))
             json.dump(dict(samples=saved, root_length=RL.length, third_bounds=RL.third_bounds, third_len=RL.third_len), open(outdir + "/samples.json", "w"))
     post = [t for t in trace if t["sweep"] >= n_anneal]

@@ -84,9 +84,9 @@ def main():
                 z = np.load(f); X0, X1, Y0, Y1 = [int(v) for v in z["box"]]; obs = z["obs"].astype(np.float32); m = z["mask"]
                 vn = f"{rid}_t{t:02d}"
                 if not os.path.exists(MV.OUTV + vn + ".npz"): continue
-                v = MV.load_view(vn); pr = Pred(v, RL); t0 = time.time()
+                peak = mc_gpu.guard(key); v = MV.load_view(vn); pr = Pred(v, RL); t0 = time.time()
                 sc = score_frame(pr, fns, obs, m, (X0, X1, Y0, Y1)); sc["K4"] = fs_corr(z["pred"].astype(np.float32), obs, m)
-                sc["speed"] = float(v["speed"]); res[key] = sc
+                sc["speed"] = float(v["speed"]); sc["peak_vram_mib_prev"] = peak; res[key] = sc
                 print(key, "speed %.2f" % v["speed"], {k: round(x, 3) for k, x in sc.items() if isinstance(x, float)}, "%.0f s" % (time.time() - t0), flush=True)
                 json.dump(res, open(run + "/heldout.json", "w"), indent=1)
     # (2) the other group's closure views
@@ -95,7 +95,7 @@ def main():
         if not (vn.startswith("C1_") or vn.startswith("C2_")) or vn in res: continue
         v = MV.load_view(vn)
         if "mask" not in v: continue
-        pr = Pred(v, RL); obs = MV.load_view(vn)["obs"]; t0 = time.time()
+        mc_gpu.guard(vn); pr = Pred(v, RL); obs = MV.load_view(vn)["obs"]; t0 = time.time()
         full_obs = up(obs); m = (up(v["mask"]) > 0.5).astype(np.float32)
         sc = score_frame(pr, fns, full_obs, m, (0, MG.WPIC, 0, MG.HPIC)); sc["kind"] = v["kind"]; res[vn] = sc
         print(vn, {k: round(x, 3) for k, x in sc.items() if isinstance(x, float)}, "%.0f s" % (time.time() - t0), flush=True)
