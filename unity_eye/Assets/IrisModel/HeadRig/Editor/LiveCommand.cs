@@ -27,6 +27,7 @@
 //   RIG REFIT DEMO (RigRefitDemo.cs; menu IrisStudy/Rig refit demo): rig_refit on|off|info (BN f531: refit LEDs, camera, eye pose, plate;
 //   off restores the previous state)   mirror_leds on|off (the refit demo's mirror-image LEDs while it is on, else MirrorGlintDemo's)
 //   cornea bn|scan|info  (BnCornea.cs; menu IrisStudy/Cornea): BN's own fitted anterior cornea vs the imported scan (080187a6d4be)
+//   look_fix probe|info|glaze a|pupil rad|limbus on|off [c h inner]|glints face|sphere|reflections on|off [names]|all on|off (LookFixes.cs, UNITY_HELP/look_fixes.md)
 using System;
 using System.IO;
 using System.Linq;
@@ -270,6 +271,7 @@ public static class LiveCommand
             case "mirror_leds": return RigRefitDemo.IsOn() ? RigRefitDemo.SetImages(On(0)) : MirrorGlintDemo.SetImages(On(0));
             case "rig_refit": return RigRefitDemo.Command(A(0), a.Skip(1).ToArray());
             case "cornea": return BnCornea.Command(A(0));
+            case "look_fix": return LookFixes.Command(A(0), a.Skip(1).ToArray());
             case "pt_shot":
             {   // path-traced shot of the VirtualCam accumulated like LashMultiFrameJob.ShotPT (recording API, [arg0 = 64] samples)
                 // -> _live/pt_shot.png [arg1 x arg2 = 1451 x 1080]; path tracing must already be on (set_path_tracing / pt_cornea)

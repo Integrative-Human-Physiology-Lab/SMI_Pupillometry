@@ -74,6 +74,7 @@ public static class AnatomicalEye
             scl.sharedMesh = ScleraShell(scl.transform, st.eye, st.irisR, 7.89f, -0.23f, out _, st.eye.Find("ScanEye") != null ? ShadowMatchJob.DefaultLimbusDepth : -1f);
             var sr = scl.GetComponent<MeshRenderer>(); if (sr != null && sr.sharedMaterial != null) { var sm = new Material(sr.sharedMaterial); sm.SetFloat("_DoubleSidedEnable", 1f); UnityEngine.Rendering.HighDefinition.HDMaterial.ValidateMaterial(sm); sr.sharedMaterial = sm; }
         }
+        LookFixes.ApplyPreview(st);   // 2026-12-24: clear glaze (no diffuse veil), pupil fundus return, limbal zone (UNITY_HELP/look_fixes.md)
         SceneView.RepaintAll();
     }
     static Texture2D Brightened(Texture2D src, float targetMean)
