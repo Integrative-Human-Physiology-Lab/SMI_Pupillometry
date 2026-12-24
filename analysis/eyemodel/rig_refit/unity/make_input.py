@@ -19,12 +19,23 @@ its energy in about its true size; the direct LEDs keep the scene's 0.5 mm (lash
 
 import json, numpy as np
 OUT = "D:/Komisaruk_Lab/Iris Study/RIG_REFIT/UNITY_CHECK/"
-p = json.load(open(OUT + "predict_f531.json")); s = p["solutions"]["limbus+T+N"]; cam = p["camera"]
+import sys
+# emitter roles (emitter_size.py): diffuse + shadow light = the physical LED radius (<= 0.76 mm from the unsaturated medium glint; 0.5 kept);
+# specular-only twin radius GLINT_R (temporal, nasal) = render calibration of HDRP's glint footprint to the real saturated footprint
+# (glint_look.py: nasal 0.2 mm -> 375 vs 368 px; temporal: HDRP's footprint peaks at 551 px at 0.33 mm (real 824): the closest it gets)
+LED_R = 0.5; GLINT_R = [float(v) for v in sys.argv[1].split(',')] if len(sys.argv) > 1 else [0.33, 0.2]   # temporal, nasal
+import os
+BN = os.environ.get("RR_CORNEA_BN")   # path of a CORNEA_BN fit json -> f531 pose solved with BN's cornea (predict_f531_bn.json) + cornea_bn_input.json
+p = json.load(open(OUT + ("predict_f531_bn.json" if BN else "predict_f531.json"))); s = p["solutions"]["limbus+T+N"]; cam = p["camera"]
+if BN:
+    cj = json.load(open(BN)); c_ = cj["cornea"]
+    json.dump(dict(Rx=c_["Rx"], Ry=c_["Ry"], Q=c_["Q"], hMax=-1, source="BN's cornea from BN_070622_L glints (" + os.path.basename(BN) + ", rig_refit/cornea_fit.py)"),
+              open("D:/Komisaruk_Lab/Iris Study/UNITY_VIEW2/cornea_bn_input.json", "w"), indent=1)
 ax, ay = s["gaze_deg"]
 inp = dict(source="RIG_REFIT PROPOSED_RIG_ALL.json (LEFT unit, BN_070622_L pose) + UNITY_CHECK/predict_f531.json (f531 eye pose, plate D 20 mm); analysis/eyemodel/rig_refit/unity/make_input.py",
            camPos=cam["C0"], camFwd=cam["FW"], camUp=cam["UP"], camVfov=cam["vfov_deg"],
            eyeT=s["T_mm"], gazeX=-ax, gazeY=ay,
-           ledTemporal=p["LED_temporal"], ledNasal=p["LED_nasal"], platePoint=p["plate_point_mm"], plateNormal=p["plate_normal"], plateD=p["plate_D_mm"], plateShiftU=-6.0, imageRadiusMm=0.02,
+           ledTemporal=p["LED_temporal"], ledNasal=p["LED_nasal"], platePoint=p["plate_point_mm"], plateNormal=p["plate_normal"], plateD=p["plate_D_mm"], plateShiftU=-6.0, imageRadiusMm=0.02, ledRadiusMm=LED_R, glintRadiusMm=GLINT_R,
            beamHalfDeg=25.0, mirrorR=0.995, nirTransmission=4e-4,
            predicted_unity_px={k: [1450 - v[0], v[1]] for k, v in s["pred"].items()},
            observed_unity_px={k: [1450 - v["x"], v["y"]] for k, v in p["observed"].items()})

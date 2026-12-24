@@ -35,7 +35,7 @@ using UnityEngine.Rendering.HighDefinition;
 
 public static class RigRefitDemo
 {
-    public const string Tag = " [refit]", ImageSuffix = " (mirror image)";
+    public const string Tag = " [refit]", ImageSuffix = " (mirror image)", GlintSuffix = " (glint)";
     static readonly string[] LedNames = { "LED_temporal", "LED_nasal" };
     static string InputPath => Path.GetFullPath(Path.Combine(Application.dataPath, "../../rig_refit_input.json"));
     static string RestorePath => Path.Combine(LiveCommand.Dir, "rig_refit_restore.json");
@@ -44,8 +44,8 @@ public static class RigRefitDemo
 
     [Serializable] class In
     {
-        public string source = ""; public float[] camPos, camFwd, camUp, eyeT, ledTemporal, ledNasal, platePoint, plateNormal;
-        public float camVfov = 12.93346f, gazeX, gazeY, plateD = 20f, plateShiftU = 0f, imageRadiusMm = -1f, beamHalfDeg = 25f, mirrorR = 0.995f, nirTransmission = 4e-4f;
+        public string source = ""; public float[] glintRadiusMm = new float[0], camPos, camFwd, camUp, eyeT, ledTemporal, ledNasal, platePoint, plateNormal;
+        public float camVfov = 12.93346f, gazeX, gazeY, plateD = 20f, plateShiftU = 0f, imageRadiusMm = -1f, ledRadiusMm = -1f, beamHalfDeg = 25f, mirrorR = 0.995f, nirTransmission = 4e-4f;
     }
     [Serializable] class Restore
     {
@@ -167,7 +167,17 @@ public static class RigRefitDemo
             var axis = (apexRig - P).normalized;
             var L = SpotLed(O.name + Tag, P, axis, cd, O, ck, rig, O.transform.parent);
             O.enabled = false;
-            log.Append($"{L.name} rig {F(P)}, {cd:F0} cd (was {O.intensity:F0} cd at {dOld:F1} mm, now {dNew:F1} mm from the apex), beam half-power {a.beamHalfDeg:F0} deg; ");
+            if (a.ledRadiusMm > 0) L.shapeRadius = a.ledRadiusMm;
+            log.Append($"{L.name} rig {F(P)}, {cd:F0} cd (was {O.intensity:F0} cd at {dOld:F1} mm, now {dNew:F1} mm from the apex), beam half-power {a.beamHalfDeg:F0} deg, emitter r {L.shapeRadius:F2} mm; ");
+            float gR = a.glintRadiusMm != null && a.glintRadiusMm.Length > i ? a.glintRadiusMm[i] : -1f;
+            if (gR > 0)
+            {   // two roles: this light = diffuse + shadows (physical emitter radius: penumbrae); a twin = specular only (the glint), radius set
+                // so HDRP's glint matches the real glint's saturated footprint (HDRP spreads a sphere light's highlight far beyond its true image)
+                L.GetComponent<HDAdditionalLightData>().affectSpecular = false;
+                var Gl = SpotLed(O.name + Tag + GlintSuffix, P, axis, cd, O, ck, rig, O.transform.parent); Gl.shapeRadius = gR;
+                var hg = Gl.GetComponent<HDAdditionalLightData>(); hg.affectDiffuse = false; hg.affectSpecular = true;
+                log.Append($"{Gl.name}: specular only, r {Gl.shapeRadius:F3} mm; ");
+            }
 
             float side = Vector3.Dot(P - c, n);
             var img = P - 2f * side * n; var axImg = axis - 2f * Vector3.Dot(axis, n) * n;

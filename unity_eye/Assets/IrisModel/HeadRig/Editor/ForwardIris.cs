@@ -20,9 +20,13 @@ using UnityEngine;
 public static class ForwardIris
 {
     public const int LayerHead = 11, LayerLash = 12, LayerShell = 13;
+    // live cornea switch (BnCornea.cs, 'cornea bn|scan'): when AnalyticCornea is set, the analytic front conic (FrontR, FrontQ) and the
+    // analytic posterior surface are used even if a scan (ShadowMatchJob.Scan) is loaded. Defaults = the previous behaviour (7.89 / -0.23,
+    // scan surfaces when present); batch jobs never set them.
+    public static float FrontR = 7.89f, FrontQ = -0.23f; public static bool AnalyticCornea = false;
     public class Eye
     {
-        public Transform eye, iris; public float R = 7.89f, Q = -0.23f, apex = 13.85f, R2 = 6.18f, Q2 = -0.31f, thick = 0.55f, hMax = 6.2f, tLimbus = 0.70f, backB0 = 3.0f, backB1 = 3.5f;   /* Pentacam population cornea (2026-12-21 default): front R 7.89 Q -0.23, back R 6.18 Q -0.31, CCT 0.55 (was Le Grand 7.8/-0.25, back sphere 6.5) */   /* cornea out to the limbus (was 5.6: photons and camera rays missed the outer ~0.4 mm of the iris -> dark band inside the limbus) */
+        public Transform eye, iris; public float R = FrontR, Q = FrontQ, apex = 13.85f, R2 = 6.18f, Q2 = -0.31f, thick = 0.55f, hMax = 6.2f, tLimbus = 0.70f, backB0 = 3.0f, backB1 = 3.5f;   /* Pentacam population cornea (2026-12-21 default): front R 7.89 Q -0.23, back R 6.18 Q -0.31, CCT 0.55 (was Le Grand 7.8/-0.25, back sphere 6.5) */   /* cornea out to the limbus (was 5.6: photons and camera rays missed the outer ~0.4 mm of the iris -> dark band inside the limbus) */
         public float nC = 1.369f, nA = 1.329f, nTear = 1.327f,   // 950 nm (Navarro 2014 dispersion; tear film 1.327)
                       irisZ, irisRmm, irisRos = 0.22f, uvScale = 1.2f;   // uv = 0.5 + 0.5 (local / irisRos) / uvScale
         public Vector2 pupilC; public float pupilR;
@@ -46,7 +50,7 @@ public static class ForwardIris
     // anterior conic: (1+Q) s^2 - 2 R s + x^2 + y^2 = 0, s = z + apex (0 at the apex, increasing toward the eye centre)
     public static bool HitAnterior(Eye e, Vector3 o, Vector3 d, out float t, out Vector3 n)
     {
-        if (e.scan != null && e.scan.front != null) return ScanEye.Hit(e, e.scan.front, 0, o, d, out t, out n);
+        if (!AnalyticCornea && e.scan != null && e.scan.front != null) return ScanEye.Hit(e, e.scan.front, 0, o, d, out t, out n);
         t = 0; n = Vector3.zero; float so = o.z + e.apex, q1 = 1 + e.Q;
         float A = q1 * d.z * d.z + d.x * d.x + d.y * d.y, B = 2 * (q1 * so * d.z - e.R * d.z + o.x * d.x + o.y * d.y), C = q1 * so * so - 2 * e.R * so + o.x * o.x + o.y * o.y;
         float disc = B * B - 4 * A * C; if (disc < 0 || Mathf.Abs(A) < 1e-9f) return false;
@@ -61,7 +65,7 @@ public static class ForwardIris
     }
     static bool HitPosterior(Eye e, Vector3 o, Vector3 d, out float t, out Vector3 n)
     {
-        if (e.scan != null && e.scan.back != null) return ScanEye.Hit(e, e.scan.back, 1, o, d, out t, out n);
+        if (!AnalyticCornea && e.scan != null && e.scan.back != null) return ScanEye.Hit(e, e.scan.back, 1, o, d, out t, out n);
         // posterior surface, depth behind the anterior apex BackDepth(r): the Pentacam conic inside the 7 mm zone, blended (r
         // 3.5-4.5) into the front surface + a normal pachymetry rising to 0.70 mm at the limbus (the conic alone, extrapolated,
         // makes the cornea 1.1+ mm thick at r 5 and dips behind the iris). Ray march + bisection; normal from dBack/dr.
