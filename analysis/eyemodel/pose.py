@@ -103,13 +103,17 @@ def frames_for_block(sub, block_name, pre=15.0, post=10.0):
                 pr = subprocess.Popen(["ffmpeg", "-v", "error", "-ss", "%.6f" % (a - p["first_frame"] / fps), "-t", "%.6f" % (e - a),
                                        "-i", str(f), "-vsync", "0", "-f", "rawvideo", "-pix_fmt", "gray", "-"], stdout=subprocess.PIPE)
                 k = 0
+                # 2026-12-23 (FINALFIX/RIGHT_EYE_FIX.md): cache index = decoded index (first frame with PTS >= ss) + k;
+                # round(t*fps) was 4-16 frames late on the RIGHT REC files (PTS skips), 1 early on half-frame LEFT seeks.
+                sys.path.insert(0, str(S.HERE)) if str(S.HERE) not in sys.path else None
+                import frametime as _ft
+                i0 = _ft.first_index_at(_ft.pts_list(str(f), p["frames"]), float("%.6f" % (a - p["first_frame"] / fps)))
                 while True:
                     buf = pr.stdout.read(W * 1080)
                     if len(buf) < W * 1080:
                         break
                     g = np.frombuffer(buf, np.uint8).reshape(1080, W).copy()
-                    t = a + k / fps; k += 1
-                    fr = int(round((t - p["first_frame"] / fps) * fps))
+                    t = a + k / fps; fr = i0 + k; k += 1
                     yield b["label_s"] + (t - b["label_frame"] / fps), fr, p["file"], g, on
                 pr.wait()
             return

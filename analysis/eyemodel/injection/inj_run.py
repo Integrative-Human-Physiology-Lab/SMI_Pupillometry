@@ -166,7 +166,9 @@ def manifest_fn(spec):
     return M2
 
 def run_script(which, spec, cfg, outdir):
-    src_path = RES + {"s90": "/s90_final.py", "s91": "/s91_loggrad.py"}[which]
+    # 2026-12-23 (FINALFIX/RIGHT_EYE_FIX.md): the v2 scripts (decoded-frame cache index) are the record; v1 looked the
+    # RIGHT-eye blink flag up 4-16 frames late. INJ_V1=1 reproduces the runs made before this date.
+    src_path = RES + ({"s90": "/s90_final.py", "s91": "/s91_loggrad.py"} if os.environ.get("INJ_V1") == "1" else {"s90": "/s90_final_v2.py", "s91": "/s91_loggrad_v2.py"})[which]
     src = open(src_path, encoding="utf-8").read()
     reps = [("analyze = ns['analyze']", "import fixgrad as _fg\n_fg.patch(ns, 'bilinear')\nanalyze = ns['analyze']"),
             ('M = json.load(open(os.path.join(MAN, sub+".json")))', "M = _INJ_MANIFEST()"),

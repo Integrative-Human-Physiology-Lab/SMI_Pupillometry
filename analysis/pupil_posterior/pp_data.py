@@ -63,7 +63,12 @@ def window_info(key):
     # the record's full-rate blink flags (the calib cache s90_final.py reads: bl[frame in part] >= 1)
     san = lambda s_: "".join(c if c.isalnum() else "_" for c in s_)
     cc = glob.glob(REPO + "/_cache/calib_" + san(p['file']) + "_*.npz")
-    pf = np.rint((w['ss'] + k / fps) * fps).astype(int)
+    # 2026-12-23 (FINALFIX/RIGHT_EYE_FIX.md): decoded index = first frame with PTS >= ss, + k. The old
+    # np.rint((ss + k/fps)*fps) was 4-16 frames late on the RIGHT REC files (PTS skips) and 1 early on LEFT
+    # windows whose ss falls on a half frame.
+    sys.path.insert(0, REPO) if REPO not in sys.path else None
+    import frametime as _ft
+    pf = _ft.first_index_at(_ft.pts_list(w['file'], p['frames']), float('%.6f' % w['ss'])) + k
     if cc:
         bl = np.load(cc[0])['blink']; w['blink'] = np.where((pf >= 0) & (pf < len(bl)), bl[np.clip(pf, 0, len(bl) - 1)] >= 1, False)
     else: w['blink'] = np.zeros(w['n'], bool)

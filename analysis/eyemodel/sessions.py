@@ -79,6 +79,17 @@ def _clip_source(clip: str):
     n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) or int(round((j["video_end_s"] - j["video_start_s"]) * R["fps"]))
     cap.release()
     f0 = int(round(j["video_start_s"] * R["fps"]))
+    # 2026-12-23 (FINALFIX/RIGHT_EYE_FIX.md): RIGHT REC files skip PTS slots, so time*fps is not the decoded index
+    # of the calibration cache (4-16 frames late); gap-free files (all LEFT) keep the old formula.
+    import sys; sys.path.insert(0, str(HERE)) if str(HERE) not in sys.path else None
+    import frametime as _ft
+    for part in R["parts"]:
+        p0 = part["first_frame"] / R["fps"]
+        if p0 <= j["video_start_s"] < p0 + part["frames"] / R["fps"]:
+            pts = _ft.pts_list(str(RAW_DIR / j["subject"] / part["file"]), int(part["frames"]))
+            if _ft.has_gaps(pts, R["fps"]):
+                f0 = part["first_frame"] + _ft.first_index_at(pts, float("%.6f" % (j["video_start_s"] - p0)))
+            break
     out = []
     for part in R["parts"]:
         a = max(f0, part["first_frame"])

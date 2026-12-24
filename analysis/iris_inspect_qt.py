@@ -1785,6 +1785,16 @@ class Main(W.QMainWindow):
             j=json.load(open(side)); M=json.load(open(os.path.join(self.MAN_DIR,j['subject']+".json")))
             R=[r for r in M['recordings'] if r['id']==j['recording'] and r['eye']==j['eye']][0]
             f0=int(round(j['video_start_s']*R['fps'])); out=[]
+            # 2026-12-23 (FINALFIX/RIGHT_EYE_FIX.md): the RIGHT REC recorder's PTS skips a slot every ~240 s, so
+            # time*fps is NOT the decoded index the calibration cache uses (4-16 frames late). Gap-free files
+            # (all LEFT Cloner files) keep the old formula unchanged.
+            import frametime as _ft
+            for part in R['parts']:
+                p0=part['first_frame']/R['fps']
+                if p0<=j['video_start_s']<p0+part['frames']/R['fps']:
+                    pts=_ft.pts_list(os.path.join(self.RAW_DIR,j['subject'],part['file']),int(part['frames']))
+                    if _ft.has_gaps(pts,R['fps']): f0=part['first_frame']+_ft.first_index_at(pts,float("%.6f"%(j['video_start_s']-p0)))
+                    break
             for part in R['parts']:
                 a=max(f0,part['first_frame']); e=min(f0+self.n,part['first_frame']+part['frames'])
                 if e>a: out.append((os.path.join(self.RAW_DIR,j['subject'],part['file']),int(part['frames']),a-part['first_frame'],a-f0,e-a))
