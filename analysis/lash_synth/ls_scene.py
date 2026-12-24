@@ -116,6 +116,7 @@ def sample_params(rng):
     p["focus"], p["aper"], p["psf"] = U(rng, 70, 90), float(np.exp(rng.uniform(np.log(0.3), np.log(3.0)))), U(rng, 0.8, 1.3)
     p["fps"] = 30 if rng.random() < 0.5 else 60; p["shutter"] = U(rng, 0.2, 1.0)
     p["sig_r"], p["kap"] = U(rng, 1.5, 4.0), U(rng, 0, 0.12); p["q_dct"] = U(rng, 0, 8) if rng.random() < 0.8 else 0.0
+    p["fpn"] = (U(rng, 0.0, 5.0), U(rng, 0.0, 3.0), U(rng, 0.0, 1.5))                       # fixed-pattern sigmas: pixel, column, row (grey)
     # ---- motion over the 3-frame sequence
     p["lid_v"] = float(rng.normal(0, 10)) if rng.random() < 0.75 else float(rng.choice([-1, 1]) * rng.uniform(50, 250))   # deg/s
     p["gaze_jit"] = [list(rng.normal(0, 0.15, 2)) for _ in range(3)]
@@ -284,6 +285,7 @@ class Frame:
         fiss = (el < el_u) & (el > el_l) & torch.isfinite(t_cls); nohit = ~torch.isfinite(tl1) & ~torch.isfinite(t_eye)
         lid = (up_skin | up_marg | lo_skin | lo_marg | nohit) & ~fiss
         eyepix = fiss & (okc | oks); s.okc_vis = okc & fiss
+        lid = lid | ~eyepix          # inside the opening but missing the globe (far canthus): shade as skin (was NaN, 0.4 % of renders)
         # surface points / normals (rig)
         P_lid = o + tl1[..., None] * d; P_lid = torch.where(torch.isfinite(tl1)[..., None], P_lid, o + 75.0 * d)
         n_lid = (P_lid - G) / Rl
@@ -619,10 +621,13 @@ def render_seq(p, x0, y0, w, h, dev="cpu", nfr=3, pad=40, want=("all",), noise_s
         grey = enc(L).clamp(0, 255)
         # sensor noise + codec
         nz = torch.randn(grey.shape, generator=g).to(dev); var = p["sig_r"] ** 2 + p["kap"] * (grey - BLACK).clamp(min=0)
-        gn = (grey + nz * torch.sqrt(var)).clamp(0, 255)
-        if fi == 0:        # sensor defects: a fixed hot-pixel pattern for the whole sequence (the white dots of the real frames)
-            hp = torch.rand(gn.shape, generator=g) < p.get("hot_frac", 2e-4); hv = 60 + 195 * torch.rand(gn.shape, generator=g)
-            hp, hv = hp.to(dev), hv.to(dev)
+        if fi == 0:        # sensor defects, FIXED over the sequence: hot pixels (the white dots of the real frames) and the fixed-pattern
+                           # offsets (pixel / column / row) that dominate the real dark pupil floor (57 % of its variance is frame-fixed)
+            hp = torch.rand(grey.shape, generator=g) < p.get("hot_frac", 2e-4); hv = 60 + 195 * torch.rand(grey.shape, generator=g)
+            sp_, sc_, sr_ = p.get("fpn", (0.0, 0.0, 0.0))
+            fpn = sp_ * torch.randn(grey.shape, generator=g) + sc_ * torch.randn(1, grey.shape[1], generator=g) + sr_ * torch.randn(grey.shape[0], 1, generator=g)
+            hp, hv, fpn = hp.to(dev), hv.to(dev), fpn.to(dev)
+        gn = (grey + fpn + nz * torch.sqrt(var)).clamp(0, 255)
         gn = torch.where(hp, torch.maximum(gn, hv), gn)
         gn = dct4_quant(gn, p["q_dct"], False).clamp(0, 255).round()
         sl = (slice(pad, pad + h), slice(pad, pad + w))
@@ -643,7 +648,7 @@ def render_seq(p, x0, y0, w, h, dev="cpu", nfr=3, pad=40, want=("all",), noise_s
 def lash_window(p, rng, w, h, mode=None):
     """a training window: 60 % centred where the upper lash line meets the pupil / iris top, else anywhere over the eye opening"""
     cam = Cam("cpu"); G = np.asarray(p["G"]); Rl = p["Rs"] + p["skin_t"]
-    mode = mode or ("edge" if rng.random() < 0.75 else "any")
+    u_ = rng.random(); mode = mode or ("edge" if u_ < 0.65 else ("pupil" if u_ < 0.8 else "any"))     # pupil windows: lash-free dark floors too
     if mode == "edge":
         az = rng.uniform(-25, 25); el = p["U0"] + 0.6 * p["pitch"] - p["a_u"] * (az - p["p_u"]) ** 2 + rng.uniform(-4, 6)
     elif mode == "pupil":

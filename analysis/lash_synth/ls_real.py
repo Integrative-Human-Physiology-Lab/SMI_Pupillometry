@@ -115,7 +115,8 @@ if a.only in ("", "BN"):
                             theta=o["theta"].astype(np.float32), conf=o["conf"].astype(np.float32), lashfree=o["lashfree"].astype(np.float32),
                             pupil_c=c, r_raw=rr, r_lashfree=rl, theta_deg=np.rad2deg(TH), alpha_at_edge=al)
         json.dump(dict(coords="picture px (raw x - 235), x right, y down", frame_raw=g, strokes=st), open(od + f"init_strokes_g{g}.json", "w"))
-        res[g] = dict(c=c, rr=rr, rl=rl, al=al, n_strokes=len(st))
+        yy, xx = np.mgrid[:img.shape[0], :img.shape[1]]; inner = np.hypot(xx - c[0], yy - c[1]) < 0.8 * req
+        res[g] = dict(c=c, rr=rr, rl=rl, al=al, n_strokes=len(st), pupil_alpha=float(o["alpha"][inner].mean()))
         if g == 48686:      # HELD-OUT test on Valentin's confirmed sanity features (read here only; never used in training)
             sf = json.load(open(IS + "LASH_MATCH/SANITY/sanity_features.json")); san = []
             for ft in sf["features"]:
@@ -139,7 +140,7 @@ if a.only in ("", "BN"):
                          raw_minus_lf_under_px=float(np.median((R - L)[:, under])) if under.any() else None, raw_minus_lf_clear_px=float(np.median((R - L)[:, clear])),
                          temporal_sd_raw_under=float(np.median(R[:, under].std(0))) if under.any() else None, temporal_sd_lf_under=float(np.median(L[:, under].std(0))) if under.any() else None,
                          temporal_sd_raw_clear=float(np.median(R[:, clear].std(0))), temporal_sd_lf_clear=float(np.median(L[:, clear].std(0))),
-                         strokes={str(g): res[g]["n_strokes"] for g in res})
+                         strokes={str(g): res[g]["n_strokes"] for g in res}, pupil_interior_alpha_mean={str(g): round(res[g]["pupil_alpha"], 3) for g in res})
 # ------------------------------------------------------------------ WT_05182022 LEFT, the 295 deg lash
 if a.only in ("", "WT"):
     V = np.load(IS + "PUPIL_POSTERIOR/cache/WT_L_orig.npy", mmap_mode="r"); od = OUT + "WT_051822_L/"; os.makedirs(od, exist_ok=True)
@@ -150,7 +151,8 @@ if a.only in ("", "WT"):
         img = V[f].astype(np.float32); o = infer([V[f - 1].astype(np.float32), img, V[min(f + 1, 299)].astype(np.float32)])
         c, req = pupil_centre(img, c0, 1.5 * r0); rr = radial_edge(img, c, req); rl = radial_edge(o["lashfree"], c, req)
         xs, ys = (c[0] + np.cos(TH) * rr).astype(int).clip(0, 543), (c[1] + np.sin(TH) * rr).astype(int).clip(0, 543)
-        res[f] = dict(c=c, req=req, rr=rr, rl=rl, al=o["alpha"][ys, xs])
+        yy, xx = np.mgrid[:544, :544]; inner = np.hypot(xx - c[0], yy - c[1]) < 0.8 * req
+        res[f] = dict(c=c, req=req, rr=rr, rl=rl, al=o["alpha"][ys, xs], pupil_alpha=float(o["alpha"][inner].mean()))
         st = strokes(o["alpha"], o["theta"])
         np.savez_compressed(od + f"w{f:03d}_lash.npz", alpha=o["alpha"].astype(np.float32), shadow_grey=o["shadow"].astype(np.float16), refl_grey=o["refl"].astype(np.float16),
                             theta=o["theta"].astype(np.float32), conf=o["conf"].astype(np.float32), lashfree=o["lashfree"].astype(np.float32),
@@ -168,6 +170,7 @@ if a.only in ("", "WT"):
                          sector_277_301_raw_minus_ref_px=[float(np.median(rel(res[f]["rr"], f)[sec])) for f in lash_fr],
                          sector_277_301_lashfree_minus_ref_px=[float(np.median(rel(res[f]["rl"], f)[sec])) for f in lash_fr],
                          other_angles_lashfree_minus_ref_px=[float(np.median(np.abs(rel(res[f]["rl"], f)[oth]))) for f in lash_fr],
-                         alpha_at_edge_in_sector=[float(np.median(res[f]["al"][sec])) for f in lash_fr])
+                         alpha_at_edge_in_sector=[float(np.median(res[f]["al"][sec])) for f in lash_fr],
+                         pupil_interior_alpha_mean={str(f): round(res[f]["pupil_alpha"], 3) for f in res})
 json.dump(summary, open(OUT + "real_summary.json", "w"), indent=1, default=lambda x: x.tolist() if hasattr(x, "tolist") else str(x))
 print(json.dumps(summary, indent=1, default=lambda x: x.tolist() if hasattr(x, "tolist") else str(x)))

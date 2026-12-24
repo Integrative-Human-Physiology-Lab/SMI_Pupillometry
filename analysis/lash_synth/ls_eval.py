@@ -115,9 +115,9 @@ for i in range(a.n):
             A_.imshow(im.cpu().numpy() if torch.is_tensor(im) else im, cmap=cm, vmin=0, vmax=255 if cm == "gray" else 1, interpolation="nearest"); A_.set_title(ttl); A_.axis("off")
         ax[1, 2].imshow(hsv_to_rgb(hsv)); ax[1, 2].set_title("LashNet orientation (hue) x alpha"); ax[1, 2].axis("off")
         for A_ in (ax[0, 0], ax[1, 0], ax[1, 1]):
-            A_.plot(c[0] + np.cos(TH) * rt, c[1] + np.sin(TH) * rt, "c-", lw=0.6)
-        ax[0, 0].plot(c[0] + np.cos(TH) * (rt + det["plain"]), c[1] + np.sin(TH) * (rt + det["plain"]), "r.", ms=2)
-        ax[1, 0].plot(c[0] + np.cos(TH) * (rt + det["lashfree_net"]), c[1] + np.sin(TH) * (rt + det["lashfree_net"]), "r.", ms=2)
+            A_.plot(c[0] + np.cos(TH) * rt, c[1] + np.sin(TH) * rt, "c.", ms=1)
+        ax[0, 0].plot(c[0] + np.cos(TH) * det["plain"], c[1] + np.sin(TH) * det["plain"], "r.", ms=2)
+        ax[1, 0].plot(c[0] + np.cos(TH) * det["lashfree_net"], c[1] + np.sin(TH) * det["lashfree_net"], "r.", ms=2)
         fig.suptitle(f"held-out synthetic {i}: cyan = TRUE pupil contour, red = plain edge detector (top: raw; bottom: on LashFree)"); fig.tight_layout()
         fig.savefig(VD + f"val_example_{i:03d}.png", dpi=70); plt.close(fig)
     ls_gpu.between()
