@@ -391,19 +391,37 @@ public static class LashLightDemo
         finally { cam.targetTexture = rt0; rt.Release(); UnityEngine.Object.DestroyImmediate(rt); }
     }
 
-    // EXPERIMENTAL: the cornea as a refracting dielectric for the HDRP PATH TRACER (LashMultiFrameJob.ptRefractCornea). KNOWN BUG
-    // (band_physics/README.md): HDRP PT renders this sheet as a MINIFYING element (BN f305 pupil 154 px vs 254 expected) - do not
-    // trust sizes in this view. 'on' swaps the cornea material and switches path tracing on; 'off' restores the display cornea and raster.
+    // The cornea as a refracting dielectric for the HDRP PATH TRACER (as LashMultiFrameJob.ptRefractCornea). Verified 2026-12-23
+    // (UNITY_HELP/pt_cornea_fix.md): PT pupil / unrefracted = 1.121-1.126 vs the ray trace 1.113 and the raster virtual image 1.123 (BN f531, scan cornea, IOR 1.3375).
+    // 'on' (1) puts the iris back at its TRUE place if the raster 'refracted iris' virtual image was on (else the iris is refracted
+    // twice: x1.11 virtual image seen through the refracting cornea again = x1.24), (2) makes the iris and pupil backdrop
+    // DYNAMIC GEOMETRY in the ray-tracing structure: IrisMorph rebuilds its mesh IN PLACE (pupil, iris model), and a renderer in
+    // DynamicTransform mode keeps its first BLAS, so the path tracer drew a stale iris (person_fe0de3e85a7a swapped in live: iris
+    // gone, pupil a black blob, until the iris was DynamicGeometry), (3) swaps the cornea material and switches path tracing on.
+    // 'off' restores the display cornea, the ray-tracing modes, the refracted iris if it was on, and raster.
+    static readonly List<(Renderer r, UnityEngine.Experimental.Rendering.RayTracingMode m)> ptModes = new List<(Renderer, UnityEngine.Experimental.Rendering.RayTracingMode)>();
+    static bool ptHadRefractIris;
     public static string SetPtCornea(bool on)
     {
-        var st = St(); int n = 0;
+        var st = St(); int n = 0; var im = st.eye.GetComponentInChildren<IrisMorph>(true);
         if (on)
         {
+            string note = "";
+            if (ptModes.Count == 0)
+            {
+                var mf = im != null ? im.GetComponent<MeshFilter>() : null; ptHadRefractIris = mf != null && im.mesh != null && mf.sharedMesh != im.mesh;
+                if (ptHadRefractIris) { SetRefractIris(false); note = "refracted iris (virtual image) OFF -> true iris; "; }
+                foreach (var r in new Renderer[] { im != null ? im.GetComponent<MeshRenderer>() : null, st.eye.Find("PupilBackdrop (display only)")?.GetComponent<MeshRenderer>() })
+                    if (r != null) { ptModes.Add((r, r.rayTracingMode)); r.rayTracingMode = UnityEngine.Experimental.Rendering.RayTracingMode.DynamicGeometry; }
+            }
             foreach (var t in st.eye.GetComponentsInChildren<Transform>(true))
             { if (t.name != "cornea_front" && t.name != "CorneaConic") continue; var r = t.GetComponent<MeshRenderer>(); if (r == null || !r.enabled) continue; r.sharedMaterial = LidMarginStrip.WaterMaterial(1.3375f); r.shadowCastingMode = ShadowCastingMode.Off; n++; }
-            SetPathTracing(true); SceneView.RepaintAll(); return $"EXPERIMENTAL refracting cornea ON ({n} surface(s), IOR 1.3375) + path tracing ON. KNOWN PT BUG: the cornea MINIFIES the iris/pupil in HDRP PT; sizes are wrong";
+            SetPathTracing(true); SceneView.RepaintAll(); return $"refracting cornea ON ({n} surface(s), IOR 1.3375) + path tracing ON; {note}iris + backdrop dynamic geometry in the PT";
         }
-        SetPathTracing(false); AnatomicalEye.PreviewLook(st); SceneView.RepaintAll(); return "refracting cornea OFF (display cornea restored), path tracing OFF (raster)";
+        foreach (var (r, m) in ptModes) if (r != null) r.rayTracingMode = m; ptModes.Clear();
+        SetPathTracing(false); AnatomicalEye.PreviewLook(st);
+        string back = ""; if (ptHadRefractIris) { ptHadRefractIris = false; SetRefractIris(true); back = ", refracted iris back ON"; }
+        SceneView.RepaintAll(); return "refracting cornea OFF (display cornea restored), path tracing OFF (raster)" + back;
     }
     static void SetPathTracing(bool on)
     {
@@ -437,8 +455,8 @@ public static class LashLightDemo
     [MenuItem(M + "Light intensity/0.25 x (display only, exaggerated)", false, 42)] static void MI25() => Report(() => SetIntensity(0.25f));
     [MenuItem(M + "Refracted iris (raster, virtual image)/On", false, 60)] static void MR1() => Report(() => SetRefractIris(true));
     [MenuItem(M + "Refracted iris (raster, virtual image)/Off", false, 61)] static void MR0() => Report(() => SetRefractIris(false));
-    [MenuItem(M + "EXPERIMENTAL PT refracting cornea (known minification bug)/On", false, 62)] static void MP1() => Report(() => SetPtCornea(true));
-    [MenuItem(M + "EXPERIMENTAL PT refracting cornea (known minification bug)/Off", false, 63)] static void MP0() => Report(() => SetPtCornea(false));
+    [MenuItem(M + "PT refracting cornea (path tracer, IOR 1.3375)/On", false, 62)] static void MP1() => Report(() => SetPtCornea(true));
+    [MenuItem(M + "PT refracting cornea (path tracer, IOR 1.3375)/Off", false, 63)] static void MP0() => Report(() => SetPtCornea(false));
     [MenuItem(M + "Remove demo (restore scene)", false, 80)] static void MRm() => Report(Remove);
     static void Report(Func<string> f) { try { var s = f(); Debug.Log("[lash_light_demo] " + s); } catch (Exception e) { Debug.LogError("[lash_light_demo] " + e.Message); EditorUtility.DisplayDialog("Lash light demo", e.Message, "OK"); } }
 }

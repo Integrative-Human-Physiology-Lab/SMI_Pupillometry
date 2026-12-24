@@ -82,12 +82,15 @@ public class LashMultiFrameJob : IIrisJob
         // the old iris got no LED light), so each LED becomes an EMISSIVE sphere (radius ledEmitRmm, radiance = cd / (pi r^2), same
         // intensity), found by BSDF sampling through the cornea; ptMaxIntensity > 0 replaces the firefly clamp (50), which would
         // otherwise cut the LED paths (too rare through the cornea: speckle at 2048 spp -> use ptDome).
-        // OPEN PROBLEM (2026-12-22): HDRP's path tracer renders this sheet as a MINIFYING element (BN f305 pupil 154 px vs 211 px
-        // unrefracted and 254 px expected); unchanged by corneaFlip, corneaSingleSided, corneaClose and IOR 1/1.3375 (IOR 1.0001
-        // gives the unrefracted 211 px): the anterior-segment refraction is NOT physical in PT yet - check before trusting a PT
-        // render with ptRefractCornea (band_physics/README.md).
+        // 2026-12-23 (UNITY_HELP/pt_cornea_fix.md): the SAME sheet, material (WaterMaterial 1.3375), scan cornea, iris models and
+        // accumulation path-traced in the open Editor MAGNIFIES correctly: pupil x1.121-1.126 (raw model) vs the ray trace x1.113
+        // and the raster virtual image x1.123. HDRP's PT is per-interface (no medium stack), so an open sheet is exact for camera
+        // rays; winding / refraction model / closure do not matter (as the 12-22 diagnostics found). The 12-22 BATCH result
+        // (f305 154 px of 211 = a black core inside a dark iris-textured annulus at the unrefracted pupil edge, not a uniform
+        // minification) was NOT reproduced in the Editor; its cause is not identified - re-run input_diag_single.json in the
+        // render server (Editor closed) and compare the pupil with the raster virtual image before trusting a batch PT render.
         public bool ptRefractCornea = false; public float corneaIor = 1.3375f; public bool corneaFlip = false, corneaSingleSided = false;   // diagnostics: force the sheet winding flipped / single-sided dielectric
-        public bool corneaClose = false; public float corneaCloseBackMm = 7f;   // close the dielectric: a cylinder from the cornea rim back to apex + corneaCloseBackMm and a cap behind the iris (same IOR), so the anterior segment is ONE closed solid (the open sheet minified the pupil x0.73 in HDRP PT)
+        public bool corneaClose = false; public float corneaCloseBackMm = 7f;   // close the dielectric: a cylinder from the cornea rim back to apex + corneaCloseBackMm and a cap behind the iris (same IOR), so the anterior segment is ONE closed solid (diagnostic; not needed: HDRP PT refracts per interface)
         public bool ptEmitLeds = false; public float ledEmitRmm = 2.5f, ptMaxIntensity = -1f;
         // ptDome: a BROAD goggle-fixed light field for the path tracer (the emissive LED spheres are found too rarely through the
         // refracting cornea: speckle): an emissive spherical-cap ring of radius domeRmm about the eye centre, axis toward the

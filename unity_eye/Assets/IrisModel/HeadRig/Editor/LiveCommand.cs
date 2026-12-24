@@ -22,7 +22,8 @@
 //   lash_light_demo off                     removes it and restores camera, LEDs, lid pose, shadow settings
 //   lash_light on|off    lash_light_intensity <fraction of the nasal LED>    lashes on|off    fill_lashes on|off (placeholders)    lash_tint on|off    led on|off    margin_strip on|off
 //   refract_iris on|off  (raster virtual image of the iris through the cornea, VirtualCam-exact)
-//   pt_cornea on|off     (EXPERIMENTAL: refracting cornea in the path tracer, known minification bug)
+//   pt_cornea on|off     (refracting cornea in the path tracer; verified vs the ray trace 2026-12-23, UNITY_HELP/pt_cornea_fix.md)
+//   pt_shot [spp = 64] [w h]  path-traced VirtualCam shot accumulated like the lash job (recording API) -> _live/pt_shot.png
 using System;
 using System.IO;
 using System.Linq;
@@ -260,6 +261,27 @@ public static class LiveCommand
             case "refresh": { AssetDatabase.Refresh(ImportAssetOptions.ForceUpdate); UnityEditor.Compilation.CompilationPipeline.RequestScriptCompilation(); return "asset refresh + script compilation requested (no window focus needed)"; }
             case "mirror_glint_demo": return A(0).ToLowerInvariant() == "off" ? MirrorGlintDemo.Remove() : MirrorGlintDemo.Build(F(0, 55f));
             case "mirror_leds": return MirrorGlintDemo.SetImages(On(0));
+            case "pt_shot":
+            {   // path-traced shot of the VirtualCam accumulated like LashMultiFrameJob.ShotPT (recording API, [arg0 = 64] samples)
+                // -> _live/pt_shot.png [arg1 x arg2 = 1451 x 1080]; path tracing must already be on (set_path_tracing / pt_cornea)
+                int spp = Mathf.Max(1, (int)F(0, 64)), w = (int)F(1, 1451), h = (int)F(2, 1080);
+                var cam = st != null && st.virtualCam != null ? st.virtualCam : throw new Exception("no VirtualCam");
+                var hdrp = RenderPipelineManager.currentPipeline as HDRenderPipeline ?? throw new Exception("no HDRP");
+                var rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGBFloat); rt.Create(); var old = cam.targetTexture; cam.targetTexture = rt;
+                try
+                {
+                    cam.Render(); hdrp.ResetPathTracing(); hdrp.BeginRecording(spp, 1f, 0f, 1f);
+                    for (int i = 0; i < spp + 1; i++) { hdrp.PrepareNewSubFrame(); cam.Render(); }
+                    hdrp.EndRecording();
+                    RenderTexture.active = rt; var tc = new Texture2D(w, h, TextureFormat.RGBAFloat, false, true); tc.ReadPixels(new Rect(0, 0, w, h), 0, 0); tc.Apply(); RenderTexture.active = null;
+                    var px = tc.GetPixels(); UnityEngine.Object.DestroyImmediate(tc); var o = new Texture2D(w, h, TextureFormat.RGB24, false); var op = new Color32[px.Length];
+                    byte E(float v) => (byte)Mathf.Clamp(Mathf.RoundToInt(255f * Mathf.LinearToGammaSpace(Mathf.Max(0, v))), 0, 255);
+                    for (int i = 0; i < op.Length; i++) op[i] = new Color32(E(px[i].r), E(px[i].g), E(px[i].b), 255);
+                    o.SetPixels32(op); o.Apply(); File.WriteAllBytes(Path.Combine(Dir, "pt_shot.png"), o.EncodeToPNG()); UnityEngine.Object.DestroyImmediate(o);
+                }
+                finally { RenderTexture.active = null; cam.targetTexture = old; rt.Release(); UnityEngine.Object.DestroyImmediate(rt); }
+                return $"pt_shot.png {w}x{h}, {spp} spp";
+            }
             case "get_pos": return MirrorGlintDemo.GetPos(Find(A(0)));
             case "save_scene": { var sc = EditorSceneManager.GetActiveScene(); bool ok = EditorSceneManager.SaveScene(sc); return (ok ? "saved " : "save FAILED ") + sc.path; }
             default: throw new Exception("unknown command " + cmd);
