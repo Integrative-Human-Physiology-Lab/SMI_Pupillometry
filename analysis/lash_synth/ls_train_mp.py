@@ -6,15 +6,19 @@ import os, sys, time, json, math, argparse, queue, numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 
 def worker(wid, nw, q, a):
-    import torch; torch.cuda.set_device(a.render_dev); import ls_scene as LS
+    import torch, glob; torch.cuda.set_device(a.render_dev); import ls_scene as LS, ls_aug
+    if a.floor_tex: LS.FLOOR_TEX = torch.tensor(np.load(a.floor_tex)["tex"].astype(np.float32))           # PopEYE dark-floor bank (CC BY 4.0)
+    MASKS = sorted(glob.glob(a.masks + "/**/*.jpg", recursive=True)) if a.masks else []                    # EyelashNet captured mattes
+    if wid == 0: print(f"worker: floor bank {'on' if a.floor_tex else 'off'}, {len(MASKS)} real lash mattes", flush=True)
     k = 0
     while True:
         seed = a.seed_base + k * nw + wid; k += 1
         rng = np.random.default_rng(seed); p = LS.sample_params(rng)
         if rng.random() < 0.12: p["lash"] = dict(strands=[], clumps=[], strays=[])          # v3: 12 % lash-free
         x0, y0 = LS.lash_window(p, rng, a.size, a.size)
+        ov = ls_aug.make_overlay(rng, a.size + 80, a.size + 80, MASKS, a.render_dev, LS.dec) if (MASKS and p["lash"]["strands"] and rng.random() < 0.3) else None
         try:
-            with torch.no_grad(): o = LS.render_seq(p, x0, y0, a.size, a.size, dev=a.render_dev, noise_seed=seed)
+            with torch.no_grad(): o = LS.render_seq(p, x0, y0, a.size, a.size, dev=a.render_dev, noise_seed=seed, overlay=ov)
         except Exception as e:
             print("render error", seed, repr(e), flush=True); continue
         keys = ("alpha", "shadow", "refl", "ocos", "osin", "lashfree", "sdf", "fiss")
@@ -33,6 +37,8 @@ def main():
     ap.add_argument("--steps", type=int, default=20000); ap.add_argument("--seed_base", type=int, default=20_000_000); ap.add_argument("--smoke", action="store_true")
     ap.add_argument("--real", default="", help="dir of REAL NIR crop shards (npz x: (n, 3, S, S) uint8): mean-teacher domain adaptation")
     ap.add_argument("--bs_real", type=int, default=4); ap.add_argument("--w_real", type=float, default=0.5)
+    ap.add_argument("--masks", default="", help="dir of EyelashNet captured mattes (*.jpg): real 2D lash-fringe overlays")
+    ap.add_argument("--floor_tex", default="", help="PopEYE dark-floor texture bank (npz tex)")
     a = ap.parse_args()
     import torch, torch.nn.functional as F, torch.multiprocessing as mp
     import ls_nets as N
