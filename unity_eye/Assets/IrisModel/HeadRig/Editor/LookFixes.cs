@@ -28,18 +28,18 @@ public static class LookFixes
 {
     const string P = "IrisStudy.LookFix.";
     public static float GlazeAlpha { get => EditorPrefs.GetFloat(P + "glazeAlpha", 0f); set => EditorPrefs.SetFloat(P + "glazeAlpha", value); }
-    public static float PupilRadiance { get => EditorPrefs.GetFloat(P + "pupilRad", 0f); set => EditorPrefs.SetFloat(P + "pupilRad", value); }
+    public static float PupilRadiance { get => EditorPrefs.GetFloat(P + "pupilRad", 0.044f); set => EditorPrefs.SetFloat(P + "pupilRad", value); }
     public static bool LimbusOn { get => EditorPrefs.GetBool(P + "limbusOn", true); set => EditorPrefs.SetBool(P + "limbusOn", value); }
     public static float LimbCentre { get => EditorPrefs.GetFloat(P + "limbC", 0.15f); set => EditorPrefs.SetFloat(P + "limbC", value); }
     public static float LimbHalf { get => EditorPrefs.GetFloat(P + "limbH", 0.30f); set => EditorPrefs.SetFloat(P + "limbH", value); }
-    public static float LimbInner { get => EditorPrefs.GetFloat(P + "limbI", 0.37f); set => EditorPrefs.SetFloat(P + "limbI", value); }
+    public static float LimbInner { get => EditorPrefs.GetFloat(P + "limbI", 0.65f); set => EditorPrefs.SetFloat(P + "limbI", value); }
     // display iris base colour (PreviewLook sets 0.5). With the glaze veil gone the raster iris is darker than the real one: the raster has
     // no corneal refraction, which in the real eye (and the photon trace) concentrates the LED light on the iris and magnifies it x1.12
     // the zone is lit less than the shell at the same place (it sits in the corneal opening, at the corneal depth): display gain on its colour
     // the cornea + tear film is optically smooth: HDRP's GGX tails at smoothness 0.95 spread an over-exposed glint by ~6 px per side
-    public static float GlazeSmooth { get => EditorPrefs.GetFloat(P + "glazeS", 0.95f); set => EditorPrefs.SetFloat(P + "glazeS", value); }
-    public static float LimbGain { get => EditorPrefs.GetFloat(P + "limbG", 1.5f); set => EditorPrefs.SetFloat(P + "limbG", value); }
-    public static float IrisBase { get => EditorPrefs.GetFloat(P + "irisBase", 0.76f); set => EditorPrefs.SetFloat(P + "irisBase", value); }
+    public static float GlazeSmooth { get => EditorPrefs.GetFloat(P + "glazeS", 0.99f); set => EditorPrefs.SetFloat(P + "glazeS", value); }
+    public static float LimbGain { get => EditorPrefs.GetFloat(P + "limbG", 1.23f); set => EditorPrefs.SetFloat(P + "limbG", value); }
+    public static float IrisBase { get => EditorPrefs.GetFloat(P + "irisBase", 0.70f); set => EditorPrefs.SetFloat(P + "irisBase", value); }
     public const string ZoneName = "LimbalZone (display only)", FaceSuffix = " (glint face)", ReflPrefix = "Reflection ";
     static string InputPath => Path.GetFullPath(Path.Combine(Application.dataPath, "../../look_fix_input.json"));
 
