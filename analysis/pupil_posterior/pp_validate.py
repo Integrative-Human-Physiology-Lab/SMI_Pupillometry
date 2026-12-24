@@ -5,6 +5,7 @@ usage: python pp_validate.py inj <window>        (1) injection recovery: gain, b
        python pp_validate.py holdout <window>    (3) held-out frame prediction vs baselines
 All radii are compared about a centre that is the SAME for every config of a window: the injection warp centre (the record's
 centre interpolated in time, inj_run.geom_at), so gains are 'about a fixed point' as in INJECTION."""
+import os as _os; _os.environ["CUDA_VISIBLE_DEVICES"] = "-1"   # CPU-only worker (GPU rules 2026-12-23)
 import os, sys, json, numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import pp_data as D, pp_model as PM, pp_run as RN
@@ -157,5 +158,23 @@ def inj_basis():
     if _IB is None: _IB = np.column_stack([np.ones(360)] + [f(k * PM.TH) for k in range(1, 5) for f in (np.cos, np.sin)])
     return _IB
 
+
+def summary(key):
+    """the measurement itself (orig): posterior SD by angle zone, N_eff, data dof, calibration and hyperparameters"""
+    w = D.window_info(key); Rz = load(key, "orig"); ref = json.load(open("%s/runs/%s/ref.json" % (D.OUT, key)))
+    sd = Rz['rsd'].astype(float); n = Rz['nray']; ok = Rz['site_ok']
+    occl = n < 20                                  # rays with no usable pixels (lid / glint cover the whole band)
+    up = (TH_DEG > 240) & (TH_DEG < 300); gl = angdist(TH_DEG, 0 if w['eye'] == "LEFT" else 180) < 15
+    S = dict(frames=int(w['n']), frames_with_site=int(ok.sum()), blink_frames=int(w['blink'].sum()),
+             sd_median=float(np.median(sd[ok])), sd_p90=float(np.percentile(sd[ok], 90)),
+             sd_visible_rays=float(np.median(sd[ok][~occl[ok]])), sd_hidden_rays=float(np.median(sd[ok][occl[ok]])) if occl[ok].any() else None,
+             frac_hidden_rays=float(occl[ok].mean()), sd_upper_240_300=float(np.median(sd[ok][:, up])), sd_glint_side=float(np.median(sd[ok][:, gl])),
+             sd_blink_frames=float(np.median(sd[~ok])) if (~ok).any() else None,
+             neff_median=float(np.nanmedian(Rz['neff'][ok])), neff_range=[float(np.nanpercentile(Rz['neff'][ok], 5)), float(np.nanpercentile(Rz['neff'][ok], 95))],
+             dof_median=float(np.nanmedian(Rz['dof'])), acc_ind=float(np.nanmedian(Rz['acc'][:, 0])), acc_rw=float(np.nanmedian(Rz['acc'][:, 1])),
+             blur_s_median=float(np.median(Rz['sbest'])), tau_ray=ref['tau_ray'], tau_theta=ref['tau_theta'], tau_rho_pix=ref['tau_rho_pix'],
+             tau_theta_pix=ref['tau_theta_pix'], hp={k: float(np.exp(v)) for k, v in ref['hp'].items()})
+    json.dump(S, open("%s/summary_%s.json" % (VAL, key), "w"), indent=1); print(key, S); return S
+
 if __name__ == "__main__":
-    {"inj": inj, "record": record_cmp, "holdout": holdout}[sys.argv[1]](sys.argv[2])
+    {"inj": inj, "record": record_cmp, "holdout": holdout, "summary": summary}[sys.argv[1]](sys.argv[2])

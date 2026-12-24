@@ -12,6 +12,7 @@ geom_at: record centre, k<=4 boundary, s90border lid). Every full-rate frame of 
 window is re-encoded with libx264 at the recorder's GOP / profile / QP (inj_run.X264), then decoded. A 'zero' config is
 re-encoded the same way, so every injected run is compared with the re-encoded null of the same frames.
 The original segment (full Y + UV) is cached once on D: so RAW is read once, sequentially."""
+import os as _os; _os.environ["CUDA_VISIBLE_DEVICES"] = "-1"   # CPU-only worker (GPU rules 2026-12-23)
 import os, sys, json, glob, subprocess, numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)

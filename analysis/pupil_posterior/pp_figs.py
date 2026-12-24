@@ -4,6 +4,7 @@ usage: python pp_figs.py band <window> [frame ...]     full crop + 4x zooms at t
        python pp_figs.py disagree <window>             the record-vs-posterior disagreements, raw pixels at 6x
 Colours: raw pixels in grey; posterior mean (green), mean +- 2 SD (yellow, the band); record gradient edge (cyan dots);
 occluder mask outline (magenta: lid / glint / lash pixels with pi > 0.5)."""
+import os as _os; _os.environ["CUDA_VISIBLE_DEVICES"] = "-1"   # CPU-only worker (GPU rules 2026-12-23)
 import os, sys, numpy as np, cv2
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import pp_data as D, pp_model as PM, pp_occluders as OC

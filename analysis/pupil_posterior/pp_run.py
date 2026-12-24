@@ -9,6 +9,7 @@ Steps: tables (untempered) -> calibration from the video (orig) -> tempered + pe
 sites (weak prior) -> [smoother -> cavity -> conditional MAP per frame -> new site] x 2 (hyperparameters refit each time on
 orig) -> per-frame MCMC on the exact tables with the cavity prior. Frames the record flags as blinks get no site (the
 temporal prior carries the outline through them)."""
+import os as _os; _os.environ["CUDA_VISIBLE_DEVICES"] = "-1"   # CPU-only worker (GPU rules 2026-12-23)
 import os, sys, json, time, warnings, numpy as np
 os.environ.setdefault("OMP_NUM_THREADS", "4"); os.environ.setdefault("MKL_NUM_THREADS", "4")
 import torch; torch.set_num_threads(4)
