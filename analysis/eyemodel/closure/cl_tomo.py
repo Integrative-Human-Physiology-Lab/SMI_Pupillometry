@@ -20,7 +20,10 @@ Priors: L1 sparsity on alpha, lateral anisotropic TV per shell, depth TV between
 import os, sys, math, json, numpy as np, torch, torch.nn.functional as Fn, cv2
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from cl_common import *
 sys.path.insert(0, LM + "depth/code"); import geom_bn as G
-dev = torch.device("cpu" if os.environ.get("CL_CPU") == "1" else "cuda")   # CL_CPU=1: CPU renders for checks while the GPU is in use
+if os.environ.get("CL_CPU") == "1": dev = torch.device("cpu")      # CL_CPU=1: CPU only (checks / pictures), never a CUDA context
+else:
+    import gpu_lock; gpu_lock.acquire("closure (LASH_MATCH/closure agent) " + os.path.basename(sys.argv[0]) + " " + " ".join(sys.argv[1:]))
+    dev = torch.device("cuda")                                     # the CUDA context is created only AFTER the lock (rule 2)
 WP, HP = 1451, 1080; FOCUS, APER, SIG0 = 70.0, 4.486, 1.7; BLACK, SPAN, GAM = 14.0, 241.0, 0.45
 T32 = lambda a: torch.as_tensor(np.asarray(a, np.float32), device=dev)
 C0, FW, UP, RT, FPX = T32(G.C_REF), T32(G.Fw), T32(G.Up), T32(G.Rt), float(G.F)

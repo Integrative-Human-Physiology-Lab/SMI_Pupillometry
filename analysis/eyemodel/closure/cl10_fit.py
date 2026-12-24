@@ -60,7 +60,8 @@ def pose_open(g):
 opt = torch.optim.Adam([dict(params=[vol.theta], lr=0.05), dict(params=[vol.l_lash], lr=0.01), dict(params=list(bgc.parameters()) + list(bgo.parameters()), lr=0.01),
                         dict(params=[tco], lr=0.02), dict(params=[dc, do_], lr=0.01), dict(params=[biasC, biasO], lr=0.01)])
 def charb(r): return (torch.sqrt(r * r + 4.0) - 2.0)
-gpu_lock.acquire("closure (LASH_MATCH/closure agent) cl10 " + name)
+if dev.type == "cuda": gpu_lock.acquire("closure (LASH_MATCH/closure agent) cl10 " + name)
+else: torch.set_num_threads(8)
 log = []; t0 = time.time()
 for it in range(NIT):
     opt.zero_grad(); tot = 0.0
@@ -77,7 +78,7 @@ for it in range(NIT):
     reg = vol.priors(0.5, 0.5, 0.2) + 5.0 * bgc.prior() + 1.0 * bgo.prior(); reg.backward()
     opt.step(); log.append(tot)
     if it % 100 == 0 or it == NIT - 1:
-        print(f"{it} loss {np.mean(log[-100:]):.3f} tco {tco.detach().cpu().numpy().round(2)} l {float(dec(1)*0+torch.exp(vol.l_lash)):.4f} mem {torch.cuda.max_memory_allocated()/1e9:.2f} GB {time.time()-t0:.0f}s", flush=True)
+        print(f"{it} loss {np.mean(log[-100:]):.3f} tco {tco.detach().cpu().numpy().round(2)} l {float(dec(1)*0+torch.exp(vol.l_lash)):.4f} mem {(torch.cuda.max_memory_allocated()/1e9 if dev.type == 'cuda' else 0):.2f} GB {time.time()-t0:.0f}s", flush=True)
 os.makedirs(OUT + "tomo", exist_ok=True)
 A = vol.alpha().detach().cpu().numpy()[0].astype(np.float16)
 np.savez_compressed(OUT + f"tomo/{name}.npz", alpha=A, support=vol.support.cpu().numpy()[0, 0].astype(np.uint8), border_O=bo.astype(np.float32), depths=np.array(depths), ybox=np.array([0, 640]), l_lash=float(torch.exp(vol.l_lash)), tco=tco.detach().cpu().numpy(),
