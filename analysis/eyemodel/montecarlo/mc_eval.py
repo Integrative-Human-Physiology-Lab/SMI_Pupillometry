@@ -10,7 +10,7 @@ Predictors, all with the SAME test-time fit on the held-out frame (blur_model's 
 angle offset and slide dy, dz - is fitted, everything else frozen; here by Nelder-Mead on the fine-structure correlation):
   POST  posterior predictive: mean predicted image over posterior samples of the configuration (pose refit on one sample, shared)
   DET   detector v6.1 strands (bundle 3D, curated edits excluded) moved rigidly with the lid (baseline)
-  BG    background only (the measured lash-free background, no lashes): structure-free control
+  BG    background only (the held-out frame smoothed sigma 15 px, no lashes): structure-free control (all predictors share it)
   K4    blur_model K4 (its own held-out predictions, read from disk; only for (1))
 Metric: blur_model's fine-structure correlation: image minus a mask-normalised Gaussian sigma 6 full px, correlation in the mask.
 usage: mc_eval.py RUN_DIR [n_samples]"""
@@ -30,8 +30,18 @@ def up(img): return cv2.resize(img.astype(np.float32), (2 * W2, 2 * H2), interpo
 class Pred:
     """renders a set of geometries (marks or polylines) into one view with a pose offset (da, dy, dz)"""
     def __init__(s, v, RL):
-        s.v = dict(v); s.v.setdefault("mask", np.ones((H2, W2), np.float32)); s.VS = MR.ViewSet([s.v]); s.RL = RL
-        s.rig0 = MG.T64(s.v["rig"]).clone(); s.prof0 = s.VS.prof.clone()
+        """held-out background: FLAT (default). The training background (grey closing of the frame) keeps every structure wider than a
+        hair and leaks the held-out frame's fine structure (background alone scored 0.59, as high as the lash models); even the frame
+        smoothed sigma 15 px leaks the mid band (0.25-0.34, the correlation is scale-free). With a flat background the score is the
+        lashes' fine structure only; K4 keeps its own background (it also models skin texture: an advantage for K4)."""
+        s.v = dict(v); s.v.setdefault("mask", np.ones((H2, W2), np.float32))
+        mode = os.environ.get("MC_EVAL_BG", "flat")
+        if mode == "smooth": s.v["bg"] = MG.dec(cv2.GaussianBlur(np.asarray(v["obs"], np.float32), (0, 0), 7.5))
+        elif mode == "flat":       # FLAT background (the frame's median grey in the ROI): the prediction's fine structure is the lashes' only;
+            m = np.asarray(s.v["mask"]) > 0; g = float(np.median(np.asarray(v["obs"])[m])) if m.any() else 128.0   # BG control = 0 by construction
+            s.v["bg"] = np.full_like(np.asarray(v["obs"], np.float32), float(MG.dec(g)))
+        s.VS = MR.ViewSet([s.v]); s.RL = RL
+        s.rig0 = s.VS.rig[0].clone(); s.prof0 = s.VS.prof.clone()
     def image(s, geoms_fn, x):
         s.VS.rig[0] = s.rig0 + MG.T64([0.0, 0.0, x[1], x[2], 0.0, 0.0]); s.VS.prof[0] = s.prof0[0]; s.VS.prof[0, :, 0] += float(x[0])
         with torch.no_grad():
@@ -54,7 +64,7 @@ def score_frame(pr, fns, obs_full, m_full, box, fit=True):
     X0, X1, Y0, Y1 = box; out = {}
     for name, fn in fns.items():
         if name == "BG":
-            p = up(pr.image(lambda VS: [None], np.zeros(3)))[Y0:Y1, X0:X1]; out[name] = fs_corr(p, obs_full, m_full); continue
+            p = up(pr.image(lambda VS: [None], np.zeros(3)))[Y0:Y1, X0:X1]; out[name] = fs_corr(p, obs_full, m_full) if np.std(p) > 1e-6 else 0.0; continue
         if isinstance(fn, list):                                   # posterior: list of chunk-fns; pose refit on the first, mean image
             f0 = fn[0]
         else: f0 = fn; fn = [fn]
@@ -70,9 +80,15 @@ def score_frame(pr, fns, obs_full, m_full, box, fit=True):
 def main():
     run = sys.argv[1]; ns = int(sys.argv[2]) if len(sys.argv) > 2 else 8
     mc_gpu.acquire(); A = MG.anchors(); RL = MG.RootLine(A); P, wv, rho, ids = MG.anchor_polylines(A)
-    tr = json.load(open(run + "/trace.json")); smp = json.load(open(run + "/samples.json"))["samples"]; group = tr["group"]
-    pick = [smp[int(i)] for i in np.linspace(0, len(smp) - 1, min(ns, len(smp))).round().astype(int)]
-    post = [chunks_marks(np.array(sp["marks"]), RL) for sp in pick]
+    if run.endswith(".json"):                                                  # a spatial-SMC sweep: its top particles (+ the anchors)
+        sw = json.load(open(run)); group = sw["group"]; z = np.load(MG.OUT + "anchor_marks.npz"); MA = z["marks_refined"]
+        o = np.argsort(sw["weights"])[::-1][:ns]; post = [chunks_marks(np.r_[MA, np.array(sw["particles"][int(k)]).reshape(-1, MA.shape[1])], RL) for k in o]
+        run = run[:-5] + "_eval"; os.makedirs(run, exist_ok=True)
+    else:
+        tr = json.load(open(run + "/trace.json")); smp = json.load(open(run + "/samples.json"))["samples"]; group = tr["group"]
+        pick = [smp[int(i)] for i in np.linspace(0, len(smp) - 1, min(ns, len(smp))).round().astype(int)]
+        post = [chunks_marks(np.array(sp["marks"]), RL) for sp in pick]
+    only = set(os.environ["MC_EVAL_FRAMES"].split(",")) if os.environ.get("MC_EVAL_FRAMES") else None
     fns = dict(POST=post, DET=chunks_poly(P, wv, rho), BG=None)
     res = json.load(open(run + "/heldout.json")) if os.path.exists(run + "/heldout.json") else {}
     # (1) blur_model reopenings
@@ -80,7 +96,7 @@ def main():
         for fold in ("A", "B"):
             for f in sorted(glob.glob(BMR + f"{rid}_{fold}_K4_pred_t*.npz")):
                 t = int(f.rsplit("_t", 1)[1][:-4]); key = f"{rid}_t{t:02d}"
-                if key in res: continue
+                if key in res or (only is not None and key not in only): continue
                 z = np.load(f); X0, X1, Y0, Y1 = [int(v) for v in z["box"]]; obs = z["obs"].astype(np.float32); m = z["mask"]
                 vn = f"{rid}_t{t:02d}"
                 if not os.path.exists(MV.OUTV + vn + ".npz"): continue
@@ -92,7 +108,7 @@ def main():
     # (2) the other group's closure views
     other = "B" if group == "A" else "A"
     for vn in MV.list_views(other):
-        if not (vn.startswith("C1_") or vn.startswith("C2_")) or vn in res: continue
+        if not (vn.startswith("C1_") or vn.startswith("C2_")) or vn in res or (only is not None and vn not in only): continue
         v = MV.load_view(vn)
         if "mask" not in v: continue
         mc_gpu.guard(vn); pr = Pred(v, RL); obs = MV.load_view(vn)["obs"]; t0 = time.time()

@@ -28,7 +28,8 @@ sys.path.insert(0, LM + "depth/code")
 import geom_bn as G
 dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 OFF, WPIC, HPIC = 235, 1451, 1080
-F_PX = float(G.F); FOCUS, APER, SIG0 = 70.0, 4.486, 1.7          # blur_model / light_model calibration
+F_PX = float(G.F); FOCUS, APER = 70.0, 4.486                        # starting values (blur_model / light_model calibration); SAMPLED in mc_rjmcmc
+SIG0 = 1.1                                                           # fixed camera PSF (GLINT_SHAPE: glint edge spread 1.0-1.2 px, depth-independent)
 BLACK, SPAN, GAM = 14.0, 241.0, 0.45                                # tone curve grey = 14 + 241 Y^0.45
 NSEG = 20                                                            # polyline segments per lash
 MARKS = ["s", "dr", "L", "th", "k0", "psi", "w", "rho", "k1", "fk", "ka", "type", "dv"]   # k0 / k1: curvature at the base / tip (deg / mm);
@@ -191,7 +192,7 @@ def rot_z(P, deg):
     return torch.stack([x * torch.cos(a) - y * torch.sin(a), x * torch.sin(a) + y * torch.cos(a), P[..., 2].expand_as(x)], -1)
 
 def defocus_sigma(z):
-    """thin-lens blur-circle diameter / 4 (light_model calibration), video px"""
+    """thin-lens blur-circle diameter / 4, video px; FOCUS and APER are module globals (uncertain: sampled by mc_rjmcmc)"""
     return APER * F_PX * (z - FOCUS).abs() / (z * FOCUS) / 4.0
 
 if __name__ == "__main__":

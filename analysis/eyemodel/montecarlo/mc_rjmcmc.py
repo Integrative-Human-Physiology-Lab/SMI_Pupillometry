@@ -290,11 +290,32 @@ class State:
         inside = (A[:, 0] >= 0) & (A[:, 0] <= s.RL.length) if len(A) else np.zeros(0, bool)
         return [int(((th == k) & inside).sum()) for k in range(3)]
 
+FOCUS_RANGE, APER_RANGE = (68.0, 76.0), (2.5, 5.0)      # uniform priors spanning blur_model (70 / 4.49) and GLINT_SHAPE (about 73 / 3.2)
+def optics_move(S, VS, RL, rng, log=None):
+    """random-walk Metropolis on the global camera optics (focus distance, aperture): every lash's defocus changes, so the
+    likelihood is recomputed by a full rebuild; the old maps are restored on rejection. Reflection at the bounds keeps it symmetric."""
+    def refl(x, lo, hi):
+        while x < lo or x > hi: x = 2 * lo - x if x < lo else 2 * hi - x
+        return x
+    f0, a0 = MG.FOCUS, MG.APER; f1 = refl(f0 + rng.normal(0, 0.6), *FOCUS_RANGE); a1 = refl(a0 + rng.normal(0, 0.2), *APER_RANGE)
+    S_old = VS.S.clone(); ll_old = S.ll
+    MG.FOCUS, MG.APER = f1, a1; VS.rebuild(RL, torch.as_tensor(np.array(S.M), dtype=torch.float32)); ll_new = VS.total_ll()
+    S.tries["optics"] = S.tries.get("optics", 0) + 1
+    if math.log(rng.random() + 1e-300) < (ll_new - ll_old) / S.T:
+        S.ll = ll_new; S.acc["optics"] = S.acc.get("optics", 0) + 1; return True
+    MG.FOCUS, MG.APER = f0, a0; VS.S.copy_(S_old); S.ll = ll_old; del S_old; return False
+
 def U_pair(a, b):
     ds = abs(a[0] - b[0])
     if ds >= 0.5: return 0.0
     twin = len(a) > 11 and (round(a[11]) == 6 or round(b[11]) == 6)
     d = math.hypot(ds, a[1] - b[1]); return (0.0 if twin else W_REP * max(0.0, 1 - d / D0) ** 2) + W_AL * (((a[3] - b[3]) / 40) ** 2 + ((a[5] - b[5]) / 40) ** 2) * (1 - ds / 0.5)
+
+def lash_depths(RL, M):
+    """f531-camera axial depth of every lash's vertices (mm), for the optics-vs-depth dependence"""
+    with torch.no_grad():
+        P, _ = MG.lash_curves(RL, torch.as_tensor(np.array(M), dtype=torch.float32)); cam = MG.Cam(MG.REF_T)
+        v = P.to(cam.C.device) - cam.C; return ((v * cam.Fw).sum(-1)).mean(1).cpu().numpy()
 
 def ess(x):
     """effective sample size (Geyer initial positive sequence)"""
@@ -349,6 +370,7 @@ def run(group, seed, outdir, n_anneal=300, n_sample=600, T0=30.0, views=None, in
         peak = mc_gpu.guard(f"sweep {sw}", log=log); nm = max(60, len(S.M)); ts = time.time()
         for _ in range(nm): S.step_one()
         S.hyper()
+        if sw % 2 == 1 and os.environ.get("MC_OPTICS", "1") == "1": optics_move(S, VS, RL, rng)
         if sw < n_anneal and sw % 10 == 9:                                        # adapt local steps (burn-in only) and refresh r(s)
             for gi in range(len(GROUPS)):
                 k = f"local{gi}"; a = S.acc.get(k, 0) / max(1, S.tries.get(k, 0)); S.step[gi] *= math.exp(np.clip(a - 0.3, -0.5, 0.5))
@@ -356,11 +378,12 @@ def run(group, seed, outdir, n_anneal=300, n_sample=600, T0=30.0, views=None, in
         if sw % 50 == 49: VS.rebuild(RL, T64(np.array(S.M))); ll_new = VS.total_ll(); drift = ll_new - S.ll; S.ll = ll_new
         else: drift = 0.0
         c = S.counts(); ty = np.bincount(np.round(np.array(S.M)[:, 11]).astype(int), minlength=len(PI_TYPE)).tolist() if S.M else [0] * len(PI_TYPE)
-        trace.append(dict(sweep=sw, T=S.T, ll=S.ll, n=len(S.M), third=c, types=ty, peak_vram_mib_prev_round=round(peak, 1), lam=S.lam.tolist(), mu={k: (np.round(v, 3).tolist() if np.ndim(v) else round(float(v), 4)) for k, v in S.mu.items()}))
+        trace.append(dict(sweep=sw, T=S.T, ll=S.ll, n=len(S.M), third=c, types=ty, focus=MG.FOCUS, aperture=MG.APER,
+                          mean_lash_depth_mm=float(np.mean(lash_depths(RL, S.M))) if S.M else float("nan"), peak_vram_mib_prev_round=round(peak, 1), lam=S.lam.tolist(), mu={k: (np.round(v, 3).tolist() if np.ndim(v) else round(float(v), 4)) for k, v in S.mu.items()}))
         if sw >= n_anneal and (sw - n_anneal) % 5 == 0: saved.append(dict(sweep=sw, marks=np.array(S.M).tolist(), anchor=list(S.anchor), ll=S.ll))
         if sw % 10 == 0 or sw == n_total - 1:
             acc = {k: f"{S.acc.get(k, 0)}/{S.tries.get(k, 0)}" for k in sorted(S.tries)}
-            log(f"sweep {sw} T {S.T:.2f} ll {S.ll:.1f} n {len(S.M)} thirds {c} lam {np.round(S.lam, 2).tolist()} muL {np.round(S.mu['L'], 2).tolist()} drift {drift:.2f} ({time.time() - ts:.1f}s/sweep) peakVRAM(prev round) {peak:.0f} MiB acc {acc}")
+            log(f"sweep {sw} T {S.T:.2f} ll {S.ll:.1f} n {len(S.M)} thirds {c} lam {np.round(S.lam, 2).tolist()} muL {np.round(S.mu['L'], 2).tolist()} focus {MG.FOCUS:.2f} aper {MG.APER:.2f} drift {drift:.2f} ({time.time() - ts:.1f}s/sweep) peakVRAM(prev round) {peak:.0f} MiB acc {acc}")
             json.dump(dict(group=group, seed=seed, views=names, sigma_n=VS.sigma_n, ll_scale=VS.ll_scale, corr_area=ca, trace=trace), open(outdir + "/trace.json", "w"))
             json.dump(dict(samples=saved, root_length=RL.length, third_bounds=RL.third_bounds, third_len=RL.third_len), open(outdir + "/samples.json", "w"))
     post = [t for t in trace if t["sweep"] >= n_anneal]
