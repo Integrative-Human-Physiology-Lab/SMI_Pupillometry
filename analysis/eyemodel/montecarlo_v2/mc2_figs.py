@@ -8,7 +8,7 @@ REV = DA.OUT + "REVIEW/"; os.makedirs(REV, exist_ok=True)
 FONT = cv2.FONT_HERSHEY_SIMPLEX
 START = ("STARTING SET: the 88 detector v6.1 strands on f531 (LASH_MATCH/detector/BN_f531_lashes.json, class lash, curated edits excluded; "
          "detector = oriented ridge bank + NMS + hysteresis + linking, bundle 3D depths from fullrec) and the smooth lash model fitted to each (v1 robust fit)")
-METHOD = ("RENDER: 3D tube meshes in the Unity rig geometry (nvdiffrast, 3x3 supersampling, defocus 73 mm / 3.2 mm + PSF 1.1 px, LED shadow ratio); "
+METHOD = ("RENDER: 3D tube meshes in the Unity rig geometry (nvdiffrast, 3x3 supersampling, thin-lens defocus focus 73 mm, aperture as stated + PSF 1.1 px); "
           "BACKGROUND: per-region smooth field (skin / eye from the 3D model), knots 20 px, fitted jointly per frame (cannot form a lash); full-res pixels")
 
 def u8(a): return np.clip(np.nan_to_num(a, nan=0), 0, 255).astype(np.uint8)
@@ -73,18 +73,94 @@ def step1():
            f"glints (same detector, glintdet.py), px: ours-Unity {ge.get('ours-unity')}, ours-real {ge.get('ours-real')}, Unity-real {ge.get('unity-real')}  (target < 3)",
            f"lid edge, median / p90 px over {li['n_cols']} columns: ours vs measured border {li['ours_vs_border_median_px']:.2f} / {li['ours_vs_border_p90_px']:.2f}; Unity vs ours {li.get('unity_vs_ours_median_px', float('nan')):.2f} / {li.get('unity_vs_ours_p90_px', float('nan')):.2f}; real step vs ours {li['real_vs_ours_median_px']:.2f} / {li['real_vs_ours_p90_px']:.2f}",
            f"iris / pupil edges along 29 downward rays, median |diff| px: {ir}; radii {J['iris_radius_median_px']}",
+           "The 34 lashes drawn here are the OLD LashLightDemo measured lashes (thick, kinked tubes): export check ONLY, not a lash model, not a starting point.",
            f"Unity's 34 measured lashes (red in Unity) vs the same exported tubes in ours: {lash['ours_within_2px_of_unity'] * 100:.0f} % of our lash pixels within 2 px of Unity's, {lash['unity_within_2px_of_ours'] * 100:.0f} % of Unity's within 2 px of ours"]
     A = label(vstack_pad([top, hstack_pad(zooms[:3]), hstack_pad(zooms[3:6]), hstack_pad(zooms[6:9])]), txt)
     cv2.imwrite(REV + "A_step1_export_check.png", A)
     # D: lash-level overlay (native px, central band), Unity red vs ours
-    sl = (slice(150, 480), slice(300, 1150)); o = bgr(u8(real[sl])).copy(); o[red[sl]] = (0, 0, 255); o[mine[sl] & red[sl]] = (0, 255, 255); o[mine[sl] & ~red[sl]] = (255, 255, 0)
+    sl = (slice(0, 420), slice(250, 1250)); o = bgr(u8(real[sl])).copy(); o[red[sl]] = (0, 0, 255); o[mine[sl] & red[sl]] = (0, 255, 255); o[mine[sl] & ~red[sl]] = (255, 255, 0)
     D = label(vstack_pad([label(bgr(u8(real[sl])), ["REAL f531 band, native px, nothing drawn"]), label(o, ["red = Unity's measured lashes only, cyan = ours only, yellow = both (the 34 LashLightDemo lashes, exported tubes)"])]),
-              ["D (step i): per-lash geometry check of the export (no fitting): the same 3D lashes in Unity and in our renderer"])
+              ["D (step i): per-lash geometry check of the export (no fitting): the same 3D lashes in Unity and in our renderer",
+               "These 34 are the OLD LashLightDemo measured lashes (thick, kinked tubes): used ONLY to check that the export reproduces Unity's geometry; NOT a lash model and NOT a starting point"])
     cv2.imwrite(REV + "D_step1_lashes_unity_vs_ours.png", D); print(json.dumps(J, indent=1))
 
+
+def near_metrics(z, J):
+    """rms raw - model on NEAR-LASH pixels: the detector-strand footprint (T < 0.97 with the best look) dilated by 6 px, inside the band,
+    sparkle excluded: one fixed mask for every model and frame (the whole-band rms is diluted by bare skin)"""
+    near = cv2.dilate((np.nan_to_num(z["T_db"], nan=1) < 0.97).astype(np.uint8), np.ones((13, 13), np.uint8)) > 0
+    m = near & (z["mask"] > 0); out = {}
+    for name, tr, ho in (("none", "p_none", "ho_none"), ("det_default", "p_dd", "ho_det_default"), ("det_best", "p_db", "ho_det_best"), ("model", "p_m", "ho_model")):
+        out[name] = dict(train=[], held=[])
+        for k in range(3):
+            c0, c1 = J["tiles"][k][5]; mk = m[:, c0:c1]
+            out[name]["train"].append(round(float(np.sqrt(np.mean((z["obs"][:, c0:c1] - z[tr][:, c0:c1])[mk] ** 2))), 3))
+            out[name]["held"].append(round(float(np.mean([np.sqrt(np.mean((z["obs_ho"][j][:, c0:c1] - z[ho][j][:, c0:c1])[mk] ** 2)) for j in range(len(J["held"]))])), 3))
+    out["n_px"] = [int(m[:, J["tiles"][k][5][0]:J["tiles"][k][5][1]].sum()) for k in range(3)]
+    return out, m
+
+
+# SANITY features (Valentin, 2026-12-24): HELD-OUT validation only. Read ONLY here, AFTER a fit, never by any fitting / sampling /
+# birth-proposal / tuning code ("the model should LEARN it, not copy it"). A failure is diagnosed and fixed in its general cause.
+SANITY = "D:/Komisaruk_Lab/Iris Study/LASH_MATCH/SANITY/sanity_features.json"
+def along(img, P, r=1.0):
+    """mean of img sampled on the polyline and +-r px along its normal"""
+    P = np.asarray(P, float); d = np.gradient(P, axis=0); n = np.stack([-d[:, 1], d[:, 0]], 1); n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-9
+    pts = np.concatenate([P + o * n for o in np.linspace(-r, r, 3)]).astype(np.float32)
+    return float(cv2.remap(np.nan_to_num(img).astype(np.float32), pts[:, 0][None], pts[:, 1][None], cv2.INTER_LINEAR)[0].mean())
+def sanity_gate(z, tag):
+    """PASS / FAIL per SANITY feature: fraction of its darkening (raw vs the no-lash prediction, along the curve) the model reproduces"""
+    J = json.load(open(SANITY)); rows, res = [], []
+    for F in J["features"]:
+        if F.get("frame") != DA.F531: continue
+        P = np.array(F["polyline_picture_px"]); dn = along(z["p_none"], P) - along(z["obs"], P); dm = along(z["p_m"], P) - along(z["obs"], P)
+        frac = 1 - dm / dn if dn > 0 else float("nan"); ok = bool(frac >= 0.5) if F.get("must_be_reproduced") else None
+        res.append(dict(id=F["id"], status=F.get("status"), darkening_vs_nolash_grey=round(dn, 2), left_unexplained_grey=round(dm, 2), reproduced_fraction=round(frac, 3), gate=("PASS" if ok else "FAIL") if ok is not None else "candidate"))
+        c = P.mean(0); x0 = int(np.clip(c[0] - 60, 0, DA.W - 120)); y0 = int(np.clip(c[1] - 45, 0, z["obs"].shape[0] - 90)); sl = (slice(y0, y0 + 90), slice(x0, x0 + 120))
+        ov = bgr(zoom(u8(z["obs"][sl]), 4)).copy(); q = np.round((P - [x0, y0]) * 4 + 2).astype(np.int32); cv2.polylines(ov, [q], False, (255, 0, 255), 1, cv2.LINE_AA)
+        pans = [label(bgr(zoom(u8(z["obs"][sl]), 4)), ["RAW (nothing drawn)"]), label(ov, ["RAW + the feature (magenta)"]), label(bgr(zoom(u8(z["p_m"][sl]), 4)), ["MODEL render"]),
+                label(bgr(zoom(diff(z["obs"][sl], z["p_m"][sl]), 4)), ["raw - model (128 + 2x)"])]
+        col = (0, 255, 0) if ok else ((0, 0, 255) if ok is not None else (0, 200, 255))
+        rows.append(label(hstack_pad(pans), [f"SANITY {F['id']} ({F.get('status')}): {res[-1]['gate']}  reproduced {frac * 100:.0f} % of its darkening ({dn:.1f} grey vs no lashes, {dm:.1f} left), crop x {x0} y {y0}, x4 nearest"], col=col))
+    if rows: cv2.imwrite(REV + f"A_{tag}_SANITY.png", label(vstack_pad(rows), [f"A ({tag}) SANITY GATE: features Valentin can see by eye; every 'must be reproduced' feature must PASS (>= 50 % of its darkening reproduced)"] + wrap(START)))
+    json.dump(res, open(REV + f"{tag}_sanity_gate.json", "w"), indent=1); return res
+def sanity_candidates(z, tag, min_len=40, keep=8):
+    """quick search: strong, isolated dark curves LEFT in raw - model (ridge filter on the residual, Hessian sigma 1.5 px), length >= 40 px,
+    far (> 6 px) from every model lash; written as CANDIDATES for Valentin to confirm (not added to the gate)"""
+    r = np.nan_to_num(z["p_m"] - z["obs"]) * (z["mask"] > 0)                            # > 0: raw darker than the model
+    g = cv2.GaussianBlur(r.astype(np.float32), (0, 0), 1.5); dxx = cv2.Sobel(g, cv2.CV_32F, 2, 0); dyy = cv2.Sobel(g, cv2.CV_32F, 0, 2); dxy = cv2.Sobel(g, cv2.CV_32F, 1, 1)
+    lam = 0.5 * (dxx + dyy) - np.sqrt(0.25 * (dxx - dyy) ** 2 + dxy ** 2)                 # most negative curvature: a dark residual ridge
+    ridge = (-lam > np.percentile(-lam[z["mask"] > 0], 98)) & (g > 3.0)
+    lash_mask = np.zeros_like(ridge, np.uint8)
+    for q in z["px_model"]: cv2.polylines(lash_mask, [np.round(q).astype(np.int32)], False, 1, 13)
+    ridge &= lash_mask == 0
+    n, lab, st, cen = cv2.connectedComponentsWithStats(ridge.astype(np.uint8), 8); cands = []
+    for k in range(1, n):
+        ys, xs = np.nonzero(lab == k)
+        if len(xs) < min_len: continue
+        ext = max(np.ptp(xs), np.ptp(ys))
+        if ext < min_len * 0.8: continue
+        strength = float(g[ys, xs].mean()); o = np.argsort(xs if np.ptp(xs) >= np.ptp(ys) else ys); P = np.stack([xs[o], ys[o]], 1).astype(float)
+        P = P[np.linspace(0, len(P) - 1, min(30, len(P))).round().astype(int)]
+        cands.append(dict(id=f"C{len(cands) + 1:02d}_{tag}", frame=DA.F531, frame_name="f531", polyline_picture_px=P.round(1).tolist(), residual_grey=round(strength, 2), extent_px=int(ext),
+                          status="CANDIDATE (automatic: strong isolated dark curve left in raw - model; Valentin to confirm)", must_be_reproduced=False))
+    J0 = json.load(open(SANITY)); conf = [np.array(f["polyline_picture_px"]) for f in J0["features"] if not str(f["id"]).startswith("C")]
+    def near_conf(c):                                                  # review-side de-duplication only (the fit never sees these)
+        P = np.array(c["polyline_picture_px"]); return any(np.median(np.min(np.linalg.norm(P[:, None] - Q[None], axis=-1), 1)) < 8 for Q in conf)
+    cands = [c for c in cands if not near_conf(c)]
+    cands = sorted(cands, key=lambda c: -c["residual_grey"] * c["extent_px"])[:keep]
+    for i, c in enumerate(cands): c["id"] = f"C{i + 1:02d}_{tag}"
+    J = json.load(open(SANITY)); J["features"] = [f for f in J["features"] if not str(f["id"]).startswith("C")] + cands; json.dump(J, open(SANITY, "w"), indent=1)
+    ov = bgr(u8(z["obs"])).copy()
+    for c in cands:
+        q = np.round(np.array(c["polyline_picture_px"])).astype(np.int32); cv2.polylines(ov, [q], False, (0, 200, 255), 2); cv2.putText(ov, c["id"][:3], tuple(int(v) for v in q[0]), FONT, 0.5, (0, 200, 255), 1)
+    cv2.imwrite(REV + f"SANITY_candidates_{tag}.png", label(vstack_pad([label(bgr(u8(z["obs"])), ["RAW f531 band, native px, nothing drawn"]), label(ov, ["orange = automatic candidates (residual dark curves after the model, away from model lashes): please confirm or reject"])]),
+                                                         [f"SANITY candidates ({tag}): {len(cands)} found; Valentin's confirmed feature(s) are in A_{tag}_SANITY.png"]))
+    return cands
+
 # ------------------------------------------------------------------------------------------------ step (ii)
-def step2():
-    z = np.load(DA.OUT + "step2/fit1.npz"); J = json.load(open(DA.OUT + "step2/fit1.json")); res = J["results"]
+def step2(sub=""):
+    d = DA.OUT + "step2/" + (sub + "/" if sub else ""); z = np.load(d + "fit1.npz"); J = json.load(open(d + "fit1.json")); res = J["results"]
     obs, mask = z["obs"], z["mask"]; Hb = obs.shape[0]
     l_grey = 14 + 241 * float(z["l_m"]) ** 0.45
     alone = u8(14 + 241 * (0.5 * z["T_m"] + float(z["l_m"]) * (1 - z["T_m"])) ** 0.45)
@@ -103,12 +179,24 @@ def step2():
                ("raw - no lashes (to explain)", diff(obs[sl], z["p_none"][sl]))]
         ims = [label(bgr(zoom(p, 2)), [t]) for t, p in pan]
         r = res; tr = lambda m: r[m]["train"][k]; ho = lambda m: np.mean([h[k] for h in r[m]["held"]])
+        ho = lambda m: np.mean([h[k] for h in r[m]["held"]]) if False else np.mean([h[k] for h in res[m]["held"]])
         rows.append(label(hstack_pad(ims), [f"{nm.upper()} crop x {x}-{x + 260}, y {y}-{y + 170} (picture px, x2 nearest). rms raw - model, f531 (train) | held-out 48683/48689 mean:",
                                              f"  model {tr('model'):.2f} | {ho('model'):.2f}    detector best look {tr('det_best'):.2f} | {ho('det_best'):.2f}    detector default look {tr('det_default'):.2f} | {ho('det_default'):.2f}    no lashes {tr('none'):.2f} | {ho('none'):.2f} grey"], col=(120, 255, 120)))
+    NM, _ = near_metrics(z, J); json.dump(NM, open(REV + "step2_near_lash_rms.json", "w"), indent=1)
     head = ["A (step ii): f531 ALONE, single-view appearance check in the 3D renderer (scores only inside the lash band, sparkle / glints masked)"] + wrap(START) + wrap(METHOD)
+    head += ["NEAR-LASH rms (detector footprint + 6 px, same pixels for all; train f531 | held-out mean), T / C / N: " + "   ".join(f"{m}: " + " / ".join(f"{a:.2f}|{b:.2f}" for a, b in zip(NM[m]["train"], NM[m]["held"])) for m in ("model", "det_best", "det_default", "none"))]
+    head += [f"OPTICS: focus {J['optics']['focus']} mm, aperture {J['optics']['aperture']} mm (aperture chosen by the held-out frames among 1.0 / 2.0 / 3.2 mm: GLINT_SHAPE found it not established), camera PSF {J['optics']['psf']} px"]
+    head += ["LED shadow channel OFF in this step (not yet validated: it darkened the whole band smoothly; fixed and checked against the real shadow in step iv)"]
     lk = res["det_best"]["look"]; mk = res["model"]["look"]
     head += [f"detector best shared look: width {lk['w']:.2f} mm, darkness {lk['rho']:.2f}, hair grey {lk['l_grey']:.0f};  model: median width {mk['w_med']:.3f} mm, median darkness {mk['rho_med']:.2f}, hair grey {mk['l_grey']:.1f}"]
     A = label(vstack_pad(rows), head); cv2.imwrite(REV + "A_step2_f531.png", A)
+    # x4 nearest, the SHADER_RENDER crops (same regions as Valentin's SIDE_BY_SIDE_f531_zoom: comparable), nasal + temporal (+ central)
+    CR = json.load(open("D:/Komisaruk_Lab/Iris Study/SHADER_RENDER/crops.json"))["rows"]; r4 = []
+    for nm in ("nasal", "temporal", "central"):
+        c = CR[nm]; sl = (slice(c["y0"], c["y0"] + c["h"]), slice(c["x0"], c["x0"] + c["w"]))
+        pans = [("RAW (nothing drawn)", u8(obs[sl])), ("lashes alone", alone[sl]), ("MODEL render", u8(z["p_m"][sl])), ("raw - model (128 + 2x)", diff(obs[sl], z["p_m"][sl]))]
+        r4.append(label(hstack_pad([label(bgr(zoom(p_, 4)), [t]) for t, p_ in pans]), [f"{nm.upper()} (SHADER_RENDER crop x {c['x0']} y {c['y0']}, {c['w']} x {c['h']} px), x4 nearest-neighbour"], col=(120, 255, 120)))
+    cv2.imwrite(REV + "A_step2_x4.png", label(vstack_pad(r4), [f"A x4 (step ii, run {sub or 'step2'}): f531, optics focus {J['optics']['focus']} mm, aperture {J['optics']['aperture']} mm, PSF {J['optics']['psf']} px. The background is a smooth field by design (no skin texture): only the LASHES should match raw sharpness."] + wrap(START)))
     # ---------------- C: traces
     C = c_traces(J); cv2.imwrite(REV + "C_step2_traces.png", C)
     # ---------------- D: evidence map on raw (whole band, x1 native) + existence probability
@@ -126,6 +214,7 @@ def step2():
             dark = np.clip(z["p_none"][:, c0:c1] - obs[:, c0:c1], 0, None)[mk_].sum(); un = np.clip(z[key][:, c0:c1] - obs[:, c0:c1], 0, None)[mk_].sum()
             expl[m].append(round(float(1 - un / max(dark, 1e-9)), 3))
     json.dump(expl, open(REV + "step2_darkening_explained.json", "w"), indent=1); print("darkening explained", expl)
+    cands = sanity_candidates(z, "step2"); gate = sanity_gate(z, "step2"); print("sanity gate", gate, "candidates", len(cands))
 
 def c_traces(J):
     import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
@@ -147,18 +236,29 @@ def d_map(z, J):
     obs = z["obs"]; Hb = obs.shape[0]; ev = z["ev_ho"]; evt = z["ev_tr"]; px = z["px_model"]; N = len(ev)
     p_exist = 1 / (1 + np.exp(-np.clip(ev * 0.25, -30, 30)))                 # Bayes factor with composite-likelihood scale 1/4 px^2, prior odds 1
     base = bgr(u8(obs)); A1 = base.copy(); A2 = base.copy()
-    order = np.argsort(ev); weak = order[:15]
-    def col_ev(e): t = np.clip(e / 40.0, -1, 1); return (0, int(255 * min(1, 1 + t)), int(255 * min(1, 1 - t))) if True else None
+    plen0 = np.linalg.norm(np.diff(px, axis=1), axis=-1).sum(1).clip(min=5); order = np.argsort(ev / plen0); weak = order[:15]
+    plen = np.linalg.norm(np.diff(px, axis=1), axis=-1).sum(1).clip(min=5); evl = ev / plen * 100            # support per 100 px of lash
+    lo, hi = np.percentile(evl, 10), np.percentile(evl, 90)
+    def col_ev(e):                                                    # red (<= 0) .. yellow (p10) .. green (>= p90), per 100 px
+        e = evl[i_cur[0]]
+        if e <= 0: return (0, 0, 255)
+        t = np.clip((e - lo) / max(hi - lo, 1e-9), 0, 1); return (0, int(160 + 95 * t), int(255 * (1 - t)))
+    i_cur = [0]
     for i in range(N):
         q = np.round(px[i]).astype(np.int32)
-        cv2.polylines(A1, [q], False, col_ev(ev[i]), 1, cv2.LINE_AA)
+        i_cur[0] = i; cv2.polylines(A1, [q], False, col_ev(ev[i]), 1, cv2.LINE_AA)
         g = p_exist[i]; cv2.polylines(A2, [q], False, (0, int(255 * g), int(255 * (1 - g))), 1, cv2.LINE_AA)
     for r, i in enumerate(weak):
         q = np.round(px[i][-1]).astype(int); cv2.putText(A1, str(r + 1), (int(q[0]) + 2, int(q[1])), FONT, 0.4, (0, 0, 255), 1, cv2.LINE_AA)
-    lines = [f"{r + 1:2d}. lash {z['ids'][i]}: held-out support {ev[i]:+.1f}, f531 support {evt[i]:+.1f}, p(exists) {p_exist[i]:.2f}" for r, i in enumerate(weak)]
+    ls_ = z["len_sens"] if "len_sens" in z.files else np.zeros((N, 2)); Lm = z["marks"][:, 2]
+    lines = [f"{r + 1:2d}. lash {z['ids'][i]}: held-out support {ev[i]:+.1f} ({ev[i] / plen0[i] * 100:+.1f} per 100 px), f531 support {evt[i]:+.1f}, length {Lm[i]:.1f} mm, data-loss change for -1 / +1 mm length {ls_[i, 0]:+.1f} / {ls_[i, 1]:+.1f}" for r, i in enumerate(weak)]
+    dec = np.minimum(ls_[:, 0], ls_[:, 1]); prior_decided = np.where(dec < 2.0)[0]                 # < 2 loss units either way: the data barely care
+    lines += ["", f"LENGTH: per-lash, data-decided. Lengths p10/50/90 {np.percentile(Lm, [10, 50, 90]).round(1).tolist()} mm (start {np.percentile(z['marks0'][:, 2], [10, 50, 90]).round(1).tolist()}).",
+              f"Lashes whose length the data barely constrain (data-loss change < 2 for a 1 mm change either way): {len(prior_decided)} / {N}: " + ", ".join(str(z['ids'][i]) for i in prior_decided)]
+    json.dump(dict(length_mm=Lm.round(2).tolist(), ids=[str(x) for x in z["ids"]], len_sens=ls_.round(2).tolist(), prior_decided=[str(z['ids'][i]) for i in prior_decided]), open(REV + "D_step2_lengths.json", "w"), indent=1)
     open(REV + "D_step2_weakest.txt", "w").write("\n".join(lines) + "\n")
     h = ["D (step ii): RAW f531 band, native pixels (top: nothing drawn)"]
-    h2 = [f"EVIDENCE per lash = loss of the HELD-OUT frames (48683/48689) when it is removed (backgrounds fixed): green = supported, red = removing it improves the fit. "
+    h2 = [f"EVIDENCE per lash = loss of the HELD-OUT frames (48683/48689) when it is removed (backgrounds fixed), per 100 px of lash: red = removing it improves the fit, yellow = weakest 10 %, green = strongest 10 %. Same lid pose: tests persistence against sensor noise, NOT lash vs crease / shadow (that needs other views). "
           f"{int((ev > 0).sum())} / {N} supported held-out, {int((evt > 0).sum())} / {N} on f531. Numbers = the 15 weakest (D_step2_weakest.txt). 1 px lines."]
     h3 = ["APPROXIMATE EXISTENCE PROBABILITY (not yet sampled): sigmoid(held-out support x 1/4, the composite-likelihood scale), prior odds 1. red = 0, green = 1"]
     return label(vstack_pad([label(base, h), label(A1, wrap(h2[0])), label(A2, h3)]), wrap(START))
@@ -210,16 +310,16 @@ def inventory(z, J, cell=24):
             if m.mean() < 0.5: continue
             nm = DA.THIRD_NAMES[int(DA.third_of_col(xx * cell + cell / 2))]
             dk = float(r[sl].sum()); co = float((coh[sl] * m).sum() / m.sum())
-            if det_cells[yy, xx]: cls, colr = "detected", (0, 200, 0); tab[nm]["detected_cells"] += 1
-            elif dk > 0.5 * per_lash and co > 0.35: cls, colr = "clump", (0, 140, 255); tab[nm]["clump_cells"] += 1; tab[nm]["clump_lashes_est"] += dk / per_lash
+            if dk > 0.5 * per_lash and co > 0.35: cls, colr = "clump", (0, 140, 255); tab[nm]["clump_cells"] += 1; tab[nm]["clump_lashes_est"] += dk / per_lash   # dark, oriented residual LEFT after the fit: undetected lashes (even where a detected strand crosses)
+            elif det_cells[yy, xx]: cls, colr = "detected", (0, 200, 0); tab[nm]["detected_cells"] += 1
             else: cls, colr = "bare", None; tab[nm]["bare_cells"] += 1
             if colr: cv2.rectangle(over, (xx * cell, yy * cell), ((xx + 1) * cell - 1, (yy + 1) * cell - 1), colr, 1)
     for nm in tab: tab[nm]["clump_lashes_est"] = round(tab[nm]["clump_lashes_est"], 1)
     t = [f"{nm}: detected-strand cells {v['detected_cells']}, UNDETECTED-CLUMP cells {v['clump_cells']} (~{v['clump_lashes_est']:.0f} lashes from the darkening), bare {v['bare_cells']}" for nm, v in tab.items()]
-    E = label(vstack_pad([label(bgr(u8(obs)), ["RAW f531 band, native pixels, nothing drawn"]), label(over, ["INVENTORY, 24 px cells: GREEN = crossed by a detected strand with held-out support; ORANGE = undetected clump (dark residual after the detected lashes + oriented ridge texture); unmarked = bare skin"])]),
+    E = label(vstack_pad([label(bgr(u8(obs)), ["RAW f531 band, native pixels, nothing drawn"]), label(over, ["INVENTORY, 24 px cells: ORANGE = undetected clump (dark, oriented residual left after the fitted detected lashes; also where a detected strand crosses); GREEN = explained by detected strands (held-out support); unmarked = bare skin"])]),
               ["E (step ii): LASH INVENTORY of f531 = the map of what the Monte Carlo fill-in must explain"] + wrap(START) + t +
               ["clump lash count = residual darkening / one lash's darkening (0.4 darkness x ~60 grey contrast x 5 px width per row x 24 rows x 0.5 overlap): a rough estimate"])
     return E, tab
 
 if __name__ == "__main__":
-    {"step1": step1, "step2": step2}[sys.argv[1]]()
+    {"step1": step1, "step2": step2}[sys.argv[1]](*sys.argv[2:])

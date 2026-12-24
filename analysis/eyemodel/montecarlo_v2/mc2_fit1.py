@@ -19,7 +19,9 @@ import numpy as np, torch
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "montecarlo"))
 import mc_geom as MG
 import mc2_scene as SC, mc2_render as RD, mc2_data as DA, mc2_background as BG
-OUT = DA.OUT + "step2/"; os.makedirs(OUT, exist_ok=True)
+RD.APER = float(os.environ.get("MC2_APER", RD.APER))                     # aperture test (GLINT_SHAPE: aperture not established)
+RD.FOCUS = float(os.environ.get("MC2_FOCUS", RD.FOCUS)); RD.SIG0 = float(os.environ.get("MC2_PSF", RD.SIG0))   # measured optics (mc2_blur.py)
+OUT = DA.OUT + (f"step2/{os.environ['MC2_TAG']}/" if os.environ.get("MC2_TAG") else f"step2/aper_{RD.APER:.1f}/"); os.makedirs(OUT, exist_ok=True)
 dev = RD.dev; torch.manual_seed(0)
 SIG_N = 4.0
 def log(*a): print(time.strftime("%X"), *a, flush=True)
@@ -57,7 +59,10 @@ def main():
 
     def render_T(P, Rad, rho):
         return [R.lash_layers(v, P, Rad, rho)[0] for v in views]
+    USE_SHADOW = False   # step (ii): the LED shadow ratio is NOT yet validated (it darkened the whole band smoothly, median 0.83, with
+                         # map artefacts, and destabilised the fit at every recompute): Sh = 1 here; fixed + checked vs real shadows in step (iv)
     def shadow(P, Rad, rho):
+        if not USE_SHADOW: return [torch.ones(v.h, v.w, device=dev) for v in views]
         out = []
         with torch.no_grad():
             for v in views:
@@ -85,18 +90,20 @@ def main():
         with torch.no_grad(): p = pred(Ts, Shs, bgs, l)
         return bgs, p
     ones = [torch.ones(v.h, v.w, device=dev) for v in views]
-    results = {}
+    results = {}; HOP = {}
+    def held(name, Ts, Shs, l, init):
+        fits = [fit_bg(Ts, Shs, h, l, 200, init)[1] for h in HO]; HOP[name] = fits; return [rms(p, h) for p, h in zip(fits, HO)]
 
     # ---------------------------------------------------------------- none
     bg_none, p_none = fit_bg(ones, ones, F, 0.0, iters=300)
-    results["none"] = dict(train=rms(p_none, F), held=[rms(fit_bg(ones, ones, h, 0.0, iters=200, init=bg_none)[1], h) for h in HO])
+    results["none"] = dict(train=rms(p_none, F), held=held("none", ones, ones, 0.0, bg_none))
     log("none", results["none"]); mc2_gpu.guard("none")
 
     # ---------------------------------------------------------------- detector strands, default look
     with torch.no_grad():
         Td = render_T(Pdet, torch.full_like(Wdet, 0.05), torch.full((len(ids),), 0.85, device=dev)); Shd = shadow(Pdet, torch.full_like(Wdet, 0.05), torch.full((len(ids),), 0.85, device=dev))
     ld = float(RD.dec(22.0)); bg_dd, p_dd = fit_bg(Td, Shd, F, ld, iters=300)
-    results["det_default"] = dict(train=rms(p_dd, F), held=[rms(fit_bg(Td, Shd, h, ld, 200, bg_dd)[1], h) for h in HO])
+    results["det_default"] = dict(train=rms(p_dd, F), held=held("det_default", Td, Shd, ld, bg_dd))
     log("det_default", results["det_default"]); mc2_gpu.guard("det_default")
 
     # ---------------------------------------------------------------- detector strands, best shared look (grid as v1 step a, then refine)
@@ -113,27 +120,30 @@ def main():
     with torch.no_grad():
         Tb = render_T(Pdet, torch.full_like(Wdet, wb / 2), torch.full((len(ids),), rb, device=dev)); Shb = shadow(Pdet, torch.full_like(Wdet, wb / 2), torch.full((len(ids),), rb, device=dev))
     bg_db, p_db = fit_bg(Tb, Shb, F, float(RD.dec(lb)), iters=300, init=bg_none)
-    results["det_best"] = dict(train=rms(p_db, F), held=[rms(fit_bg(Tb, Shb, h, float(RD.dec(lb)), 200, bg_db)[1], h) for h in HO], look=dict(w=wb, rho=rb, l_grey=lb))
+    results["det_best"] = dict(train=rms(p_db, F), held=held("det_best", Tb, Shb, float(RD.dec(lb)), bg_db), look=dict(w=wb, rho=rb, l_grey=lb))
     log("det_best", results["det_best"]); mc2_gpu.guard("det_best")
 
     # ---------------------------------------------------------------- the smooth 3D lashes, fitted
     N = M0.shape[0]; geo_cols = [0, 1, 2, 3, 4, 5, 8, 12]
     dM = torch.zeros(N, len(geo_cols), device=dev, requires_grad=True)
-    lw = torch.full((N,), math.log(wb), device=dev, requires_grad=True)
-    lr_ = torch.full((N,), math.log(rb / (1 - rb)), device=dev, requires_grad=True)
-    ll = torch.tensor(float(RD.dec(lb)), device=dev).log().clone().requires_grad_(True)
+    lw = torch.full((N,), math.log(0.09), device=dev, requires_grad=True)
+    lr_ = torch.full((N,), math.log(0.4 / 0.6), device=dev, requires_grad=True)
+    ll = torch.tensor(float(RD.dec(lb)), device=dev).log().clone()          # hair grey FIXED at the detector's best shared look
     tether_sd = torch.tensor([0.4, 0.5, 4.0, 20.0, 15.0, 20.0, 15.0, 0.6], device=dev)     # s, dr, L, th, k0, psi, k1, dv: WEAK ties to each lash's own start, no population prior on length (Valentin)
     def marks():
-        M = M0.clone(); M[:, geo_cols] = M0[:, geo_cols] + dM; M[:, 2] = M[:, 2].clamp(min=0.8); return M
+        D = torch.zeros_like(M0); D[:, geo_cols] = dM; M = M0 + D
+        return torch.cat([M[:, :2], M[:, 2:3].clamp(min=0.8), M[:, 3:]], 1)
     def geom():
         M = marks(); P, wv = MG.lash_curves(RL, M); wv = wv / M[:, 6:7] * torch.exp(lw)[:, None]
         return M, P, wv / 2, torch.sigmoid(lr_)
     bgs = new_bgs(F, None)
     for k in range(3): bgs[k].load_state_dict(bg_db[k].state_dict())
-    opt = torch.optim.Adam([{"params": [dM], "lr": 0.03}, {"params": [lw, lr_, ll], "lr": 0.02}, {"params": [p for b in bgs for p in b.parameters()], "lr": 0.03}])
+    FIXW = os.environ.get("MC2_FIXW")                                       # width held at Valentin's approved look (0.09 mm), darkness free
+    if FIXW: lw.requires_grad_(False); lw.fill_(math.log(float(FIXW)))
+    opt = torch.optim.Adam([{"params": [dM], "lr": 0.01}, {"params": [lr_] if FIXW else [lw, lr_], "lr": 0.01}, {"params": [p for b in bgs for p in b.parameters()], "lr": 0.02}])
     with torch.no_grad(): M_, P_, R_, rho_ = geom(); Shm = shadow(P_, R_, rho_)
     trace = []; snaps = {0: (marks().detach().cpu().numpy(), torch.exp(lw).detach().cpu().numpy(), torch.sigmoid(lr_).detach().cpu().numpy())}
-    ITERS = 400
+    ITERS = 600
     for it in range(ITERS + 1):
         opt.zero_grad(); Ld = 0.0; p, Ts = [], []
         for k in range(3):                                          # one graph per tile (VRAM cap)
@@ -143,7 +153,7 @@ def main():
             Ld += float(Lk); p.append(pk.detach()); Ts.append(Tk.detach()); del Tk, pk, Lk
         M = marks()
         prior = (((dM / tether_sd) ** 2).sum() * 0.5 + 10 * (torch.relu(-1 - M[:, 4]) ** 2 + torch.relu(-1 - M[:, 8]) ** 2).sum()
-                 + (((M[:, 4] - M[:, 8]) / 10.0) ** 2).sum() * 0.5 + (((lw - math.log(0.09)) / 0.35) ** 2).sum() * 0.5 + (((torch.sigmoid(lr_) - 0.4) / 0.2) ** 2).sum() * 0.5)
+                 + (((M[:, 4] - M[:, 8]) / 10.0) ** 2).sum() * 0.5 + (((lw - math.log(0.09)) / 0.15) ** 2).sum() * 0.5 + (((torch.sigmoid(lr_) - 0.4) / 0.12) ** 2).sum() * 0.5)   # Valentin: keep the fitted look (0.09 mm, 0.4)
         reg = prior + 0.5 * sum(b.penalty() for b in bgs)
         if it % 20 == 0:
             tr = rms(p, F)
@@ -191,7 +201,8 @@ def main():
     proj = lambda PP: torch.stack([views[0].proj(PP.reshape(-1, 3))[0]]).reshape(PP.shape[0], PP.shape[1], 2).cpu().numpy()
     with torch.no_grad():
         P0, wv0 = MG.lash_curves(RL, M0)
-        ho_p = [canvas(x[1]) for x in ho_fits]
+        ho_p = [canvas(x[1]) for x in ho_fits]; HOP["model"] = [x[1] for x in ho_fits]
+        hop = {f"ho_{k}": np.stack([canvas(x) for x in v]) for k, v in HOP.items()}
         sav = dict(ids=np.array(ids), obs=canvas(F.obs), obs_ho=np.stack([canvas(h.obs) for h in HO]), mask=canvas(F.mask, 0), sparkle=F.sp[:tiles[0][4]],
                    p_none=canvas(p_none), p_dd=canvas(p_dd), p_db=canvas(p_db), p_m=canvas(p_m), p_m_ho=np.stack(ho_p),
                    T_m=canvas(Tm), T_db=canvas(Tb), Sh_m=canvas(Shm), B_m=canvas([bg_m[k](regw[k]) for k in range(3)]), skin=canvas([regw[k][0] for k in range(3)]),
@@ -200,7 +211,7 @@ def main():
                    zmap=canvas([R.lash_layers(v, P, Rad, rho)[1] for v in views], 0),
                    snap_its=np.array(sorted(snaps)), snap_marks=np.stack([snaps[k][0] for k in sorted(snaps)]),
                    snap_px=np.stack([proj(MG.lash_curves(RL, torch.as_tensor(snaps[k][0], device=dev))[0]) for k in sorted(snaps)]))
-    np.savez_compressed(OUT + "fit1.npz", **sav)
+    sav.update(hop); np.savez_compressed(OUT + "fit1.npz", **sav)
     json.dump(dict(results=results, trace=trace, tiles=[t[:5] + (list(t[5]),) for t in tiles], sigma_n=SIG_N, held=list(DA.HELD), train=DA.F531,
                    optics=dict(focus=RD.FOCUS, aperture=RD.APER, psf=RD.SIG0), knot_px=BG.KNOT, iters=ITERS), open(OUT + "fit1.json", "w"), indent=1)
     log("saved", OUT)

@@ -23,7 +23,7 @@ import nvdiffrast.torch as dr
 import mc2_scene as SC
 FOCUS, APER, SIG0 = 73.0, 3.2, 1.1
 BLACK, SPAN, GAM = 14.0, 241.0, 0.45
-SIG_LEVELS = (1.1, 1.6, 2.3, 3.3, 4.7, 6.7, 9.5)
+SIG_LEVELS = (1.06, 1.3, 1.6, 2.0, 2.5, 3.3, 4.7, 6.7, 9.5)   # total sigma levels (finer at the sharp end: measured lash blur 1.5-2 px)
 NEAR, FAR = 30.0, 300.0
 dev = torch.device("cuda")
 
@@ -122,7 +122,8 @@ class Renderer:
         return dict(role=role, pos=pos[0], nrm=nrm[0], rast=rast)
 
     # -------------------------------------------------------------------------------- lashes
-    def lash_layers(s, view, P, R, rho, sides=6, focus=FOCUS, aper=APER):
+    def lash_layers(s, view, P, R, rho, sides=6, focus=None, aper=None):
+        focus = FOCUS if focus is None else focus; aper = APER if aper is None else aper
         """P (N, K, 3) lash centre lines, R radii (N, K) mm, rho (N) darkness -> transmission T (h, w) at camera pixels (defocus +
         PSF applied), coverage-weighted lash depth map (for figures), raw alpha (h, w) before blur"""
         if P.shape[0] == 0:
@@ -137,11 +138,14 @@ class Renderer:
         A, _ = dr.interpolate(attr, rast, Tr)
         a_ss = A[..., 0:1] * is_l
         a_ss = dr.antialias(a_ss.contiguous(), rast, clip, Tr)                 # edge gradients wrt lash vertices
-        z_ss = A[..., 1] * is_l[..., 0]
-        sig_ss = torch.sqrt(defocus_sigma(z_ss.clamp(min=1.0), focus, aper, view.F) ** 2 + SIG0 ** 2)
-        lv = torch.tensor(SIG_LEVELS, device=dev); ls = torch.log(sig_ss.clamp(SIG_LEVELS[0], SIG_LEVELS[-1]))
-        pos = (ls - math.log(SIG_LEVELS[0])) / (math.log(SIG_LEVELS[1]) - math.log(SIG_LEVELS[0]))   # levels are log-spaced (x 1.41)
-        i0 = pos.floor().clamp(0, len(SIG_LEVELS) - 2); f = pos - i0
+        z_ss = A[0, ..., 1] * is_l[0, ..., 0]
+        # antialiasing spreads lash coverage onto neighbouring occluder pixels, whose lash depth reads 0: give them the nearest lash
+        # depth (5 x 5 max-pool), else the focus distance (no defocus). (Bug before 2026-12-24 06:00: depth 0 -> the widest blur level.)
+        zn = Fn.max_pool2d(z_ss[None, None], 5, 1, 2)[0, 0]; z_use = torch.where(z_ss > 0, z_ss, torch.where(zn > 0, zn, torch.full_like(zn, focus)))
+        sig_ss = torch.sqrt(defocus_sigma(z_use, focus, aper, view.F) ** 2 + SIG0 ** 2)
+        lv = torch.tensor(SIG_LEVELS, device=dev); ls = torch.log(sig_ss.clamp(SIG_LEVELS[0], SIG_LEVELS[-1]))   # levels start at 1.06 when SIG0 = 1.06
+        lvl = torch.log(lv); i0 = (torch.searchsorted(lvl, ls.contiguous()) - 1).clamp(0, len(SIG_LEVELS) - 2).float()   # piecewise-linear in log sigma
+        lo_, hi_ = lvl[i0.long()], lvl[i0.long() + 1]; f = ((ls - lo_) / (hi_ - lo_)).clamp(0, 1)
         a0 = a_ss[0, ..., 0]
         layers = []
         for k in range(len(SIG_LEVELS)):
