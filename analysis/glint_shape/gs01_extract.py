@@ -26,6 +26,7 @@ def template(rid):
         i = gi.get(int(r[0]))
         if i is not None and ok[i]: mo.append([r[1] - R[i, 7], r[2] - R[i, 8]])
     mv = np.median(np.array(mo), 0) if len(mo) > 20 else np.array([-0.2 * tv[0], 14.0])
+    if not np.all(np.isfinite(mv)): mv = np.array([-0.2 * tv[0], 14.0])   # no medium glint found by RIG_REFIT (DB_R, NS_R)
     return tv, mv
 
 def crop(gr, cx, cy, s):

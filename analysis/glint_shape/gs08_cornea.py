@@ -42,7 +42,9 @@ def load(rid, min_n=15, gbin=0.5):
         rows.append([i, g[i] / fps, *p["gaze"][j], *p["T"][j], T[2], T[3], T[4], N[2], N[3], N[4], T[5], N[5]])
     R = np.array(rows); return R, fps
 
-def binned(R, t_from=None, gbin=0.5, min_n=10):
+MIN_N = 10
+def binned(R, t_from=None, gbin=0.5, min_n=None):
+    min_n = MIN_N if min_n is None else min_n
     """bins: (5-min block, gaze x bin, gaze y bin) -> median pose and median covariance of T and N"""
     if t_from is not None: R = R[R[:, 1] >= t_from]
     blk = (R[:, 1] // 300).astype(int); bx = np.round(R[:, 2] / gbin).astype(int); by = np.round(R[:, 3] / gbin).astype(int)
