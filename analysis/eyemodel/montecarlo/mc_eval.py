@@ -64,7 +64,7 @@ def score_frame(pr, fns, obs_full, m_full, box, fit=True):
     X0, X1, Y0, Y1 = box; out = {}
     for name, fn in fns.items():
         if name == "BG":
-            p = up(pr.image(lambda VS: [None], np.zeros(3)))[Y0:Y1, X0:X1]; out[name] = fs_corr(p, obs_full, m_full) if np.std(p) > 1e-6 else 0.0; continue
+            p = up(pr.image(lambda VS: [None], np.zeros(3)))[Y0:Y1, X0:X1]; out[name] = fs_corr(p, obs_full, m_full) if np.std(p) > 1e-3 else 0.0; continue   # flat: 0 by construction (float32 rounding noise otherwise)
         if isinstance(fn, list):                                   # posterior: list of chunk-fns; pose refit on the first, mean image
             f0 = fn[0]
         else: f0 = fn; fn = [fn]
@@ -86,6 +86,10 @@ def main():
         run = run[:-5] + "_eval"; os.makedirs(run, exist_ok=True)
     else:
         tr = json.load(open(run + "/trace.json")); smp = json.load(open(run + "/samples.json"))["samples"]; group = tr["group"]
+        post_tr = [t for t in tr["trace"] if t["T"] == 1.0 and "focus" in t]
+        if post_tr:                                                      # render with the run's posterior-median optics (sampled)
+            MG.FOCUS = float(np.median([t["focus"] for t in post_tr])); MG.APER = float(np.median([t["aperture"] for t in post_tr]))
+        print("optics for this run: focus %.2f mm, aperture %.2f mm" % (MG.FOCUS, MG.APER), flush=True)
         pick = [smp[int(i)] for i in np.linspace(0, len(smp) - 1, min(ns, len(smp))).round().astype(int)]
         post = [chunks_marks(np.array(sp["marks"]), RL) for sp in pick]
     only = set(os.environ["MC_EVAL_FRAMES"].split(",")) if os.environ.get("MC_EVAL_FRAMES") else None
