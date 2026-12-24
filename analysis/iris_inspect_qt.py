@@ -390,7 +390,7 @@ def limbus_fit(gray,cx,cy,Rp,glint_th=200,rmin=1.2,rmax=2.6,sector=30,min_grad=1
     for a in angs:
         xs=cx+rr*np.cos(a); ys=cy+rr*np.sin(a); ok=(xs>=1)&(xs<W-1)&(ys>=1)&(ys<H-1)
         if ok.sum()<20: continue
-        xi=xs[ok].astype(int); yi=ys[ok].astype(int); v=gb[yi,xi]
+        xi=np.rint(xs[ok]).astype(int); yi=np.rint(ys[ok]).astype(int); v=_bil(gb,xs[ok],ys[ok])   # bilinear (fix 2026-12-23)
         gr=np.gradient(v); gr[(gray[yi,xi]>glint_th)|(np.r_[gray[yi,xi][1:],0]>glint_th)]=0
         if gr.max()<min_grad: continue
         # FIRST strong step outward (>= half the ray's max), not the strongest: the limbus is the first big
@@ -667,7 +667,7 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
     elif lower=="off": lo=None
     def _occluded(p_,g_):
         """MISSING mask for any boundary: glare, weak edge (gradient), and the eyelids above/below."""
-        xi=np.clip(p_[:,0].astype(int),0,gray.shape[1]-1); yi=np.clip(p_[:,1].astype(int),0,gray.shape[0]-1)
+        xi=np.clip(np.rint(p_[:,0]).astype(int),0,gray.shape[1]-1); yi=np.clip(np.rint(p_[:,1]).astype(int),0,gray.shape[0]-1)   # nearest pixel (fix 2026-12-23)
         m_=(gl[yi,xi]>0)|g_
         if illum is not None: m_|=np.isnan(illum[yi,xi])       # model: too little light to undo -> MISSING
         # (2026-12-20) the RAY, not only the point: a glint inside the pupil near the edge makes the search stop at
@@ -676,7 +676,7 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
         if len(p_):
             vx=p_[:,0]-cx; vy=p_[:,1]-cy; rr_=np.hypot(vx,vy)+1e-9; ux=vx/rr_; uy=vy/rr_
             fr=np.linspace(0.6,1.0,17)[None,:]*rr_[:,None]; fr=np.concatenate([fr,rr_[:,None]+np.arange(1,7)[None,:]],1)
-            sx=np.clip((cx+ux[:,None]*fr).astype(int),0,gray.shape[1]-1); sy=np.clip((cy+uy[:,None]*fr).astype(int),0,gray.shape[0]-1)
+            sx=np.clip(np.rint(cx+ux[:,None]*fr).astype(int),0,gray.shape[1]-1); sy=np.clip(np.rint(cy+uy[:,None]*fr).astype(int),0,gray.shape[0]-1)
             m_|=(gl[sy,sx]>0).any(1)
         if mu is None and lid_mode=="shadow":
             ddx=p_[:,0]-cx; ddy=p_[:,1]-cy; a2=max(ax[0]/2.0,1); b2=max(ax[1]/2.0,1); th_=np.radians(ang)
@@ -710,7 +710,7 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
         return sp
     miss=_occluded(pts,gm); spk=_spikes(pts,miss); miss=miss|spk; o['spike']=spk
     if illum is not None:
-        o['model_excl']=np.isnan(illum[np.clip(pts[:,1].astype(int),0,gray.shape[0]-1),np.clip(pts[:,0].astype(int),0,gray.shape[1]-1)])
+        o['model_excl']=np.isnan(illum[np.clip(np.rint(pts[:,1]).astype(int),0,gray.shape[0]-1),np.clip(np.rint(pts[:,0]).astype(int),0,gray.shape[1]-1)])
     # ---- viewing-angle (gaze/camera obliquity) correction from the 3D eye model: a circle seen at angle a is
     # squashed by cos(a) along the tilt direction u in the image; stretch the boundary back along u by 1/cos
     # about the detector centre. Removes the viewing-angle oval; real shape (k>=3) is kept. Shape measures
