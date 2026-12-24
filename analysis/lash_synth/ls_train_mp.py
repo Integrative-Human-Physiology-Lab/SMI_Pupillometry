@@ -31,6 +31,8 @@ def main():
     ap.add_argument("--workers", type=int, default=2); ap.add_argument("--render_dev", default="cuda:1"); ap.add_argument("--train_dev", default="cuda:0")
     ap.add_argument("--out", default="/kaggle/working"); ap.add_argument("--init", default=""); ap.add_argument("--lr_a", type=float, default=6e-5); ap.add_argument("--lr_b", type=float, default=2.5e-4)
     ap.add_argument("--steps", type=int, default=20000); ap.add_argument("--seed_base", type=int, default=20_000_000); ap.add_argument("--smoke", action="store_true")
+    ap.add_argument("--real", default="", help="dir of REAL NIR crop shards (npz x: (n, 3, S, S) uint8): mean-teacher domain adaptation")
+    ap.add_argument("--bs_real", type=int, default=4); ap.add_argument("--w_real", type=float, default=0.5)
     a = ap.parse_args()
     import torch, torch.nn.functional as F, torch.multiprocessing as mp
     import ls_nets as N
@@ -69,6 +71,44 @@ def main():
         for m in A.modules():
             if isinstance(m, torch.nn.BatchNorm2d): m.momentum = 0.1
         P("BN recalibrated on", n, "batches; non-finite buffers", sum(int(not torch.isfinite(b).all()) for b in A.buffers()))
+    # ---- real-NIR domain adaptation (pilot DVD crops; 2D appearance only): mean teacher + pupil-floor negatives + LashFree identity
+    XR = None
+    if a.real:
+        import glob as _g, copy
+        XR = np.concatenate([np.load(f)["x"] for f in sorted(_g.glob(a.real + "/**/*.npz", recursive=True))]); P(f"real crops: {XR.shape}")
+        At = copy.deepcopy(A).eval(); [q_.requires_grad_(False) for q_ in At.parameters()]; rng_r = np.random.default_rng(7)
+    def real_batch():
+        S = XR.shape[-1]; c = a.size; out = []
+        for _ in range(a.bs_real):
+            x = XR[int(rng_r.integers(len(XR)))]; y0, x0 = int(rng_r.integers(0, S - c + 1)), int(rng_r.integers(0, S - c + 1)); x = x[:, y0:y0 + c, x0:x0 + c]
+            if rng_r.random() < 0.5: x = x[:, :, ::-1]
+            out.append(np.ascontiguousarray(x))
+        return torch.tensor(np.stack(out), dtype=torch.float32, device=dev)
+    def strong(x):
+        g = torch.empty(x.shape[0], 1, 1, 1, device=dev).uniform_(0.8, 1.25); y = 255 * (x / 255).clamp(min=0) ** g
+        y = y + torch.empty(x.shape[0], 1, 1, 1, device=dev).uniform_(-10, 10) + torch.randn_like(y) * torch.empty(x.shape[0], 1, 1, 1, device=dev).uniform_(0, 4)
+        return y.clamp(0, 255)
+    def real_losses():
+        Xr = real_batch()
+        with torch.no_grad(), torch.autocast("cuda", dtype=torch.float16):
+            ta = At(Xr); taf = At(torch.flip(Xr, [-1]))
+        ta_al = 0.5 * (ta["alpha"].float() + torch.flip(taf["alpha"].float(), [-1]))
+        with torch.autocast("cuda", dtype=torch.float16): sa = A(strong(Xr))
+        conf = ((ta_al > 0.7) | (ta_al < 0.05)).float()
+        l_cons = ((sa["alpha"].float() - ta_al).abs() * conf).sum() / conf.sum().clamp(min=1)
+        wo = (ta_al > 0.5).float(); l_ocons = (wo * ((sa["ocos"].float() - ta["ocos"].float()).abs() + (sa["osin"].float() - ta["osin"].float()).abs())).sum() / wo.sum().clamp(min=1)
+        xc = Xr[:, 1]; bl = F.avg_pool2d(xc[:, None], 9, 1, 4)[:, 0]
+        thr = torch.quantile(xc.reshape(xc.shape[0], -1), 0.03, dim=1)[:, None, None] + 12
+        neg = ((bl < thr) & (xc < thr + 8)).float()                                           # pupil floor (bright crossing lashes excluded)
+        l_neg = (sa["alpha"].float() * neg).sum() / neg.sum().clamp(min=1)
+        with torch.autocast("cuda", dtype=torch.float16): lfr = B(Xr)["lashfree"].float()
+        idm = (F.max_pool2d(ta_al[:, None], 9, 1, 4)[:, 0] < 0.03).float()
+        l_id = ((F.avg_pool2d((lfr - xc)[:, None], 5, 1, 2)[:, 0]).abs() / 255 * idm).sum() / idm.sum().clamp(min=1)
+        return l_cons + 0.3 * l_ocons + l_neg, l_id, dict(cons=float(l_cons), neg=float(l_neg), ident=float(l_id), conf=float(conf.mean()))
+    def ema():
+        with torch.no_grad():
+            for pt, ps in zip(At.parameters(), A.parameters()): pt.mul_(0.999).add_(ps.detach(), alpha=0.001)
+            for bt, bs_ in zip(At.buffers(), A.buffers()): bt.copy_(bs_)
     t0 = time.time(); t_end = t0 + 3600 * a.hours; step = 0; tq = 0.0; last_save = t0
     A.train(); B.train()
     while time.time() < t_end and step < a.steps:
@@ -82,18 +122,23 @@ def main():
         l_sh = (oa["shadow"] - (T["shadow"] / N.SH_SCALE).clamp(0, 1)).abs().mean(); l_rf = (oa["refl"] - (T["refl"] / N.RF_SCALE).clamp(0, 1)).abs().mean()
         l_or = (wor * ((oa["ocos"] - T["ocos"]).abs() + (oa["osin"] - T["osin"]).abs())).sum() / wor.sum().clamp(min=1.0)
         LA = l_alpha + 0.5 * l_sh + 0.5 * l_rf + 0.6 * l_or
+        rinfo = {}
+        if XR is not None:
+            lr_a_, l_id_, rinfo = real_losses(); LA = LA + a.w_real * lr_a_
         oA.zero_grad(set_to_none=True); scaler.scale(LA).backward(); scaler.unscale_(oA); torch.nn.utils.clip_grad_norm_(A.parameters(), 1.0); scaler.step(oA)
         with torch.autocast("cuda", dtype=torch.float16): ob = B(X)
         lf = ob["lashfree"].float(); under = F.max_pool2d((al > 0.03).float()[:, None], 7, 1, 3)[:, 0]
         edge = ((T["sdf"].abs() < 0.06) & (T["fiss"] > 0.5)).float(); wb = 3 * (1 - under) + 5 * under + 6 * edge     # v3 (as ls_train.py)
         LB = (((lf - T["lashfree"]).abs() / 255 * wb).mean() + grad_l1(lf / 255, T["lashfree"] / 255, wb) + 0.3 * (ob["alpha_aux"].float() - al).abs().mean()
               + 2.0 * (torch.relu(lf - T["lashfree"] - 3.0) / 255).mean())
+        if XR is not None: LB = LB + a.w_real * l_id_
         oB.zero_grad(set_to_none=True); scaler.scale(LB).backward(); scaler.unscale_(oB); torch.nn.utils.clip_grad_norm_(B.parameters(), 1.0); scaler.step(oB)
         scaler.update(); step += 1
+        if XR is not None: ema()
         if step % 50 == 0:
             rec = dict(step=step, LA=float(LA), alpha=float(l_alpha), sh=float(l_sh), rf=float(l_rf), orient=float(l_or), LB=float(LB),
                        lf_mae_under=float(((lf - T["lashfree"]).abs() * under).sum() / under.sum().clamp(min=1)), in_mae_under=float(((X[:, 1] - T["lashfree"]).abs() * under).sum() / under.sum().clamp(min=1)),
-                       s_per_step=(time.time() - t0) / step, wait_frac=tq / (time.time() - t0), qsize=q.qsize() if hasattr(q, "qsize") else -1, vram_mb=torch.cuda.max_memory_allocated(dev) / 2 ** 20)
+                       s_per_step=(time.time() - t0) / step, wait_frac=tq / (time.time() - t0), qsize=q.qsize() if hasattr(q, "qsize") else -1, vram_mb=torch.cuda.max_memory_allocated(dev) / 2 ** 20, **{"real_" + k: v for k, v in rinfo.items()})
             hist.append(rec); P(json.dumps({k: (round(v, 4) if isinstance(v, float) else v) for k, v in rec.items()}))
         if time.time() - last_save > 900: save(); last_save = time.time()
         if a.smoke and step >= 30: break
