@@ -391,5 +391,34 @@ def step2c(sub="main"):
     gate = sanity_gate(zz, "step2c"); cands = sanity_candidates(zz, "step2c"); NM, _ = near_metrics(dict(zz, p_dd=z["p_db"], ho_det_default=z["ho_det_best"]), J)
     json.dump(NM, open(REV + "step2c_near_lash_rms.json", "w"), indent=1); print("missed before/after", n0, n1, "sanity", gate, "near", NM)
 
+
+# ------------------------------------------------------------------------------------------------ step (iii): closure -> f531 (Valentin)
+def step3(sub="main"):
+    d = DA.OUT + f"step3/{sub}/"; z = np.load(d + "closed.npz"); J = json.load(open(d + "closed.json")); S = J["stage_scores"]; l = float(z["l_m"])
+    alone = lambda T: u8(14 + 241 * (0.5 * np.nan_to_num(T, nan=1) + l * (1 - np.nan_to_num(T, nan=1))) ** 0.45)
+    co, cp, cT = z["closed_obs"], z["closed_pred"], z["closed_T"]; x0 = 560
+    r1 = hstack_pad([label(bgr(u8(co[:, x0:])), [f"RAW closed frame {int(z['ref'])} (C1, side view), nothing drawn"]), label(bgr(alone(cT[:, x0:])), ["reconstructed lashes alone"]),
+                     label(bgr(u8(cp[:, x0:])), ["model render (closed pose)"]), label(bgr(diff(co[:, x0:], cp[:, x0:])), ["raw - model (128 + 2x)"])])
+    fo = z["f531_obs"]
+    def frow(T, pr, tag):
+        return hstack_pad([label(bgr(u8(fo)), ["RAW f531, nothing drawn"]), label(bgr(alone(T)), [f"the SAME 3D lashes at f531: {tag}"]), label(bgr(u8(pr)), ["model render f531"]), label(bgr(diff(fo, pr)), ["raw - model (128 + 2x)"])])
+    r2 = frow(z["f531_T_carried"], z["f531_pred_carried"], "carried RIGIDLY with the lid pose, NOT refitted")
+    r3 = frow(z["f531_T"], z["f531_pred"], "after the JOINT refit (f531 + closed frames)")
+    CR = json.load(open("D:/Komisaruk_Lab/Iris Study/SHADER_RENDER/crops.json"))["rows"]; zr = []
+    for nm in ("temporal", "nasal"):
+        c = CR[nm]; sl = (slice(c["y0"], c["y0"] + c["h"]), slice(c["x0"], c["x0"] + c["w"]))
+        zr.append(label(hstack_pad([label(bgr(zoom(u8(fo[sl]), 4)), ["RAW"]), label(bgr(zoom(alone(z["f531_T_carried"])[sl], 4)), ["carried from the closure (no refit)"]),
+                                    label(bgr(zoom(alone(z["f531_T"])[sl], 4)), ["after the joint refit"]), label(bgr(zoom(u8(z["f531_pred"][sl]), 4)), ["render"]), label(bgr(zoom(diff(fo[sl], z["f531_pred"][sl]), 4)), ["raw - model"])]),
+                        [f"{nm.upper()} SHADER crop, x4 nearest"], col=(120, 255, 120)))
+    fmt = lambda v: " / ".join(f"{x:.2f}" for x in v) if isinstance(v, list) else f"{v:.2f}"
+    head = ["STEP (iii), Valentin's directive: roots and 3D from the LONG CLOSURE (lashes side-on), carried RIGIDLY with the lid pose to f531 (lashes end-on, foreshortened), then refined jointly",
+            "START: the closure agent's 16 closed-stack lashes (the trusted anchors) lifted in the closed view + births from the closed residual; f531 births judged on f531 AND the closed views; Valentin's strokes only as 2D direction hints",
+            "poses: closure agent cl7 o T_CO (tomo V19 refined), f531 = Rx(rx0) of the O lid frame; optics measured 81.7 / 0.5 / 1.06; closed background = closure agent V19 bgc (fitted jointly with its volume)",
+            f"closed rms (train | held): no lashes {S['no_lashes_closed']['closed_train']:.2f} | {S['no_lashes_closed']['closed_held']:.2f};  closed fit {S['A_closed_fit']['closed_train']:.2f} | {S['A_closed_fit']['closed_held']:.2f};  after joint {S['C_joint_closed']['closed_train']:.2f} | {S['C_joint_closed']['closed_held']:.2f}",
+            f"f531 rms T / C / N (f531 | held-out mean): no lashes {fmt(S['no_lashes_f531']['f531'])} | {fmt(list(np.mean(S['no_lashes_f531']['held'], 0)))};  carried {fmt(S['B_carried_to_f531']['f531'])} | {fmt(list(np.mean(S['B_carried_to_f531']['held'], 0)))};  joint {fmt(S['C_joint_f531']['f531'])} | {fmt(list(np.mean(S['C_joint_f531']['held'], 0)))}",
+            f"clumps {J['n_clumps']}, strands {J['n_strands']}; births: {J['moves_summary']}; anchors lifted {J['anchors']}"]
+    cv2.imwrite(REV + "M_step3_closure_to_f531.png", label(vstack_pad([r1, r2, r3]), head)); cv2.imwrite(REV + "M_step3_x4.png", label(vstack_pad(zr), head[:2]))
+    print(json.dumps(S, indent=1))
+
 if __name__ == "__main__":
-    {"step1": step1, "step2": step2, "step2c": step2c}[sys.argv[1]](*sys.argv[2:])
+    {"step1": step1, "step2": step2, "step2c": step2c, "step3": step3}[sys.argv[1]](*sys.argv[2:])

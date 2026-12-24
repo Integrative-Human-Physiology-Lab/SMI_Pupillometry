@@ -31,8 +31,12 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import mc_geom as MG
 import mc2_scene as SC, mc2_render as RD, mc2_data as DA, mc2_background as BG
 RD.FOCUS, RD.APER, RD.SIG0 = 81.7, 0.5, 1.06
-TAG = os.environ.get("MC2_TAG", "main"); OUT = DA.OUT + f"step2c/{TAG}/"; os.makedirs(OUT, exist_ok=True)
-dev = RD.dev; torch.manual_seed(0); SIG_N = 4.0; CL = 0.25; LAMBDA = [48.0, 45.3, 43.4]; W_FIX = 0.09; NMAX = 16; L_OR = float(os.environ.get("MC2_LOR", "0.5"))
+TAG = os.environ.get("MC2_TAG", "main"); FIELD = os.environ.get("MC2_FIELD", "1") == "1"; NOCOUNT = os.environ.get("MC2_NOCOUNT", "1") == "1"; BGMOVED = os.environ.get("MC2_BGMOVED", "1") == "1"
+# 2026-12-24 Valentin: arches / hooks allowed ("don't knock it"): no shape penalty; "you need more hairs, a lot more": proposals traced along
+# the ORIENTATION FIELD (Chai 2012 / HairStep-style streamlines) as clumps of 5-20, count prior dropped (data decide, inventory check after),
+# background = motion stack only where lashes provably MOVED (stack spread), else an unknown smooth field (20 px knots: no thin strands)
+OUT = DA.OUT + f"step2c/{TAG}/"; os.makedirs(OUT, exist_ok=True)
+dev = RD.dev; torch.manual_seed(0); SIG_N = 4.0; CL = 0.25; LAMBDA = [48.0, 45.3, 43.4]; W_FIX = 0.09; NMAX = 20; L_OR = float(os.environ.get("MC2_LOR", "0.5"))
 def log(*a): print(time.strftime("%X"), *a, flush=True)
 def huber(r): return torch.sqrt(1 + r * r) - 1
 def or_loss(network_output, gt, confs=None, weight=None, mask=None):          # Gaussian Haircut utils/loss_utils.py, verbatim
@@ -68,7 +72,11 @@ def dir_map(R, view, P):
 def main():
     scene = SC.Scene(); R = RD.Renderer(scene); tiles = DA.tiles(); band = DA.band_mask()
     views = [RD.View(scene.cam, x0, y0, w, h, ss=3) for (nm, x0, y0, w, h, _) in tiles]
-    bz = np.load(DA.OUT + "bg/bg_motion.npz"); Bm = bz["B"]; unres = bz["unresolved"]
+    bz = np.load(DA.OUT + "bg/bg_motion.npz"); Bm = bz["B_stack"] if BGMOVED else bz["B"]; unres = bz["unresolved"]
+    if BGMOVED:   # the stack is trusted only where its samples SPREAD (a lash passed through, the 70th pct is skin): spread 85-30 pct > 8 grey
+        unres = bz["unresolved_motion"] | ~(bz["spread"] > 8.0)
+    od = np.load(DA.OUT + "step1/ours_depth.npy"); orole = np.load(DA.OUT + "step1/ours_role.npy")
+    occ_depth = torch.as_tensor(np.where(np.isin(orole, [0, 1, 4]), od, 1e4), dtype=torch.float32, device=dev)   # lid skin depth (camera axis)
     oz = np.load(DA.OUT + "orient/orient.npz")
     def frame(g):
         im, bad = DA.frame(g); sp = DA.sparkle(im, bad); obs, mask, th, cf = [], [], [], []
@@ -173,8 +181,21 @@ def main():
     rl_s = torch.linspace(0, RL.length, 600, device=dev); rl_px = proj(RL.torch_xyz(rl_s)[0][None])[0].cpu().numpy()
     def lift(P2, n_init):
         """2D polyline (from the root end) -> guide marks; root = nearest root-line point to the first point; multi-start incl. sagging"""
-        if np.linalg.norm(rl_px - P2[-1], axis=1).min() < np.linalg.norm(rl_px - P2[0], axis=1).min(): P2 = P2[::-1].copy()
-        s0 = float(rl_s[int(np.argmin(np.linalg.norm(rl_px - P2[0], axis=1)))]); tgt = torch.as_tensor(P2, dtype=torch.float32, device=dev)
+        # GENERAL fix (V01 diagnosis): the piece may be a lash body seen mid-length: roots searched along the root curve near EITHER end
+        # (+-3 mm), visible part f0 free; both orientations of the piece
+        cands_s = []
+        for PP in (P2, P2[::-1].copy()):
+            s_near = float(rl_s[int(np.argmin(np.linalg.norm(rl_px - PP[0], axis=1)))])
+            for ds in (-3.0, -1.5, 0.0, 1.5, 3.0): cands_s.append((PP, min(max(s_near + ds, 0.0), float(RL.length))))
+        best = None
+        for PP, s0 in cands_s:
+            tgt_ = torch.as_tensor(PP, dtype=torch.float32, device=dev)
+            G = np.array(np.meshgrid(np.arange(-70, 41, 15), [-12.0, 0.0, 8.0, 16.0], [5.0, 8.0, 11.0], np.arange(-30, 31, 15), [0.0, 0.3, 0.6], indexing="ij")).reshape(5, -1).T
+            Gt_ = torch.as_tensor(G, dtype=torch.float32, device=dev); Mg_ = torch.zeros(len(G), 13, device=dev); Mg_[:, 0] = s0; Mg_[:, 3] = Gt_[:, 0]; Mg_[:, 4] = Gt_[:, 1]; Mg_[:, 8] = Gt_[:, 1]; Mg_[:, 2] = Gt_[:, 2]; Mg_[:, 5] = Gt_[:, 3]; Mg_[:, 6] = W_FIX; Mg_[:, 7] = 0.4
+            with torch.no_grad():
+                q = Gt_[:, 4:5] + (1 - Gt_[:, 4:5]) * torch.linspace(0, 1, len(PP), device=dev)[None]; e_ = (proj(MG.curve_at(RL, Mg_, q)) - tgt_[None]).norm(dim=-1); L_ = torch.log1p((e_ / 2) ** 2).mean(1); j_ = int(torch.argmin(L_))
+            if best is None or float(L_[j_]) < best[0]: best = (float(L_[j_]), PP, s0)
+        _, P2, s0 = best; tgt = torch.as_tensor(P2, dtype=torch.float32, device=dev)
         G = np.array(np.meshgrid(np.arange(-70, 41, 15), [-12.0, 0.0, 8.0, 16.0], [5.0, 8.0, 11.0], np.arange(-30, 31, 15), [0.0, 0.3, 0.6], indexing="ij")).reshape(5, -1).T
         Gt = torch.as_tensor(G, dtype=torch.float32, device=dev); Mg = torch.zeros(len(G), 13, device=dev); Mg[:, 0] = s0; Mg[:, 3] = Gt[:, 0]; Mg[:, 4] = Gt[:, 1]; Mg[:, 8] = Gt[:, 1]; Mg[:, 2] = Gt[:, 2]; Mg[:, 5] = Gt[:, 3]; Mg[:, 6] = W_FIX; Mg[:, 7] = 0.4
         Q = len(P2)
@@ -184,11 +205,53 @@ def main():
         for it in range(150):
             opt.zero_grad(); Mx = torch.cat([raw[:, :2], raw[:, 2:3].clamp(min=1.0), raw[:, 3:]], 1); ff = f0.clamp(0, 0.9)
             e = (proj(MG.curve_at(RL, Mx, ff[:, None] + (1 - ff[:, None]) * torch.linspace(0, 1, Q, device=dev)[None])) - tgt[None]).norm(dim=-1)
-            (torch.log1p((e / 2) ** 2).mean() + 0.01 * (Mx[:, 1] ** 2 + Mx[:, 12] ** 2).sum()).backward(); opt.step()
+            # GENERAL fix (V01 diagnosis): keep the lifted lash IN FRONT of the lid skin (a hidden lash has no data gain)
+            Pall, _ = MG.lash_curves(RL, Mx); qa = proj(Pall)[0]; za = ((Pall[0] - views[0].C) * views[0].fw).sum(-1)
+            gx = (qa[:, 0] / (DA.W - 1)) * 2 - 1; gy = (qa[:, 1] / (occ_depth.shape[0] - 1)) * 2 - 1
+            zo = Fn.grid_sample(occ_depth[None, None], torch.stack([gx, gy], -1)[None, None], mode="nearest", align_corners=True)[0, 0, 0]
+            vis = (torch.relu(za - zo + 0.1) ** 2).mean()
+            (torch.log1p((e / 2) ** 2).mean() + 0.01 * (Mx[:, 1] ** 2 + Mx[:, 12] ** 2).sum() + 5.0 * vis).backward(); opt.step()
         Mx = torch.cat([raw[:, :2], raw[:, 2:3].clamp(min=1.0), raw[:, 3:]], 1).detach()[0]
         c = dict(Mg=Mx.clone(), M0g=Mx.clone(), p=torch.tensor([math.log(0.3), math.log(6.0), math.log(0.15), 0.0, math.log(0.4 / 0.6)], device=dev),
                  N=int(n_init), noise=torch.randn(NMAX, 6, device=dev)); c["noise"][0] = 0
         return c, float(e.detach().median())
+    oz2 = np.load(DA.OUT + "orient/orient.npz"); STT, STC = oz2["st_theta"], oz2["st_coh"]
+    def field_props(resid, occ):
+        """Chai 2012 / HairStep-style streamline tracing of the ORIENTATION FIELD (structure tensor of f531, sigma 2 px) from seeds every 9 px
+        where the residual is dark (raw darker than the model, smoothed 3 px > 1 grey) and the field is coherent (> 0.45), both directions,
+        1 px steps, stop at coherence < 0.35, > 35 deg turn, the band edge or 140 px; streamlines >= 25 px, de-duplicated (3 px), grouped into
+        CLUMPS (mean distance < 22 px, orientation < 20 deg): guide = the longest; N = clip(group size, 5, 20)"""
+        gr = cv2.GaussianBlur(resid.astype(np.float32), (0, 0), 3); m = canvas(F["mask"], 0) > 0; Hh, Ww = m.shape
+        seeds = [(x, y) for y in range(4, Hh - 4, 9) for x in range(4, Ww - 4, 9) if m[y, x] and gr[y, x] > 1.0 and STC[y, x] > 0.45 and not occ[y, x]]
+        lines = []; taken = np.zeros_like(m, np.uint8)
+        for (x, y) in seeds:
+            if taken[y, x]: continue
+            pts = []
+            for sgn in (1, -1):
+                px_, py_ = float(x), float(y); a = STT[y, x]; d = np.array([np.cos(a), np.sin(a)]) * sgn; seg = []
+                for _ in range(140):
+                    xi, yi = int(round(px_)), int(round(py_))
+                    if not (0 <= xi < Ww and 0 <= yi < Hh) or not m[yi, xi] or STC[yi, xi] < 0.35: break
+                    a = STT[yi, xi]; nd = np.array([np.cos(a), np.sin(a)]); nd = nd if nd @ d >= 0 else -nd
+                    if nd @ d < np.cos(np.radians(35)): break
+                    d = nd; px_ += d[0]; py_ += d[1]; seg.append((px_, py_))
+                pts = seg[::-1] + [(x, y)] + pts if sgn == -1 else pts + seg
+            P = np.array(pts, float)
+            if len(P) < 25: continue
+            P = P[np.argsort(P[:, 0] if np.ptp(P[:, 0]) > np.ptp(P[:, 1]) else P[:, 1])]
+            q = np.round(P).astype(int); q[:, 0] = q[:, 0].clip(0, Ww - 1); q[:, 1] = q[:, 1].clip(0, Hh - 1)
+            if taken[q[:, 1], q[:, 0]].mean() > 0.5: continue
+            cv2.polylines(taken, [q.astype(np.int32)], False, 1, 5); lines.append(P[np.linspace(0, len(P) - 1, 16).round().astype(int)])
+        used = [False] * len(lines); props_ = []
+        for i in sorted(range(len(lines)), key=lambda i: -np.linalg.norm(lines[i][-1] - lines[i][0])):
+            if used[i]: continue
+            g_ = [i]; used[i] = True; ai = np.arctan2(*(lines[i][-1] - lines[i][0])[::-1]) % np.pi
+            for j in range(len(lines)):
+                if used[j]: continue
+                aj = np.arctan2(*(lines[j][-1] - lines[j][0])[::-1]) % np.pi; da = min(abs(ai - aj), np.pi - abs(ai - aj))
+                if np.linalg.norm(lines[i].mean(0) - lines[j].mean(0)) < 22 and da < np.radians(20): g_.append(j); used[j] = True
+            props_.append((lines[i], int(np.clip(len(g_), 5, 20)), f"orientation field ({len(g_)} streamlines)"))
+        log(f"field tracing: {len(seeds)} seeds -> {len(lines)} streamlines -> {len(props_)} clump proposals"); return props_
     for rnd in range(3):
         P, Rr, r = all_strands(); Ts = render(P, Rr, r)
         with torch.no_grad(): p = pred(Ts, bgs)
@@ -217,6 +280,8 @@ def main():
             groups.append(gi)
         props = [(comps[g_[0]]["P"], min(NMAX, max(1, len(g_) + sum(comps[j]["n"] for j in g_) // 60)), "residual") for g_ in groups]
         if rnd == 0: props += [(s_, 3, "Valentin stroke") for s_ in strokes]
+        if FIELD: props = field_props(resid, occ) + props
+        if len(props) > 260: props = props[:260]
         log(f"round {rnd}: {len(comps)} residual components -> {len(props)} clump proposals")
         if not props: break
         base = sum(dloss_k(pred(render(P, Rr, r), bgs), F)); N3 = counts(); acc = 0
@@ -226,7 +291,7 @@ def main():
             if err > 3.0: rec.update(decision="reject", reason="lift"); moves.append(rec); continue
             sag = bool(float(c["Mg"][4]) < -1 or float(c["Mg"][8]) < -1)
             Pn, Rn, rn = all_strands(extra=c); new = sum(dloss_k(pred(render(Pn, Rn, rn), bgs), F))
-            gain = (base - new) * CL; prior = sum(math.log(LAMBDA[third] / (N3[third] + k)) for k in range(1, n0 + 1)) + math.log(0.5); shp = math.log(0.05) if sag else 0.0; net = gain + prior + shp
+            gain = (base - new) * CL; prior = (0.0 if NOCOUNT else sum(math.log(LAMBDA[third] / (N3[third] + k)) for k in range(1, n0 + 1))) + math.log(0.5); shp = 0.0; net = gain + prior + shp   # permissive shapes; no count cap
             rec.update(sagging=sag, data_gain=round(gain, 2), count_prior=round(prior, 2), shape_prior=round(shp, 2), net=round(net, 2))
             if net > 0:
                 rec.update(decision="accept"); C.append(c); N3[third] += n0; base = new; acc += 1
@@ -239,9 +304,16 @@ def main():
         P, Rr, r = all_strands(); base = sum(dloss_k(pred(render(P, Rr, r), bgs), F)); N3 = counts(); kill = []
         for j, c in enumerate(C):
             Pk, Rk, rk = all_strands(skip_clump=j); new = sum(dloss_k(pred(render(Pk, Rk, rk), bgs), F)); third = int(DA.third_of_col(float(proj(MG.lash_curves(RL, c["Mg"][None])[0][:, :1])[0, 0, 0])))
-            dnet = -(new - base) * CL - sum(math.log(LAMBDA[third] / (N3[third] - c["N"] + k)) for k in range(1, c["N"] + 1)) - math.log(0.5)
+            dnet = -(new - base) * CL - (0.0 if NOCOUNT else sum(math.log(LAMBDA[third] / (N3[third] - c["N"] + k)) for k in range(1, c["N"] + 1))) - math.log(0.5)
             if dnet > 0: kill.append(j); moves.append(dict(round=rnd, decision="death", clump=j, N=c["N"], third=DA.THIRD_NAMES[third], net=round(dnet, 2)))
         for j in sorted(kill, reverse=True): C.pop(j)
+        P, Rr, r = all_strands(); base = sum(dloss_k(pred(render(P, Rr, r), bgs), F)); nh = 0
+        for c in C:                                   # child deaths: halve N if the data prefer fewer children
+            if c["N"] < 2: continue
+            N0 = c["N"]; c["N"] = max(1, N0 // 2); Pk, Rk, rk = all_strands(); new = sum(dloss_k(pred(render(Pk, Rk, rk), bgs), F))
+            if (base - new) * CL >= 0: base = new; nh += 1; moves.append(dict(round=rnd, decision="halve", N_from=N0, N_to=c["N"], net=round((base - new) * CL, 2)))
+            else: c["N"] = N0
+        log(f"round {rnd}: child halvings {nh}")
         log(f"round {rnd}: deaths {len(kill)}")
     # ---------------------------------------------------------------- final
     P, Rr, r = all_strands(); Tm = render(P, Rr, r); bg_m, p_m, ho_m = score("model", Tm, bgs, 200)

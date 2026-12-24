@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import mc_geom as MG
 T9 = "D:/Komisaruk_Lab/Iris Study/BENCHMARK/T9_cuda_tools/"
 def main():
-    d = sys.argv[1].rstrip("/") + "/"; z = np.load(d + ("clump.npz" if os.path.exists(d + "clump.npz") else "fit1.npz")); tmpl = np.load(T9 + "gh/det_frozen.npz", allow_pickle=True)
+    d = sys.argv[1].rstrip("/") + "/"; z = np.load(d + next(f for f in ("clump.npz", "closed.npz", "fit1.npz") if os.path.exists(d + f))); tmpl = np.load(T9 + "gh/det_frozen.npz", allow_pickle=True)
     A = MG.anchors(); RL = MG.RootLine(A)
     if "P3" in z.files: P = z["P3"].astype(np.float64)                          # clump model: the strands themselves (singles + children)
     else:
