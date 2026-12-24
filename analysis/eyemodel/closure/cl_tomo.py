@@ -26,7 +26,12 @@ if os.environ.get("CL_CPU") == "1": dev = torch.device("cpu")      # CL_CPU=1: C
 else:
     import gpu_lock; gpu_lock.acquire("closure (LASH_MATCH/closure agent) " + os.path.basename(sys.argv[0]) + " " + " ".join(sys.argv[1:]))
     dev = torch.device("cuda")                                     # the CUDA context is created only AFTER the lock (rule 2)
-WP, HP = 1451, 1080; FOCUS, APER, SIG0 = 70.0, 4.486, 1.7; BLACK, SPAN, GAM = 14.0, 241.0, 0.45
+import sys as _sys, importlib.util as _iu   # SHARED_PARAMS.json via shared_params.py, loaded by PATH (no sys.path change, nothing shadowed)
+SP = _sys.modules.get("shared_params") or _iu.module_from_spec(_iu.spec_from_file_location("shared_params", "C:/Users/sider/Documents/GitHub/SMI_Pupillometry/analysis/eyemodel/shared_params.py"))
+if "shared_params" not in _sys.modules: SP.__spec__.loader.exec_module(SP); _sys.modules["shared_params"] = SP   # SHARED_PARAMS.json (2026-12-24)
+WP, HP = 1451, 1080
+FOCUS, APER, SIG0 = SP.value("camera.focus_mm", variant="legacy_70"), SP.value("camera.aperture_mm", variant="legacy_4486"), SP.value("camera.psf_sigma_px", variant="legacy_1p7")
+BLACK, SPAN, GAM = SP.value("camera.tone_black_grey", variant="blur_14"), SP.value("camera.tone_span_grey"), SP.value("camera.gamma", variant="blur_045")   # 70, 4.486, 1.7; 14, 241, 0.45
 T32 = lambda a: torch.as_tensor(np.asarray(a, np.float32), device=dev)
 C0, FW, UP, RT, FPX = T32(G.C_REF), T32(G.Fw), T32(G.Up), T32(G.Rt), float(G.F)
 def enc(Y): return BLACK + SPAN * torch.clamp(Y, 1e-6, None) ** GAM

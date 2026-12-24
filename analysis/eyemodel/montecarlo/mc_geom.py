@@ -28,9 +28,16 @@ sys.path.insert(0, LM + "depth/code")
 import geom_bn as G
 dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 OFF, WPIC, HPIC = 235, 1451, 1080
-F_PX = float(G.F); FOCUS, APER = 70.0, 4.486                        # starting values (blur_model / light_model calibration); SAMPLED in mc_rjmcmc
-SIG0 = 1.1                                                           # fixed camera PSF (GLINT_SHAPE: glint edge spread 1.0-1.2 px, depth-independent)
-BLACK, SPAN, GAM = 14.0, 241.0, 0.45                                # tone curve grey = 14 + 241 Y^0.45
+# physical values from D:/Komisaruk_Lab/Iris Study/SHARED_PARAMS.json (2026-12-24, DIAMONDS.md); pinned variants = the numbers used so far
+import sys as _sys, importlib.util as _iu   # SHARED_PARAMS.json via shared_params.py, loaded by PATH (no sys.path change, nothing shadowed)
+SP = _sys.modules.get("shared_params") or _iu.module_from_spec(_iu.spec_from_file_location("shared_params", "C:/Users/sider/Documents/GitHub/SMI_Pupillometry/analysis/eyemodel/shared_params.py"))
+if "shared_params" not in _sys.modules: SP.__spec__.loader.exec_module(SP); _sys.modules["shared_params"] = SP
+F_PX = float(G.F)
+FOCUS = SP.value("camera.focus_mm", variant="legacy_70")            # 70.0 starting value (blur_model / light_model calibration); SAMPLED in mc_rjmcmc
+APER = SP.value("camera.aperture_mm", variant="legacy_4486")        # 4.486 starting value; SAMPLED
+SIG0 = SP.value("camera.psf_sigma_px")                               # 1.1 fixed camera PSF (GLINT_SHAPE: glint edge spread 1.0-1.2 px, depth-independent)
+BLACK = SP.value("camera.tone_black_grey", variant="blur_14"); SPAN = SP.value("camera.tone_span_grey")
+GAM = SP.value("camera.gamma", variant="blur_045")                  # tone curve grey = 14 + 241 Y^0.45
 NSEG = 20                                                            # polyline segments per lash
 MARKS = ["s", "dr", "L", "th", "k0", "psi", "w", "rho", "k1", "fk", "ka", "type", "dv"]   # k0 / k1: curvature at the base / tip (deg / mm);
 # fk, ka: kink position (fraction of L) and kink angle (deg), active only for type 1 (kinked); type: 0 regular, 1 kinked, 2 straight,

@@ -8,8 +8,11 @@ Glint = exact specular point: fixed point S -> h = bisector(C - S, L - S) -> S(h
 Sphere check: R 7.89, Q 0 reproduces rrmodel.glint_sphere (centre 5.96 mm in front of the globe centre).
 patch(R, Q, Rx=None, Ry=None) swaps rrmodel's corneal branch (the scleral branch and the forced-branch logic are unchanged)."""
 import numpy as np, rrmodel as M
-APEX = 13.85
-P = dict(Rx=7.89, Ry=7.89, Q=0.0)
+import sys as _sys, importlib.util as _iu   # SHARED_PARAMS.json via shared_params.py, loaded by PATH (no sys.path change, nothing shadowed)
+SP = _sys.modules.get("shared_params") or _iu.module_from_spec(_iu.spec_from_file_location("shared_params", "C:/Users/sider/Documents/GitHub/SMI_Pupillometry/analysis/eyemodel/shared_params.py"))
+if "shared_params" not in _sys.modules: SP.__spec__.loader.exec_module(SP); _sys.modules["shared_params"] = SP   # SHARED_PARAMS.json (2026-12-24)
+APEX = round(SP.value("eye.cornea_centre_ahead_of_globe_mm") + SP.value("eye.cornea_R_mm"), 6)   # 13.85
+P = dict(Rx=SP.value("eye.cornea_R_mm"), Ry=SP.value("eye.cornea_R_mm"), Q=0.0)                  # the rig's sphere
 def frame(gz, T):
     R = M.rig.rot(gz); ex, ey, ez = R[..., :, 0], R[..., :, 1], R[..., :, 2]      # columns: local x, y, z(axis +z = into the eye: gaze axis is -z)
     A = np.asarray(T, float) + (R @ np.array([0.0, 0.0, -APEX])); return A, ex, ey, ez

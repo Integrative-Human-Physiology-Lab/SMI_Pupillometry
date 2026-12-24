@@ -26,7 +26,10 @@ def prep(d, mode="union"):
     R = R[ok]
     return dict(g=R[:, 0].astype(int), t=R[:, 1], LIM=np.c_[R[:, 2] - rig.OFF, R[:, 3]], LR=R[:, 4], GT=np.c_[R[:, 5] - rig.OFF, R[:, 6]],
                 GN=np.c_[R[:, 7] - rig.OFF, R[:, 8]], block=(R[:, 1] // 300).astype(int), sclT=R[:, 11] > 1.0, sclN=R[:, 12] > 1.0)
-SCL_R = 12.0; CAP_COR = np.sqrt(1 - (5.85 / rig.COR_R) ** 2); CAP_SCL = rig.D_LIM / SCL_R   # cos of the limbus angle seen from each centre
+import sys as _sys, importlib.util as _iu   # SHARED_PARAMS.json via shared_params.py, loaded by PATH (no sys.path change, nothing shadowed)
+SP = _sys.modules.get("shared_params") or _iu.module_from_spec(_iu.spec_from_file_location("shared_params", "C:/Users/sider/Documents/GitHub/SMI_Pupillometry/analysis/eyemodel/shared_params.py"))
+if "shared_params" not in _sys.modules: SP.__spec__.loader.exec_module(SP); _sys.modules["shared_params"] = SP   # SHARED_PARAMS.json (2026-12-24)
+SCL_R = SP.value("eye.sclera_R_mm"); CAP_COR = np.sqrt(1 - (SP.value("eye.limbus_R_mm") / rig.COR_R) ** 2); CAP_SCL = rig.D_LIM / SCL_R   # cos of the limbus angle seen from each centre
 def glint_sphere(c, r, L, it=12):
     """specular point on a sphere (centre c (n, 3), radius r) for LED L seen from the camera (exact, fixed-point)"""
     u = rig.C0 - c; u /= np.linalg.norm(u, axis=-1, keepdims=True); v = L - c; v /= np.linalg.norm(v, axis=-1, keepdims=True)

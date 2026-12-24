@@ -28,7 +28,11 @@ sys.path += [FULLREC + "code", LM + "cotracker/code", LM + "depth/code"]
 import geom_bn as G, fr_model as FM, motion as MO
 from bundle import cast
 dt = torch.float64; T = lambda a: torch.as_tensor(np.asarray(a, np.float64), dtype=dt)
-WP, HP = 1451, 1080; FOCUS, APER = 70.0, 4.486; E = 0.38; NSUB = 5
+import sys as _sys, importlib.util as _iu   # SHARED_PARAMS.json via shared_params.py, loaded by PATH (no sys.path change, nothing shadowed)
+SP = _sys.modules.get("shared_params") or _iu.module_from_spec(_iu.spec_from_file_location("shared_params", "C:/Users/sider/Documents/GitHub/SMI_Pupillometry/analysis/eyemodel/shared_params.py"))
+if "shared_params" not in _sys.modules: SP.__spec__.loader.exec_module(SP); _sys.modules["shared_params"] = SP   # SHARED_PARAMS.json (2026-12-24)
+WP, HP = 1451, 1080; FOCUS, APER = SP.value("camera.focus_mm", variant="legacy_70"), SP.value("camera.aperture_mm", variant="legacy_4486")
+E = SP.value("camera.exposure_fraction", variant="ck2_038"); NSUB = 5                                   # 70, 4.486, 0.38
 bp = lambda g: (lambda L: cv2.GaussianBlur(L, (0, 0), 2) - cv2.GaussianBlur(L, (0, 0), 30))(np.log(np.asarray(g, np.float32) + 12))
 def glints(g):
     g8 = np.clip(g, 0, 255).astype(np.uint8); th = cv2.morphologyEx(g8, cv2.MORPH_TOPHAT, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15)))

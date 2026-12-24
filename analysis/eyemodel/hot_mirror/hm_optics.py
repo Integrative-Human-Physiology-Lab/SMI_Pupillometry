@@ -21,7 +21,12 @@ LED_T = np.array(LEDJ["LED_temporal"]["pos_mm"]); LED_N = np.array(LEDJ["LED_nas
 T_REF = np.r_[LEDJ["reference_T_mm"], 0.0]
 
 # ---------------- mirror ----------------
-YAW = 45.0; LENS_TO_PLATE = 48.0; PLATE_W, PLATE_H = 42.0, 48.0
+import sys as _sys, importlib.util as _iu   # SHARED_PARAMS.json via shared_params.py, loaded by PATH (no sys.path change, nothing shadowed)
+SP = _sys.modules.get("shared_params") or _iu.module_from_spec(_iu.spec_from_file_location("shared_params", "C:/Users/sider/Documents/GitHub/SMI_Pupillometry/analysis/eyemodel/shared_params.py"))
+if "shared_params" not in _sys.modules: SP.__spec__.loader.exec_module(SP); _sys.modules["shared_params"] = SP   # SHARED_PARAMS.json (2026-12-24)
+YAW = SP.value("mirror.yaw_deg")                                       # 45.0
+LENS_TO_PLATE = SP.value("mirror.lens_to_plate_mm", variant="legacy_48")   # 48.0 = the Unity value this module TESTS (HOT_MIRROR: 20-40 fits; CONFLICT)
+PLATE_W, PLATE_H = 42.0, 48.0
 def mirror(yaw=YAW, d=LENS_TO_PLATE):
     a = np.radians(yaw); n = np.array([np.sin(a), 0.0, np.cos(a)]); c = C0 + d * FW
     u = np.cross([0.0, 1.0, 0.0], n); u /= np.linalg.norm(u); v = np.cross(n, u)
