@@ -24,6 +24,8 @@
 //   refract_iris on|off  (raster virtual image of the iris through the cornea, VirtualCam-exact)
 //   pt_cornea on|off     (refracting cornea in the path tracer; verified vs the ray trace 2026-12-23, UNITY_HELP/pt_cornea_fix.md)
 //   pt_shot [spp = 64] [w h]  path-traced VirtualCam shot accumulated like the lash job (recording API) -> _live/pt_shot.png
+//   RIG REFIT DEMO (RigRefitDemo.cs; menu IrisStudy/Rig refit demo): rig_refit on|off|info (BN f531: refit LEDs, camera, eye pose, plate;
+//   off restores the previous state)   mirror_leds on|off (the refit demo's mirror-image LEDs while it is on, else MirrorGlintDemo's)
 using System;
 using System.IO;
 using System.Linq;
@@ -260,7 +262,8 @@ public static class LiveCommand
             case "pt_cornea": return LashLightDemo.SetPtCornea(On(0));
             case "refresh": { AssetDatabase.Refresh(ImportAssetOptions.ForceUpdate); UnityEditor.Compilation.CompilationPipeline.RequestScriptCompilation(); return "asset refresh + script compilation requested (no window focus needed)"; }
             case "mirror_glint_demo": return A(0).ToLowerInvariant() == "off" ? MirrorGlintDemo.Remove() : MirrorGlintDemo.Build(F(0, 55f));
-            case "mirror_leds": return MirrorGlintDemo.SetImages(On(0));
+            case "mirror_leds": return RigRefitDemo.IsOn() ? RigRefitDemo.SetImages(On(0)) : MirrorGlintDemo.SetImages(On(0));
+            case "rig_refit": return RigRefitDemo.Command(A(0), a.Skip(1).ToArray());
             case "pt_shot":
             {   // path-traced shot of the VirtualCam accumulated like LashMultiFrameJob.ShotPT (recording API, [arg0 = 64] samples)
                 // -> _live/pt_shot.png [arg1 x arg2 = 1451 x 1080]; path tracing must already be on (set_path_tracing / pt_cornea)
