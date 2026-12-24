@@ -891,6 +891,14 @@ class Main(W.QMainWindow):
                                    "open there, but the lid may be starting or finishing its movement. Kept in the CSV as blink=3.")
         rw=W.QWidget(); rh=W.QHBoxLayout(rw); rh.setContentsMargins(0,0,0,0); rh.addWidget(W.QLabel("blink margin ± frames")); rh.addWidget(self.slBlinkPad,1); rh.addWidget(self.lblBlinkPad)
         giv.addWidget(rw)
+        # 2026-12-24 (DIAMONDS.md): optional blink source = the NEW detector (BLINKS/, Nystrom 2024 method). Off by default:
+        # the calibration pass's blinks stay what you had. Display, margin, blink jumps and the CSV 'blink' column follow it.
+        self.cbNewBlinks=W.QCheckBox("blinks from the new detector (BLINKS, Nyström 2024)")
+        self.cbNewBlinks.setToolTip("Replace the calibration pass's blink events by the new detector's events\n"
+                                    "(D:/Komisaruk_Lab/Iris Study/BLINKS/<subject>_<eye>_blinks.json; full, long = full; partial).\n"
+                                    "BLINKS/RESULTS.md: the old pass excluded 19 % open-eye frames and kept 61 % of blink-event frames.\n"
+                                    "Needs the calibration pass for this recording (seeking, limbus). Off = the old blinks.")
+        self.cbNewBlinks.toggled.connect(lambda _v: self._applyBlinkSource()); giv.addWidget(self.cbNewBlinks)
         pv.addWidget(gi)
         steps=W.QWidget(); sv=W.QVBoxLayout(steps); sv.setContentsMargins(0,0,6,0)
         scroll=W.QScrollArea(); scroll.setWidgetResizable(True); scroll.setFrameShape(W.QFrame.NoFrame)
@@ -1244,6 +1252,8 @@ class Main(W.QMainWindow):
         self.cbShapeCorr.blockSignals(True); self.cbShapeCorr.setChecked(bool(pa.get("shape_correction",False))); self.cbShapeCorr.blockSignals(False)
         self.slMinConf.blockSignals(True); self.slMinConf.setValue(int(pa.get("detector_min_conf_pct",55))); self.slMinConf.blockSignals(False)
         self.slBlinkPad.blockSignals(True); self.slBlinkPad.setValue(int(pa.get("blink_margin",2))); self.lblBlinkPad.setText(str(self.slBlinkPad.value())); self.slBlinkPad.blockSignals(False)
+        if (pa.get("blink_source","calib")=="new")!=self.cbNewBlinks.isChecked():   # changed: re-apply (no-op without a calibration)
+            self.cbNewBlinks.blockSignals(True); self.cbNewBlinks.setChecked(pa.get("blink_source","calib")=="new"); self.cbNewBlinks.blockSignals(False); self._applyBlinkSource()
         self.cbShowAlt.setChecked(pa.get("show_other_boundary",True)); self.cbShowCtrs.setChecked(pa.get("show_centers",False))
         self.cbHeVer.setCurrentIndex(1 if str(pa.get("he_filter","2008")).startswith("2009") else 0)
         self.cbLimb.setChecked(pa.get("detect_limbus",True)); self.cbShowLimb.setChecked(pa.get("show_limbus",True))
@@ -1844,6 +1854,7 @@ class Main(W.QMainWindow):
                                     "limbus: %d/%d segments OK, R %.0f px, %.0f %% of frames"%(li[0],li[1],li[2],100*li[3]) if li else "limbus: not calibrated (re-run the pass)"))
         except Exception as e:
             self.lblCalib.setText("calibration load failed: %s"%e)
+        self._applyBlinkSource()
         self._drawTimeline()
     def _loadCalibClip(self):
         """calibration for a task clip = slices of the source recording's caches (parts without one: unknown)."""
@@ -1876,6 +1887,7 @@ class Main(W.QMainWindow):
         self.lblCalib.setText("calibration FROM THE WHOLE RECORDING (%s)%s: %d full + %d partial blinks in this clip; %s"
                               %("; ".join(got)," - MISSING for "+", ".join(missing) if missing else "",nf,npar,
                                 "limbus calibrated: R %.0f px, %.0f %% of clip frames"%(li[2],100*li[3]) if li else "limbus NOT calibrated"))
+        self._applyBlinkSource()
         self._drawTimeline()
     def _startCalib(self):
         if self.path is None or self.calibProc is not None: return
@@ -1921,6 +1933,25 @@ class Main(W.QMainWindow):
             self.calibTimer.stop(); self.bCalib.setEnabled(True); self._calibStage='calib'
             if ok: self._loadCalib(self.path); self._loadEye3d(self.path); self.redraw()
             else: self.lblCalib.setText("%s FAILED (see console)"%("3D eye model" if stage=='eye3d' else "calibration"))
+    def _applyBlinkSource(self):
+        """Blink events from the calibration pass (default) or from the new detector (cbNewBlinks), then the margin."""
+        if self.calib is None or 'core' not in self.calib: return
+        if 'core_calib' not in self.calib: self.calib['core_calib']=np.asarray(self.calib['core'],int).reshape(-1,3).copy()
+        txt=self.lblCalib.text().split("   | blinks:")[0]
+        if self.cbNewBlinks.isChecked():
+            try:
+                from blinks import blink_events as _be
+                pieces=self._src if getattr(self,'_src',None) else [(self.path,self.n,0,0,self.n)]
+                ev,info=_be.events_for_pieces(pieces,self.calib['nfr'])
+            except Exception as ex: ev,info=None,"load failed: %s"%ex
+            if ev is None:
+                self.calib['core']=self.calib['core_calib']; txt+="   | blinks: new detector UNAVAILABLE (%s) - calibration-pass blinks shown"%info
+            else:
+                self.calib['core']=ev; nf=int((ev[:,2]==2).sum()); npar=int((ev[:,2]==1).sum())
+                txt+="   | blinks: NEW detector (%d full/long + %d partial, %s)"%(nf,npar,", ".join(f for f,_ in info['files']))
+        else:
+            self.calib['core']=self.calib['core_calib']
+        self.lblCalib.setText(txt); self._applyBlinkMargin()
     def _applyBlinkMargin(self,*_):
         """Per-frame label from the CORE blink events + the user's margin: 2 full, 1 partial (the blink itself),
         3 = margin (eye usually still open; the lid may be starting/finishing its movement)."""
@@ -2555,7 +2586,7 @@ class Main(W.QMainWindow):
                       "show_delta":self.cbDelta.isChecked(),"show_missing":self.cbMiss.isChecked(),"show_eyelid":self.cbLid.isChecked(),
                       "show_center":self.cbCen.isChecked(),"mark_stuck":self.cbStuck.isChecked(),
                       "detect_limbus":self.cbLimb.isChecked(),"show_limbus":self.cbShowLimb.isChecked(),"he_shape":self.cbHeShape.currentText(),"he_filter":self.cbHeVer.currentText(),
-                      "center_method":self.cbCenter.currentText(),"compare_boundary":self.cbCompare.isChecked(),"blink_margin":self.slBlinkPad.value(),"spike_tol_px":self.slSpike.value(),"lid_margin_px":self.slLidBand.value(),"detector_min_conf_pct":self.slMinConf.value(),"shape_correction":self.cbShapeCorr.isChecked(),
+                      "center_method":self.cbCenter.currentText(),"compare_boundary":self.cbCompare.isChecked(),"blink_margin":self.slBlinkPad.value(),"blink_source":"new" if self.cbNewBlinks.isChecked() else "calib","spike_tol_px":self.slSpike.value(),"lid_margin_px":self.slLidBand.value(),"detector_min_conf_pct":self.slMinConf.value(),"shape_correction":self.cbShapeCorr.isChecked(),
                       "show_other_boundary":self.cbShowAlt.isChecked(),"show_centers":self.cbShowCtrs.isChecked(),
                       "pupil_size_min":self.spMin.value(),"pupil_size_max":self.spMax.value(),
                       "lower_lid":{"mode":self.cbLower.currentText(),"points":[[round(float(x),1),round(float(y),1)] for x,y in self.manual_lo_pts]},
