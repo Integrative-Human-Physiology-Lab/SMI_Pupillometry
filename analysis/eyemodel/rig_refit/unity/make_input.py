@@ -23,6 +23,8 @@ import sys
 # emitter roles (emitter_size.py): diffuse + shadow light = the physical LED radius (<= 0.76 mm from the unsaturated medium glint; 0.5 kept);
 # specular-only twin radius GLINT_R (temporal, nasal) = render calibration of HDRP's glint footprint to the real saturated footprint
 # (glint_look.py: nasal 0.2 mm -> 375 vs 368 px; temporal: HDRP's footprint peaks at 551 px at 0.33 mm (real 824): the closest it gets)
+# ledCd: temporal / nasal on-axis cd = the scene LEDs' 150 / 345 cd scaled to the refit distances for equal apex irradiance (first build,
+# 2026-12-23 18:xx); fixed here so the glint footprint calibration does not depend on where the scene's own LEDs happen to sit
 LED_R = 0.5; GLINT_R = [float(v) for v in sys.argv[1].split(',')] if len(sys.argv) > 1 else [0.33, 0.2]   # temporal, nasal
 import os
 BN = os.environ.get("RR_CORNEA_BN")   # path of a CORNEA_BN fit json -> f531 pose solved with BN's cornea (predict_f531_bn.json) + cornea_bn_input.json
@@ -35,7 +37,7 @@ ax, ay = s["gaze_deg"]
 inp = dict(source="RIG_REFIT PROPOSED_RIG_ALL.json (LEFT unit, BN_070622_L pose) + UNITY_CHECK/predict_f531.json (f531 eye pose, plate D 20 mm); analysis/eyemodel/rig_refit/unity/make_input.py",
            camPos=cam["C0"], camFwd=cam["FW"], camUp=cam["UP"], camVfov=cam["vfov_deg"],
            eyeT=s["T_mm"], gazeX=-ax, gazeY=ay,
-           ledTemporal=p["LED_temporal"], ledNasal=p["LED_nasal"], platePoint=p["plate_point_mm"], plateNormal=p["plate_normal"], plateD=p["plate_D_mm"], plateShiftU=-6.0, imageRadiusMm=0.02, ledRadiusMm=LED_R, glintRadiusMm=GLINT_R,
+           ledTemporal=p["LED_temporal"], ledNasal=p["LED_nasal"], platePoint=p["plate_point_mm"], plateNormal=p["plate_normal"], plateD=p["plate_D_mm"], plateShiftU=-6.0, imageRadiusMm=0.02, ledRadiusMm=LED_R, glintRadiusMm=GLINT_R, ledCd=[214.0, 4671.0],
            beamHalfDeg=25.0, mirrorR=0.995, nirTransmission=4e-4,
            predicted_unity_px={k: [1450 - v[0], v[1]] for k, v in s["pred"].items()},
            observed_unity_px={k: [1450 - v["x"], v["y"]] for k, v in p["observed"].items()})

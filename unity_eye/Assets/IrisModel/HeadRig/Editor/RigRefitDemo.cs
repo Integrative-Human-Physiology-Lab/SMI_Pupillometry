@@ -44,7 +44,7 @@ public static class RigRefitDemo
 
     [Serializable] class In
     {
-        public string source = ""; public float[] glintRadiusMm = new float[0], camPos, camFwd, camUp, eyeT, ledTemporal, ledNasal, platePoint, plateNormal;
+        public string source = ""; public float[] glintRadiusMm = new float[0], ledCd = new float[0], camPos, camFwd, camUp, eyeT, ledTemporal, ledNasal, platePoint, plateNormal;
         public float camVfov = 12.93346f, gazeX, gazeY, plateD = 20f, plateShiftU = 0f, imageRadiusMm = -1f, ledRadiusMm = -1f, beamHalfDeg = 25f, mirrorR = 0.995f, nirTransmission = 4e-4f;
     }
     [Serializable] class Restore
@@ -164,6 +164,7 @@ public static class RigRefitDemo
         {
             var O = origLeds[i]; var P = pos[i]; var oldP = rig.InverseTransformPoint(O.transform.position);
             float dOld = (oldP - apexRig).magnitude, dNew = (P - apexRig).magnitude; float cd = O.intensity * (dNew / dOld) * (dNew / dOld);
+            if (a.ledCd != null && a.ledCd.Length > i && a.ledCd[i] > 0) cd = a.ledCd[i];   // fixed intensity (input), not tied to wherever the scene's LEDs are
             var axis = (apexRig - P).normalized;
             var L = SpotLed(O.name + Tag, P, axis, cd, O, ck, rig, O.transform.parent);
             O.enabled = false;
@@ -175,7 +176,7 @@ public static class RigRefitDemo
                 // so HDRP's glint matches the real glint's saturated footprint (HDRP spreads a sphere light's highlight far beyond its true image)
                 L.GetComponent<HDAdditionalLightData>().affectSpecular = false;
                 var Gl = SpotLed(O.name + Tag + GlintSuffix, P, axis, cd, O, ck, rig, O.transform.parent); Gl.shapeRadius = gR;
-                var hg = Gl.GetComponent<HDAdditionalLightData>(); hg.affectDiffuse = false; hg.affectSpecular = true;
+                var hg = Gl.GetComponent<HDAdditionalLightData>(); hg.affectDiffuse = false; hg.affectSpecular = true; Gl.shadows = LightShadows.None;   // no extra ray-traced shadow pass (GPU load; Editor crashed twice on D3D12 device removal)
                 log.Append($"{Gl.name}: specular only, r {Gl.shapeRadius:F3} mm; ");
             }
 
@@ -191,7 +192,8 @@ public static class RigRefitDemo
             float th = Vector3.Angle(axImg, S - img); float rel = Beam(Mathf.Cos(th * Mathf.Deg2Rad), a.beamHalfDeg);
             if (!inside) { log.Append($"{O.name}: no mirror image ({(side <= 0 ? "LED behind the plate plane" : $"apex path crosses the plate at ({xu:F1},{yv:F1}) mm, outside the outline")}); "); continue; }
             var M = SpotLed(O.name + Tag + ImageSuffix, img, axImg, a.mirrorR * cd, O, ck, rig, O.transform.parent);
-            if (a.imageRadiusMm > 0) M.shapeRadius = a.imageRadiusMm;   // near-point emitter: HDRP would spread its glint ~100x (make_input.py)
+            if (a.imageRadiusMm > 0) M.shapeRadius = a.imageRadiusMm;
+            M.shadows = LightShadows.None;   // 0.4 % light: its shadows are invisible; saves a ray-traced shadow pass   // near-point emitter: HDRP would spread its glint ~100x (make_input.py)
             log.Append($"{M.name} rig {F(img)}, plate hit ({xu:F1},{yv:F1}) mm, glint direction {th:F1} deg off the mirrored beam -> {rel:E2} x on-axis, {a.mirrorR:F3} x {cd:F0} cd, emitter radius {M.shapeRadius:F2} mm; ");
         }
         SceneView.RepaintAll();
