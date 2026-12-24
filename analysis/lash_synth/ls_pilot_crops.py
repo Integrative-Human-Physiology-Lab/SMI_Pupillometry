@@ -50,6 +50,27 @@ def iris_radius(img, c, rp):
         if ok.sum() < 10: continue
         s = cv2.remap(g, x[ok][None], y[ok][None], cv2.INTER_LINEAR)[0]; d = np.gradient(cv2.GaussianBlur(s[None], (0, 0), 2)[0]); out.append(r[ok][int(np.argmax(d))])
     return float(np.median(out)) if out else None
+def limbus_fit(img, c, R0):
+    """refined limbus: on LATERAL rays only (+-40 deg about horizontal, both sides; the lids cover the top / bottom), the strongest
+    dark->bright step (iris -> sclera) of the smoothed profile within 0.6-1.0 x R0; algebraic (Kasa) circle fit of those edge points,
+    two passes with 1.5 MAD trimming. Returns (centre, radius) or None"""
+    g = cv2.GaussianBlur(img.astype(np.float32), (0, 0), 2); pts = []
+    for ang in np.deg2rad(np.r_[np.arange(-40, 41, 4), 180 + np.arange(-40, 41, 4)]):
+        r = np.arange(0.6 * R0, 1.0 * R0, 0.5); x = (c[0] + np.cos(ang) * r).astype(np.float32); y = (c[1] + np.sin(ang) * r).astype(np.float32)
+        ok = (x > 1) & (x < img.shape[1] - 2) & (y > 1) & (y < img.shape[0] - 2)
+        if ok.sum() < 20: continue
+        s = cv2.remap(g, x[ok][None], y[ok][None], cv2.INTER_LINEAR)[0]; d = np.gradient(cv2.GaussianBlur(s[None], (0, 0), 1.5)[0])
+        j = int(np.argmax(d))
+        if d[j] > 0.5: pts.append((x[ok][j], y[ok][j]))
+    if len(pts) < 8: return None
+    P_ = np.array(pts, float)
+    for _ in range(2):
+        A_ = np.c_[2 * P_[:, 0], 2 * P_[:, 1], np.ones(len(P_))]; b_ = (P_ ** 2).sum(1); cx, cy, k = np.linalg.lstsq(A_, b_, rcond=None)[0]; R = math.sqrt(k + cx * cx + cy * cy)
+        res = np.abs(np.hypot(P_[:, 0] - cx, P_[:, 1] - cy) - R); mad = np.median(res) + 1e-6; keep = res < 1.5 * mad + 2
+        if keep.sum() < 6: break
+        P_ = P_[keep]
+    return np.array([cx, cy]), R
+
 man = {"note": "approved pilot DVD video (2026-12-24); 2D appearance only; crops only, no .adicht / notes; names anonymised P1-P5",
        "decode": "ffmpeg yadif=1 (field rate), scale 640x480 square pixels, grey", "sources": {}}
 for key, files in SOURCES.items():
@@ -63,8 +84,11 @@ for key, files in SOURCES.items():
         pr = pupil(fr[0])
         if pr is None: continue
         ri = iris_radius(fr[0], pr[0], pr[1])
-        if ri: est.append(ri)
-    ri = float(np.median(est)); pxmm = 2 * ri / IRIS_MM; s = STUDY_PX_PER_MM / pxmm
+        if ri: est.append((fr[0], pr[0], ri))
+    R0 = float(np.median([e[2] for e in est]))                                                # first pass (over-estimates: Valentin / coordinator check)
+    fits = [limbus_fit(im_, c_, R0) for im_, c_, _ in est]; fits = [f_ for f_ in fits if f_ is not None]
+    ri = float(np.median([f_[1] for f_ in fits])) if fits else R0
+    pxmm = 2 * ri / IRIS_MM; s = STUDY_PX_PER_MM / pxmm
     print(key, "iris radius %.1f px (n %d) -> %.1f px/mm, scale x%.2f to study" % (ri, len(est), pxmm, s), flush=True)
     crops, meta, shard, n_tot, n_skip = [], [], 0, 0, 0
     def flush():
