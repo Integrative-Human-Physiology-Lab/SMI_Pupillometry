@@ -1,0 +1,20 @@
+﻿diff --git a/pytorch3d/csrc/pulsar/global.h b/pytorch3d/csrc/pulsar/global.h
+index 8cc458a..9003a8e 100644
+--- a/pytorch3d/csrc/pulsar/global.h
++++ b/pytorch3d/csrc/pulsar/global.h
+@@ -67,6 +67,7 @@ struct float3 {
+ };
+ #endif
+ namespace py = pybind11;
++#ifndef WITH_CUDA  // T9 patch: CUDA 12 / MSVC already declares make_float3 (vector_functions.h) -> C2668 ambiguous
+ inline float3 make_float3(const float& x, const float& y, const float& z) {
+   float3 res;
+   res.x = x;
+@@ -74,6 +75,7 @@ inline float3 make_float3(const float& x, const float& y, const float& z) {
+   res.z = z;
+   return res;
+ }
++#endif
+ 
+ inline bool operator==(const float3& a, const float3& b) {
+   return a.x == b.x && a.y == b.y && a.z == b.z;
