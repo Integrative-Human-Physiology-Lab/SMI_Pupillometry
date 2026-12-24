@@ -499,6 +499,13 @@ def flatten_illum(gray,cx,cy,ax,ang,glint_th,strength,f=0.25,scope="global",dept
         delta=np.maximum(0.0, eb-gray.astype(np.float32))*mf
     return np.clip(gray.astype(np.float32)+strength*delta,0,255).astype(np.uint8)
 
+def _bil(a,X,Y):
+    """Bilinear sample of image a at float positions (X,Y) (2026-12-23 sampling fix: replaces truncation, which put every
+    edge sample on average (-0.5,-0.5) px off its point = a constant ~0.7 px down-right one-lobe bias; FINALFIX/RESULTS.md)."""
+    x0=np.floor(X).astype(int); y0=np.floor(Y).astype(int); fx=X-x0; fy=Y-y0
+    x1=np.minimum(x0+1,a.shape[1]-1); y1=np.minimum(y0+1,a.shape[0]-1)
+    return (a[y0,x0]*(1-fx)*(1-fy)+a[y0,x1]*fx*(1-fy)+a[y1,x0]*(1-fx)*fy+a[y1,x1]*fx*fy).astype(np.float32)
+
 def grad_edge_boundary(img,cx,cy,A,B,phi,glint_th=200,win=28,min_grad=1.5,nang=360,log=False):
     """Gradient/edge boundary: along each radial ray, in a narrow band around the fitted ellipse radius,
     take the steepest dark->bright transition (sub-pixel). Independent of any brightness THRESHOLD (so the
@@ -520,7 +527,7 @@ def grad_edge_boundary(img,cx,cy,A,B,phi,glint_th=200,win=28,min_grad=1.5,nang=3
         inb=((XS>=1)&(XS<W-1)&(YS>=1)&(YS<H-1)).all(1)
         if not inb.any() or n_<3: continue
         sel=sel[inb]; RS=RS[inb]; XS=XS[inb]; YS=YS[inb]
-        XI=XS.astype(int); YI=YS.astype(int); GR=np.gradient(blur[YI,XI],axis=1); GR[img[YI,XI]>glint_th]=0
+        XI=np.rint(XS).astype(int); YI=np.rint(YS).astype(int); GR=np.gradient(_bil(blur,XS,YS),axis=1); GR[img[YI,XI]>glint_th]=0   # bilinear (fix 2026-12-23)
         K=np.argmax(GR,1); r_=np.arange(len(sel)); gk=GR[r_,K]; weak=gk<min_grad
         inner=(K>0)&(K<n_-1); Km=np.clip(K-1,0,n_-1); Kp=np.clip(K+1,0,n_-1)
         den=GR[r_,Km]-2*gk+GR[r_,Kp]; big=np.abs(den)>1e-6
@@ -534,8 +541,8 @@ def grad_edge_boundary(img,cx,cy,A,B,phi,glint_th=200,win=28,min_grad=1.5,nang=3
         rs=np.arange(rho-win,rho+win); xs=cx+rs*np.cos(th); ys=cy+rs*np.sin(th)
         ok=(xs>=1)&(xs<W-1)&(ys>=1)&(ys<H-1)
         if ok.sum()<8: continue
-        xi=xs[ok].astype(int); yi=ys[ok].astype(int); rr=rs[ok]
-        gr=np.gradient(blur[yi,xi]); gr[img[yi,xi]>glint_th]=0        # ignore glint core
+        xi=np.rint(xs[ok]).astype(int); yi=np.rint(ys[ok]).astype(int); rr=rs[ok]
+        gr=np.gradient(_bil(blur,xs[ok],ys[ok])); gr[img[yi,xi]>glint_th]=0        # ignore glint core; bilinear (fix 2026-12-23)
         k=int(np.argmax(gr))
         if gr[k]<min_grad: pts.append((cx+rr[k]*np.cos(th),cy+rr[k]*np.sin(th))); gm.append(True); continue
         if 0<k<len(gr)-1:
