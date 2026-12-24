@@ -19,6 +19,7 @@ Shadow check (not fitted): the 3D points cast from fullrec's fit-set light (az -
 the sclera sphere (per-frame globe translation), rendered sigma 4 px, NCC with the observed darkness on the visible sclera
 (> 40 px below the border, the lid-lip band excluded).
 Writes clump/clump_fit.json, clump_model.npz."""
+import os; os.environ["CUDA_VISIBLE_DEVICES"] = "-1"; os.environ["CL_CPU"] = "1"   # CPU worker: never touch the GPU
 import sys, os, json, time, numpy as np, torch, cv2
 torch.set_num_threads(6)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from cl_common import *

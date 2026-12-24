@@ -17,7 +17,9 @@ closed training frames (moving upper lashes drop out, static lower lashes stay),
 coarse field fitted at test time.
 Support: opacity only between the O lid border - 300 px and + 25 px (lashes are rooted at the margin).
 Priors: L1 sparsity on alpha, lateral anisotropic TV per shell, depth TV between shells."""
-import os, sys, math, json, numpy as np, torch, torch.nn.functional as Fn, cv2
+import os, sys
+if os.environ.get("CL_CPU") == "1": os.environ["CUDA_VISIBLE_DEVICES"] = "-1"   # CPU workers: -1 hides the GPU on Windows ("" does not)
+import math, json, numpy as np, torch, torch.nn.functional as Fn, cv2
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from cl_common import *
 sys.path.insert(0, LM + "depth/code"); import geom_bn as G
 if os.environ.get("CL_CPU") == "1": dev = torch.device("cpu")      # CL_CPU=1: CPU only (checks / pictures), never a CUDA context

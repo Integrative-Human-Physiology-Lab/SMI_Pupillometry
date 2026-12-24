@@ -1,6 +1,7 @@
 """Clump picture: held-out reopenings LS784 and R35 (anchored on the steady frame only), observed raw frames with the predicted
 clump silhouette (3D clump: red; flat clump at the lid skin: cyan), plus the fitted 3D clump seen from the side and from above.
 Writes clump/CLUMP_HELDOUT_PREDICTION.png."""
+import os; os.environ["CUDA_VISIBLE_DEVICES"] = "-1"; os.environ["CL_CPU"] = "1"   # CPU worker: never touch the GPU
 import sys, os, json, numpy as np, cv2, torch
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ck2_fit as C

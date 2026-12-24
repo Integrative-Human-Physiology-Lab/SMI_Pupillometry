@@ -1,5 +1,6 @@
 """Check picture: the fitted volume's prediction of TRAINING frames (one closed, one open) next to the observations, with the
 pose and background of the fit (no test-time refit). CPU (CL_CPU=1) so it can run while the GPU is held. usage: cl16_check.py VOL"""
+import os; os.environ["CUDA_VISIBLE_DEVICES"] = "-1"; os.environ["CL_CPU"] = "1"   # CPU worker: never touch the GPU
 import os, sys, json, numpy as np, cv2
 os.environ["CL_CPU"] = "1"
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from cl_tomo import *

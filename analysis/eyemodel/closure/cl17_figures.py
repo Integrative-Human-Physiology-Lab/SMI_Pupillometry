@@ -6,6 +6,7 @@
                                 compared, hp_r printed;
   COUNTS_PER_THIRD.png        : lashes per mm per third, temporal -> nasal, vs the anatomy prior.
 usage: cl17_figures.py VOL"""
+import os; os.environ["CUDA_VISIBLE_DEVICES"] = "-1"; os.environ["CL_CPU"] = "1"   # CPU worker: never touch the GPU
 import os, sys, json, numpy as np, cv2
 os.environ["CL_CPU"] = "1"
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from cl_tomo import *
