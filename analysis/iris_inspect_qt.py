@@ -2432,7 +2432,11 @@ class Main(W.QMainWindow):
                 vt=z['video_time']
                 if not np.isfinite(vt).any(): continue
                 if vt[-1]<j['video_start_s']-1 or vt[0]>j['video_end_s']+1: continue
-                self._sam.append({k:z[k] for k in ('video_time','eye_mask','pup_mask','mask_shape','scale','crop_x0')})
+                d={k:z[k] for k in ('video_time','eye_mask','pup_mask','mask_shape','scale','crop_x0')}
+                # 2026-12-24: 7 of 122 SAM files (LEFT blocks across the 2 GB part seam) have more video_time entries than
+                # masks (masks stop at the seam); a lookup past the last mask raised IndexError. Keep the times that have masks.
+                nm=min(len(d['eye_mask']),len(d['pup_mask'])); d['video_time']=d['video_time'][:nm]
+                if nm: self._sam.append(d)
         except Exception as ex: self.lblStat.setText("SAM not loaded: %s"%ex); self._sam=[]
     def _samFrame(self,i):
         """(eye mask, pupil mask, scale, crop_x0) of clip frame i, or None (no SAM frame within 20 ms)."""
@@ -2851,9 +2855,16 @@ class Main(W.QMainWindow):
         if not p: return
         pa=self._params(); g0=self.frame(0); h,w=g0.shape
         vw=cv2.VideoWriter(p,cv2.VideoWriter_fourcc(*'mp4v'),self.fps,(w,h)); self.prog.setRange(0,self.n)
+        orig=self._paramsDict(); lastk=object()          # 2026-12-24: the settings IN EFFECT at each frame, as trackAll (the overlay = the CSV)
         for i in range(self.n):
             g=self.frame(i)
             if g is None: break
+            k,pk=self._settingsAt(i)
+            if pk is not None and k!=lastk:
+                lastk=k; self._applying=True
+                try: self._applyParams(pk,lambda:self._lidRefFromRec(pk.get('manual_lid',{}) or {}))
+                finally: self._applying=False
+                pa=self._params()
             pa['manual_up']=self._lidFor(g,i)
             if self._mode()=="lid+lash+sam": pa['sam_up']=self._samUpper(i)
             if self.cbLower.currentText()=="SAM": pa['manual_lo']=self._samLower(i); pa['lower']="auto" if pa['manual_lo'] is not None else "off"
@@ -2864,6 +2875,9 @@ class Main(W.QMainWindow):
                 cv2.putText(vis,"f%d nc %s cov %.0f%%"%(i,"%.1f"%a['nc'] if np.isfinite(a['nc']) else "--",a['cov']),(20,30),cv2.FONT_HERSHEY_SIMPLEX,0.8,(0,255,255),2)
             vw.write(vis)
             if i%25==0: self.prog.setValue(i); self.lblStat.setText("exporting %d/%d"%(i,self.n)); W.QApplication.processEvents()
+        self._applying=True
+        try: self._applyParams(orig,lambda:self._lidRefFromRec(orig.get('manual_lid',{}) or {}))
+        finally: self._applying=False
         vw.release(); self.prog.setValue(self.n); self.lblStat.setText("saved "+os.path.basename(p)); self.goto(self.fi)
 
 if __name__=="__main__":
