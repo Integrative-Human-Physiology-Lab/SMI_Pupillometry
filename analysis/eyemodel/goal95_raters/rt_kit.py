@@ -42,7 +42,7 @@ def sha(p): return hashlib.sha256(open(p, "rb").read()).hexdigest()
 def build(name, items, forms, per_form, repeats, examples, seed, extra):
     kit, kd = f"{ROOT}{name}/rater_kit/", f"{KEYDIR}{name}/"
     if os.path.exists(kd + "key.json"): raise SystemExit(f"{name} already exists: a round is built once. Use a new round name.")
-    os.makedirs(kd, exist_ok=True); rng = np.random.default_rng(seed); K = []; dims = [it["F"][0].shape for it in items]; assert len(set(it["uid"] for it in items)) == len(items)
+    os.makedirs(kd, exist_ok=True); rng = np.random.default_rng(seed); K = []; assert len(set(it["uid"] for it in items)) == len(items)
     for f in range(forms):
         mine = [it for it in items if it["form"] == f]; ncl = sorted({it["cls"] for it in mine}); rep = []
         pool = {c: list(rng.permutation([it["uid"] for it in mine if it["cls"] == c])) for c in ncl}

@@ -21,7 +21,7 @@ def ridges(im, dom):
     g = im.astype(np.float32); R = np.zeros_like(g); A = np.zeros_like(g)
     for s in (2.0, 3.0):
         b = cv2.GaussianBlur(g, (0, 0), s); xx, yy, xy = (cv2.Sobel(b, cv2.CV_32F, *o, ksize=3) for o in ((2, 0), (0, 2), (1, 1))); d = np.sqrt((xx - yy)**2 / 4 + xy**2); l = ((xx + yy) / 2 + d) * s * s; a = .5 * np.arctan2(2 * xy, xx - yy) + np.pi / 2; m = l > R; R[m] = l[m]; A[m] = a[m]
-    m = np.zeros(g.shape, np.uint8); cv2.fillPoly(m, [np.round(dom).astype(np.int32)], 1); R[m == 0] = 0; bright = cv2.dilate((im > 225).astype(np.uint8), np.ones((13, 13), np.uint8)); R[bright > 0] = 0; th = np.percentile(R[(m > 0) & (bright == 0)], 88); used = np.zeros(g.shape, bool); out = []
+    m = np.zeros(g.shape, np.uint8); cv2.fillPoly(m, [np.round(dom).astype(np.int32)], 1); R[m == 0] = 0; th_ = cv2.morphologyEx(im, cv2.MORPH_TOPHAT, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))); bright = cv2.dilate(((im > 215) | (th_ > 22)).astype(np.uint8), np.ones((11, 11), np.uint8)); R[bright > 0] = 0; th = np.percentile(R[(m > 0) & (bright == 0)], 88); used = np.zeros(g.shape, bool); out = []
     ys, xs = np.where(R > max(th, 1e-3)); o = np.argsort(-R[ys, xs])
     for y, x in zip(ys[o][:20000:3], xs[o][:20000:3]):
         if used[y, x]: continue
@@ -37,8 +37,12 @@ def ridges(im, dom):
             arms.append(L)
         P = np.array(arms[1][::-1] + arms[0][1:]) if len(arms[1]) + len(arms[0]) > 3 else np.zeros((0, 2))
         if len(P) > 5: t = np.zeros(g.shape, np.uint8); cv2.polylines(t, [np.round(P).astype(np.int32)], False, 1, 9); used |= t > 0
-        if len(P) >= 38: out.append(P)
+        if len(P) >= 38 and dark(im, P): out.append(P)
     return out
+def dark(im, P):
+    """every third of the line is darker than BOTH flanks"""
+    c = [line_contrast(im, h) for h in np.array_split(smooth(P), 3)]; return min(c) >= 1.5 and np.median(c) >= 2.5
+def glare(im, P): q = np.round(resample(P)).astype(int); return (cv2.dilate(im, np.ones((7, 7), np.uint8))[q[:, 1], q[:, 0]] > 215).mean() > .05
 def main(name, ans, frames, pilot=False):
     M = json.load(open(ans)); FL = json.load(open(frames)); st = {f["frame"]: f["state"] for f in FL["frames"]}; rng = np.random.default_rng(20261225 + sum(map(ord, name))); forms, per, perf, rep = (1, {k: 2 for k in PER}, 1, 2) if pilot else (FORMS, PER, PERF, REP)
     for a, b in M["trained_frames"]:
@@ -71,7 +75,9 @@ def main(name, ans, frames, pilot=False):
     for cls in ("shadow", "undetermined", "miss", "lash"):
         J = pool[cls]; need = per[cls] * forms
         if not J: print("NO", cls, "in the answers"); continue
-        W_ = [smooth(window(P, rng.uniform(38, 110), rng)) for _, P, _ in J]; c = np.array([line_contrast(V[g], w) for (g, _, _), w in zip(J, W_)]); q = np.digitize(c, np.quantile(c, [1 / 3, 2 / 3])); S = {}
+        W_ = [smooth(window(P, rng.uniform(38, 110), rng)) for _, P, _ in J]
+        if cls == "miss": k = [dark(V[g], w) for (g, _, _), w in zip(J, W_)]; J = [j for j, o in zip(J, k) if o]; W_ = [w for w, o in zip(W_, k) if o]
+        c = np.array([line_contrast(V[g], w) for (g, _, _), w in zip(J, W_)]); q = np.digitize(c, np.quantile(c, [1 / 3, 2 / 3])); S = {}
         for i, (g, _, _) in enumerate(J): S.setdefault((region(W_[i]), st[g], int(q[i])), []).append(i)
         S = {k: list(rng.permutation(v)) for k, v in S.items()}; size = {k: len(v) for k, v in S.items()}; n = 0
         while n < need and any(S.values()):
@@ -88,7 +94,7 @@ def main(name, ans, frames, pilot=False):
             _, P, a = L[rng.integers(len(L))]; g = int(rng.choice(list(dom))); P = smooth(window(P, rng.uniform(38, 110), rng)); r0 = region(P)
             if kind == "shifted": g = _; P = move(P, rng.choice([-1, 1]) * rng.uniform(25, 90), rng.uniform(-30, 30), rng.choice([-1, 1]) * rng.uniform(20, 60))
             else: P = move(P, *(np.array([rng.uniform(dom[g][:, 0].min(), dom[g][:, 0].max()), rng.uniform(dom[g][:, 1].min(), dom[g][:, 1].max())]) - P.mean(0)))
-            if not I.inside(P) or not indom(P, g) or near_share(P, cur[g], 6, 30) > .15 or (kind == "foreign" and region(P) == r0): continue
+            if not I.inside(P) or not indom(P, g) or near_share(P, cur[g], 6, 30) > .15 or glare(V[g], P) or (kind == "foreign" and region(P) == r0): continue
             n += add(g, P, "decoy", dict(kind=kind, source=str(a["id"])), 8)
         print("decoy", kind, "wanted", per[kind] * forms, "got", n)
     print("refused:", {f"{a}/{b}": v for (a, b), v in rej.items()})

@@ -81,4 +81,8 @@ and tested at 5 % / 3 (lower bound at 98.3 %) as a second line.
 - Anything about hairs or shadows too faint for the raters.
 
 ## 9. Changes after this point
-(none)
+- 2026-12-25, before any rater answer and any model answer: (a) a `miss` line must be darker than both flanks in every third of its length, off
+  highlights. The pilot on training frames had picked rims of reflections, trivial items that would have flattered the model. (b) Line smoothing uses the
+  lowest polynomial within 1 px (was always cubic). (c) Analysis bug fixed, found with simulated raters: only computer-made items count as
+  known truth; type usability comes from round 0 as section 5 says. (d) Round 1 has 43 test frames, not 48: only 11 closed ones exist in its minutes. (e) Decoys may not
+  cross highlights.

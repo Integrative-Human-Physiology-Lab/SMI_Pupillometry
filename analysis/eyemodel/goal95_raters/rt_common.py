@@ -9,9 +9,13 @@ def resample(P, step=2.0):
     P = np.asarray(P, float); s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]; keep = np.r_[True, np.diff(s) > 1e-6]; P, s = P[keep], s[keep]
     n = max(2, int(round(s[-1] / step)) + 1); t = np.linspace(0, s[-1], n); return np.c_[np.interp(t, s, P[:, 0]), np.interp(t, s, P[:, 1])]
 def length(P): return float(np.linalg.norm(np.diff(P, axis=0), axis=1).sum())
-def smooth(P, deg=3):
-    """same smooth look for every class of line (a jagged line would give its source away)"""
-    P = resample(P); t = np.linspace(-1, 1, len(P)); d = min(deg, len(P) - 1); return np.c_[np.polyval(np.polyfit(t, P[:, 0], d), t), np.polyval(np.polyfit(t, P[:, 1], d), t)]
+def smooth(P):
+    """same smooth look for every class of line (a jagged line would give its source away): the lowest polynomial that stays within 1 px"""
+    P = resample(P); t = np.linspace(-1, 1, len(P))
+    for d in (3, 5, 7):
+        Q = np.c_[np.polyval(np.polyfit(t, P[:, 0], min(d, len(P) - 1)), t), np.polyval(np.polyfit(t, P[:, 1], min(d, len(P) - 1)), t)]
+        if np.linalg.norm(Q - P, axis=1).max() < 1.0: break
+    return Q
 def window(P, L, rng):
     P = resample(P, 1.0); n = int(L)
     if len(P) <= n: return P
