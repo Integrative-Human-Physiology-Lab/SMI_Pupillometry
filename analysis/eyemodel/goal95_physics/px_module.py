@@ -30,10 +30,10 @@ class PhysLayer:
         if os.path.exists(fn): z = np.load(fn); s = PhysLayer.__new__(PhysLayer); s.role, s.logE, s.xs, s.ys = z["role"], z["logE"], z["xs"], z["ys"]; return s
         import px_lidtrack as LT; z = np.load(DAT + "pupil531.npz"); xs = np.arange(0, W, 6); ys = np.interp(xs, LT.XS, LT.Y0); b = (LT.Y0[3] - LT.Y0[0]) / 24, (LT.Y0[-1] - LT.Y0[-4]) / 24; ys = np.where(xs < LT.XS[0], LT.Y0[0] + (xs - LT.XS[0]) * b[0], np.where(xs > LT.XS[-1], LT.Y0[-1] + (xs - LT.XS[-1]) * b[1], ys)); s = PhysLayer(P531, xs, ys, (z["cc"], float(z["r"]))); np.savez_compressed(fn, role=s.role, logE=s.logE, xs=xs, ys=ys); return s
 class Background(torch.nn.Module):
-    def __init__(s, lay, x0, y0, w, h, obs_lin=None, mask=None, psf=1.6, device="cpu"):
+    def __init__(s, lay, x0, y0, w, h, obs_lin=None, mask=None, psf=1.6, device="cpu", lid_shadow=False):
         super().__init__(); sl = np.s_[y0:y0 + h, x0:x0 + w]; r = lay.role[sl]; k = cv2.getGaussianKernel(11, psf); m = np.stack([cv2.sepFilter2D((r == i).astype(np.float32), -1, k, k) for i in range(4)]); t = lambda a: torch.as_tensor(np.ascontiguousarray(a), dtype=torch.float32, device=device); s.m = t(m / np.maximum(m.sum(0), 1e-6)); s.E = t(np.exp(lay.logE[sl])); s.h, s.w = h, w; g0 = torch.zeros(4, 1, int(h / KNOT) + 4, int(w / KNOT) + 4, device=device)
         if obs_lin is not None:
-            for i in range(4): q = (r == i) & (np.ones_like(r, bool) if mask is None else mask > 0); g0[i] = float(np.log(np.median((obs_lin / np.exp(lay.logE[sl]))[q]))) if q.sum() > 50 else -6.0
-        s.g = torch.nn.Parameter(g0); s.beta = torch.nn.Parameter(torch.ones(1, device=device))       # beta: strength of the lid shadow (1 = as solved)
+            for i in range(4): q = (r == i) & (np.ones_like(r, bool) if mask is None else mask > 0); g0[i] = float(np.log(np.median((obs_lin / (np.exp(lay.logE[sl]) if lid_shadow else 1))[q]))) if q.sum() > 50 else -6.0
+        s.g = torch.nn.Parameter(g0); s.lid = lid_shadow; s.beta = torch.nn.Parameter(torch.full((1,), 1.0 if lid_shadow else 0.0, device=device), requires_grad=lid_shadow)       # beta: strength of the lid shadow (1 = as solved)
     def forward(s): f = Fn.interpolate(s.g, size=(int((s.g.shape[2] - 1) * KNOT), int((s.g.shape[3] - 1) * KNOT)), mode="bicubic", align_corners=True)[:, 0, KNOT:KNOT + s.h, KNOT:KNOT + s.w]; return (s.m * torch.exp(f) * torch.where(torch.arange(4, device=f.device)[:, None, None] > 0, s.E ** s.beta, torch.ones_like(s.E))).sum(0)
-    def penalty(s): g = s.g[:, 0]; return 5 * (((g[:, :, 2:] - 2 * g[:, :, 1:-1] + g[:, :, :-2]) ** 2).sum() + ((g[:, 2:] - 2 * g[:, 1:-1] + g[:, :-2]) ** 2).sum()) + 20 * ((s.beta - 1) ** 2).sum()
+    def penalty(s): g = s.g[:, 0]; return 5 * (((g[:, :, 2:] - 2 * g[:, :, 1:-1] + g[:, :, :-2]) ** 2).sum() + ((g[:, 2:] - 2 * g[:, 1:-1] + g[:, :-2]) ** 2).sum()) + (20 * ((s.beta - 1) ** 2).sum() if s.lid else 0)
