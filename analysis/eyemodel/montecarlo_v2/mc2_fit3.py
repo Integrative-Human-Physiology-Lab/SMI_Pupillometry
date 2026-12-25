@@ -54,6 +54,12 @@ def poly_turn(P):
 # f531 with its own cap MC2_MAXP_STREAK (default 60, evaluated after the regular MAXP proposals, so attribution is clean);
 # MC2_BLURDEPTH=1 gives every f531 lift a camera-depth prior from the proposal's blur profile (thin lens 81.7 / 0.5 / PSF 1.06).
 STREAKS = os.environ.get("MC2_STREAKS", "0") == "1"; MAXP_S = int(os.environ.get("MC2_MAXP_STREAK", "60")); BLURDEPTH = os.environ.get("MC2_BLURDEPTH", "0") == "1"; W_ZP = 0.2
+# MC2_FAST=1 (coordinator 2026-12-25 speed-up; profile: the joint refit was Python / launch bound, ~2 s per iteration for ~0.2 s of
+# rendering): strands of single-lash clumps built in ONE batched lash_curves call; the refit builds the strands ONCE per iteration and
+# back-propagates the summed loss of all tiles in one backward; the priors and the background penalties vectorised; lifts batched across
+# proposals (lift_batch: the grid search and the 150 Adam steps for many proposals in one tensor; Adam is element-wise, so a summed loss
+# of independent proposals gives each the same update as alone). Same model and objective; equivalence test: mc2_fast_equiv.py.
+FAST = os.environ.get("MC2_FAST", "0") == "1"; REALRULE = os.environ.get("MC2_SMOKE_REALRULE", "0") == "1"   # smoke data, the real decision rule (equivalence tests)
 ROOTBAND = float(os.environ.get("MC2_ROOTBAND_MM", "0")); SMOKE = os.environ.get("MC2_SMOKE", "0") == "1"; ITS = 0.1 if (SMOKE and os.environ.get("MC2_SMOKE_FULLITS", "0") != "1") else 1.0
 def IT(n): return max(3, int(round(n * ITS)))
 DIAG = os.environ.get("MC2_DIAG", "0") == "1"; SHAPE = os.environ.get("MC2_SHAPE", "0") == "1"; BEND = os.environ.get("MC2_BEND", "0") == "1"; NA = int(os.environ.get("MC2_ROUNDS_A", "3")); NC = int(os.environ.get("MC2_ROUNDS_C", "2")); MAXP = int(os.environ.get("MC2_MAXP", "160"))
@@ -83,7 +89,7 @@ def log_inputs():
     for p, e in exp.items():
         h = hashlib.md5(open(p, "rb").read()).hexdigest() if os.path.exists(p) else "MISSING"
         log(f"input {p} md5 {h}" + ("" if e is None else (" OK" if h == e else f" MISMATCH (handoff {e})")))
-    log(f"flags STREAKS {STREAKS} MAXP_STREAK {MAXP_S} BLURDEPTH {BLURDEPTH} TETHER_PX {TETHER} SHAPE2 {SHAPE2} K_TURN {K_TURN:.1f} TAG {TAG} TAU {TAU} SHAPE {SHAPE} BEND {BEND} ROUNDS_A {NA} ROUNDS_C {NC} MAXP {MAXP} ROOTBAND_MM {ROOTBAND} SMOKE {SMOKE} LASHNET {ld}")
+    log(f"flags FAST {FAST} REALRULE {REALRULE} STREAKS {STREAKS} MAXP_STREAK {MAXP_S} BLURDEPTH {BLURDEPTH} TETHER_PX {TETHER} SHAPE2 {SHAPE2} K_TURN {K_TURN:.1f} TAG {TAG} TAU {TAU} SHAPE {SHAPE} BEND {BEND} ROUNDS_A {NA} ROUNDS_C {NC} MAXP {MAXP} ROOTBAND_MM {ROOTBAND} SMOKE {SMOKE} LASHNET {ld}")
 
 def main():
     log_inputs()
@@ -174,7 +180,18 @@ def main():
         P, _ = MG.lash_curves(RL, Mx); Pg, _ = MG.lash_curves(RL, Mg[None]); t = torch.linspace(0, 1, P.shape[1], device=dev)[None, :, None]
         sh = c["shift"] if "shift" in c else 0.0                              # smoke test only: a strand moved out of every view
         return P + cl * t ** 2 * (Pg - P) + sh, torch.full(P.shape[:2], W_FIX / 2, device=dev) * torch.linspace(1, 0.35, P.shape[1], device=dev)[None], torch.sigmoid(c["p"][4]).expand(N)
+    _taper = torch.linspace(1, 0.35, MG.NSEG + 1, device=dev)[None] * (W_FIX / 2)
+    def strands_fast(cs):
+        """all clumps N == 1 (singles: the only kind fit3 / fit4 / fit5 / fit6 create): identical to clump_strands per clump (noise[0] = 0,
+        so Mx = Mg with the length clamp and Pg == P), in one batched call"""
+        Mg = torch.stack([c["Mg"] for c in cs]); Mg = torch.cat([Mg[:, :2], Mg[:, 2:3].clamp(min=0.8), Mg[:, 3:]], 1)
+        P, _ = MG.lash_curves(RL, Mg)
+        if any("shift" in c for c in cs): P = P + torch.stack([c["shift"] if "shift" in c else torch.zeros(3, device=dev) for c in cs])[:, None]
+        return P, _taper.expand(len(cs), -1), torch.sigmoid(torch.stack([c["p"][4] for c in cs]))
     def strands(skip=None, extra=None):
+        if FAST:
+            cs = [c for j, c in enumerate(C + ([extra] if extra else [])) if j != skip]
+            if cs and all(c["N"] == 1 for c in cs): return strands_fast(cs)
         Ps, Rs, rs = [], [], []
         for j, c in enumerate(C + ([extra] if extra else [])):
             if j == skip: continue
@@ -207,12 +224,83 @@ def main():
             zl = W_ZP * 0.5 * ((zq_.mean() - zp[0]) / zp[1]) ** 2 if zp is not None else 0.0
             (torch.log1p((e / 2) ** 2).mean() + zl + 0.01 * (Mx[:, 1] ** 2 + Mx[:, 12] ** 2).sum()).backward(); opt.step()
         Mx = torch.cat([raw[:, :2], raw[:, 2:3].clamp(min=1.0), raw[:, 3:]], 1).detach()[0]; return new_clump(Mx, N, src), float(e.detach().median())
+    _Gnp = np.array(np.meshgrid(np.arange(-80, 41, 15), [-12.0, 0.0, 8.0, 16.0], [5.0, 8.0, 11.0], np.arange(-30, 31, 15), [0.0, 0.3, 0.6], indexing="ij")).reshape(5, -1).T
+    def lift_batch(items, tf, view, chunk=6):
+        """FAST: lift() for many proposals at once (same grid, same 150 Adam steps, same losses; returns [(clump, err)] in order).
+        items: [(P2 (Q, 2), src, zp or None)], all with the same Q"""
+        Gt = torch.as_tensor(_Gnp, dtype=torch.float32, device=dev); nG = len(Gt); out = []
+        rl_px = view.proj(tf(RL.torch_xyz(rl_s)[0][None])[0])[0].cpu().numpy()
+        for c0 in range(0, len(items), chunk):
+            its = items[c0:c0 + chunk]; Q = len(its[0][0]); starts = []                      # per proposal: 10 (direction, ds) starts
+            for b, (P2, src, zp) in enumerate(its):
+                for PP in (P2, P2[::-1].copy()):
+                    s_near = float(rl_s[int(np.argmin(np.linalg.norm(rl_px - PP[0], axis=1)))])
+                    for ds in (-3.0, -1.5, 0.0, 1.5, 3.0): starts.append((b, min(max(s_near + ds, 0.0), float(RL.length)), PP))
+            S = len(starts); Mg = torch.zeros(S, nG, 13, device=dev); Mg[..., 3] = Gt[:, 0]; Mg[..., 4] = Gt[:, 1]; Mg[..., 8] = Gt[:, 1]; Mg[..., 2] = Gt[:, 2]; Mg[..., 5] = Gt[:, 3]; Mg[..., 6] = W_FIX; Mg[..., 7] = 0.4
+            Mg[..., 0] = torch.tensor([st[1] for st in starts], device=dev)[:, None]; tg = torch.as_tensor(np.array([st[2] for st in starts]), dtype=torch.float32, device=dev)   # (S, Q, 2)
+            zps = [its[st[0]][2] for st in starts]
+            with torch.no_grad():
+                q = Gt[:, 4:5] + (1 - Gt[:, 4:5]) * torch.linspace(0, 1, Q, device=dev)[None]; Pq = MG.curve_at(RL, Mg.reshape(-1, 13), q.repeat(S, 1))
+                pq_, zq_ = view.proj(tf(Pq).reshape(-1, 3)); e = (pq_.reshape(S, nG, Q, 2) - tg[:, None]).norm(dim=-1); L = torch.log1p((e / 2) ** 2).mean(2)
+                zpt = torch.tensor([[z[0], z[1]] if z is not None else [0.0, 1.0] for z in zps], device=dev); has = torch.tensor([z is not None for z in zps], device=dev).float()
+                L = L + has[:, None] * W_ZP * 0.5 * ((zq_.reshape(S, nG, Q).mean(2) - zpt[:, :1]) / zpt[:, 1:]) ** 2
+                jbest = L.argmin(1); Lb = L.gather(1, jbest[:, None])[:, 0].cpu().numpy()
+            sel = []
+            for b in range(len(its)):
+                ii = [k for k in range(S) if starts[k][0] == b]; k = ii[int(np.argmin(Lb[ii]))]; sel.append(k)          # first minimum, start order as lift()
+            M0 = torch.stack([Mg[k, int(jbest[k])] for k in sel]); f0v = torch.stack([Gt[int(jbest[k]), 4] for k in sel]); tgt = torch.stack([tg[k] for k in sel])
+            B = len(its); zb = torch.tensor([[its[b][2][0], its[b][2][1]] if its[b][2] is not None else [0.0, 1.0] for b in range(B)], device=dev); hb = torch.tensor([its[b][2] is not None for b in range(B)], device=dev).float()
+            raw = M0.clone().requires_grad_(True); f0 = f0v.clone().requires_grad_(True); opt = torch.optim.Adam([raw, f0], lr=0.05)
+            for it in range(150):
+                opt.zero_grad(); Mx = torch.cat([raw[:, :2], raw[:, 2:3].clamp(min=1.0), raw[:, 3:]], 1); ff = f0.clamp(0, 0.9)
+                pq_, zq_ = view.proj(tf(MG.curve_at(RL, Mx, ff[:, None] + (1 - ff[:, None]) * torch.linspace(0, 1, Q, device=dev)[None])).reshape(-1, 3)); e = (pq_.reshape(B, Q, 2) - tgt).norm(dim=-1)
+                zl = hb * W_ZP * 0.5 * ((zq_.reshape(B, Q).mean(1) - zb[:, 0]) / zb[:, 1]) ** 2
+                (torch.log1p((e / 2) ** 2).mean(1) + zl + 0.01 * (Mx[:, 1] ** 2 + Mx[:, 12] ** 2)).sum().backward(); opt.step()
+            Mx = torch.cat([raw[:, :2], raw[:, 2:3].clamp(min=1.0), raw[:, 3:]], 1).detach(); em = e.detach().median(1).values.cpu().numpy()
+            for b in range(B): out.append((new_clump(Mx[b], 1, its[b][1]), float(em[b])))
+        return out
     geo = [0, 1, 2, 3, 4, 5, 8, 12]; tether = torch.tensor([0.4, 0.5, 4.0, 20.0, 15.0, 20.0, 15.0, 0.6], device=dev)
     def refit(iters, use_f531, use_closed=True, ncl=2):
         params = [c["Mg"] for c in C] + [c["p"] for c in C]
         for p_ in params: p_.requires_grad_(True)
         bp = ([p_ for fr in CT for b in cbg[fr["g"]] for p_ in b.parameters()] if use_closed else []) + ([p_ for b in fbg[F["g"]] for p_ in b.parameters()] if use_f531 else [])
         opt = torch.optim.Adam([{"params": [c["Mg"] for c in C], "lr": 0.01}, {"params": [c["p"] for c in C], "lr": 0.02}, {"params": bp, "lr": 0.02}])
+        if FAST and C and all(c["N"] == 1 for c in C):
+            cbg_k = [[cbg[fr["g"]][k].gain for fr in CT] for k in range(3)] if use_closed else []
+            def bg_pen():
+                t = 0.0
+                for k in range(len(cbg_k)):
+                    g = torch.stack([q[0, 0] for q in cbg_k[k]])                  # (frames, gh, gw): the GainBG.penalty of every frame at once
+                    t = t + 50 * (((g[:, :, 2:] - 2 * g[:, :, 1:-1] + g[:, :, :-2]) ** 2).sum() + ((g[:, 2:] - 2 * g[:, 1:-1] + g[:, :-2]) ** 2).sum())
+                return t
+            M0s = torch.stack([c["M0g"][geo] for c in C]); tq_i = [j for j, c in enumerate(C) if "q0" in c] if TETHER > 0 else []
+            q0s = torch.stack([C[j]["q0"] for j in tq_i]) if tq_i else None
+            for it in range(IT(iters)):
+                opt.zero_grad(); P, Rr, r = strands(); L = 0.0
+                if use_closed:
+                    for fr in [CT[i] for i in np.random.choice(len(CT), ncl, replace=False)]:
+                        for k in range(3):
+                            p, _ = closed_pred(fr, P, Rr, r, k); L = L + (huber((p - fr["obs"][k]) / SIG_N) * fr["mask"][k]).sum() * (len(CT) / ncl) * 0.25
+                if use_f531:
+                    for k in range(3):
+                        p = f_pred(F, P, Rr, r, k); L = L + (huber((p - F["obs"][k]) / SIG_N) * F["mask"][k]).sum()
+                Mgs = torch.stack([c["Mg"] for c in C]); ps = torch.stack([c["p"] for c in C])
+                prior = ((((Mgs[:, geo] - M0s) / tether) ** 2).sum() * 0.5 + (((ps[:, 0] - math.log(0.3)) / 0.7) ** 2).sum() * 0.5 + (((ps[:, 1] - math.log(6.0)) / 0.7) ** 2).sum() * 0.5
+                         + (((ps[:, 2] - math.log(0.15)) / 0.7) ** 2).sum() * 0.5 + (((torch.sigmoid(ps[:, 4]) - 0.4) / 0.12) ** 2).sum() * 0.5)
+                if SHAPE:
+                    turn = 0.5 * (Mgs[:, 4] + Mgs[:, 8]) * Mgs[:, 2]
+                    if SHAPE2: prior = prior + (K_TURN * torch.relu(poly_turn(P) - 0.36) ** 2).sum() + (0.5 * ((Mgs[:, 2] - 7.3) / 1.0) ** 2).sum() + (torch.relu(-Mgs[:, 4] * Mgs[:, 8]) * 0.02).sum()
+                    else: prior = prior + ((torch.relu(turn.abs() - 20.6) / 10.0) ** 2).sum() * 0.5 + (torch.relu(-Mgs[:, 4] * Mgs[:, 8]) * 0.02).sum()
+                    sv = Mgs[:, 0]; dd = (sv[:, None] - sv[None]).abs(); W_ = ((dd < 0.6) & (dd > 0)).float()
+                    d2 = ((Mgs[:, None, 3] - Mgs[None, :, 3]) / 6.0) ** 2 + ((Mgs[:, None, 5] - Mgs[None, :, 5]) / 6.0) ** 2
+                    prior = prior + ((W_ * d2).sum(1) / (W_.sum(1) + 1.0)).sum() * 0.5
+                if q0s is not None:
+                    qt = vf[0].proj(P[tq_i].reshape(-1, 3))[0].reshape(len(tq_i), -1, 2); prior = prior + 0.5 * (((qt - q0s) / TETHER) ** 2).sum()
+                reg = prior + (bg_pen() if use_closed else 0.0) + 0.5 * sum(b.penalty() for b in fbg[F["g"]]) * float(use_f531)
+                (L + reg).backward(); opt.step()
+                if it % 50 == 0: mc2_gpu.guard("refit")
+            for p_ in params: p_.requires_grad_(False)
+            return
         for it in range(IT(iters)):
             opt.zero_grad()
             if use_closed:
@@ -399,7 +487,7 @@ def main():
             others = [-g for j, g in enumerate(gs) if j != oi and abs(g) > 1e-3]
             keep = -gs[oi] if sum(others) >= 0 else -1e9                       # the birth rule, symmetric: own view > TAU, others not against
             C[i]["keep"] = keep
-            if keep < TAU or (SMOKE and i % 2 == 0):
+            if keep < TAU or (SMOKE and not REALRULE and i % 2 == 0):
                 for (FS, tf, nm), g in zip(views, gs):
                     FS.R._pending = None
                 moves.append(dict(stage=stage, decision="death", src=C[i]["src"], keep=round(keep, 2))); C.pop(i); clump_of.pop(i); killed += 1
@@ -410,14 +498,21 @@ def main():
         if TETHER > 0 and (force or "q0" not in c):
             with torch.no_grad(): c["q0"] = vf[0].proj(clump_strands(c)[0][0])[0].detach().clone()
     def births(props, views, rviews, stage, refview_tf, view_for_lift, rnd, own_idx=0, cap=None, depth_img=None):
-        acc = 0; t0 = time.time(); cap = MAXP if cap is None else cap
-        for i, item in enumerate(props[:cap]):
+        acc = 0; t0 = time.time(); cap = MAXP if cap is None else cap; pre = []
+        for item in props[:cap]:
             P2, srcname = item[0], item[1]; zp = item[2] if len(item) > 2 else None; bd = None      # (polyline, source[, (z, sd) depth prior])
             if zp is not None: bd = dict(ok=True, z=zp[0], sd=zp[1], sigma=float(MS.sigma_of_z(zp[0])))
             elif BLURDEPTH and depth_img is not None:
                 bd = MS.blur_depth(depth_img, P2)
                 if bd.get("ok"): zp = (bd["z"], bd["sd"])
-            c, err = lift(P2, 1, srcname, refview_tf, view_for_lift, zp); rec = dict(stage=stage, round=rnd, source=srcname, lift_err_px=round(err, 2), polyline=np.round(P2, 1).tolist(),
+            pre.append((P2, srcname, zp, bd))
+        lifted = {}
+        if FAST and pre:
+            for Qn in sorted(set(len(x[0]) for x in pre)):
+                idx = [i for i, x in enumerate(pre) if len(x[0]) == Qn]
+                for i, res in zip(idx, lift_batch([(pre[i][0], pre[i][1], pre[i][2]) for i in idx], refview_tf, view_for_lift)): lifted[i] = res
+        for i, (P2, srcname, zp, bd) in enumerate(pre):
+            c, err = lifted[i] if i in lifted else lift(P2, 1, srcname, refview_tf, view_for_lift, zp); rec = dict(stage=stage, round=rnd, source=srcname, lift_err_px=round(err, 2), polyline=np.round(P2, 1).tolist(),
                                                                                    blur_depth=None if not (bd and bd.get("ok")) else dict(z=bd["z"], sd=round(bd["sd"], 1), sigma=round(bd["sigma"], 2)))
             if err > GATE: rec.update(decision="reject", reason="lift"); moves.append(rec); continue
             cR = refine(c, rviews); mg, gs = birth_gain(cR, views, own_idx); rec.update(mean_gain=round(mg, 2), n_informative=int(sum(abs(g) > 1e-3 for g in gs)), gains=[round(g, 1) for g in gs])
@@ -425,7 +520,7 @@ def main():
                 mg0, gs0 = birth_gain(c, views, own_idx); rn = [nm for FS, tf, nm in rviews]
                 log(f"DIAG {i} lift {err:.1f}px raw mean {mg0:.0f} refined mean {mg:.0f} | refined per view " + " ".join(f"{'*' if nm in rn else ''}{g:.0f}" for (FS, tf, nm), g in zip(views, gs)) + " | raw per view " + " ".join(f"{g:.0f}" for g in gs0))
                 if i >= 11: log("DIAG done"); sys.exit(0)
-            if mg > (-1e8 if SMOKE else TAU):
+            if mg > (-1e8 if (SMOKE and not REALRULE) else TAU):
                 commit_where(views, gs); cR["own"] = views[own_idx][2]; set_q0(cR); C.append(cR); clump_of.append(assign_clump(cR, refview_tf)); rec.update(decision="accept", clump=clump_of[-1]); acc += 1
             else: rec.update(decision="reject", reason="data")
             moves.append(rec)
@@ -446,17 +541,24 @@ def main():
         for FS_ in list(FSc.values()) + [FSf]:
             FS_.gain = timed("sr_lash gain (birth, per view)", FS_.gain); FS_.removal_gain = timed("sr_lash removal (death, per view)", FS_.removal_gain)
             FS_.crop_loss = timed("crop_loss (refine fwd)", FS_.crop_loss); FS_.set_state = timed("sr_lash set_state (sync)", FS_.set_state)
-    lift = timed("lift", lift); refine = timed("refine (per proposal)", refine); birth_gain = timed("birth_gain (all views)", birth_gain)
+    lift = timed("lift", lift); lift_batch = timed("lift_batch", lift_batch); refine = timed("refine (per proposal)", refine); birth_gain = timed("birth_gain (all views)", birth_gain)
     refit = timed("joint refit", refit); fit_dpose = timed("fit_dpose", fit_dpose); fit_cbg = timed("fit_cbg", fit_cbg); fit_fbg = timed("fit_fbg", fit_fbg)
     deaths = timed("deaths", deaths); sync = timed("sync", sync)
     # ---------------------------------------------------------------- A: closed side
     ref = min(tr, key=lambda g: abs(g - 63000)); tfr = lambda P, g=ref: to_closed(P, g)   # the frame the anchors were traced on (as mc2_closed)
     J0 = json.load(open(DA.LM + "closure/closed_lashes_C1.json"))
+    A_items = []
     for L_ in J0["lashes"]:
         P2 = np.array(json.loads(L_["points_picture_px"]) if isinstance(L_["points_picture_px"], str) else L_["points_picture_px"], float)
         if len(P2) < 3: continue
-        P2 = P2[np.linspace(0, len(P2) - 1, min(14, len(P2))).round().astype(int)]
-        c, err = lift(P2, 1, f"closed anchor {L_['id']}", tfr, vc[0]); moves.append(dict(stage="A", decision="anchor", id=L_["id"], lift_err_px=round(err, 2)))
+        A_items.append((L_, P2[np.linspace(0, len(P2) - 1, min(14, len(P2))).round().astype(int)]))
+    A_lift = {}
+    if FAST:
+        for Qn in sorted(set(len(P2) for _, P2 in A_items)):
+            idx = [i for i, (_, P2) in enumerate(A_items) if len(P2) == Qn]
+            for i, res in zip(idx, lift_batch([(A_items[i][1], f"closed anchor {A_items[i][0]['id']}", None) for i in idx], tfr, vc[0])): A_lift[i] = res
+    for i_, (L_, P2) in enumerate(A_items):
+        c, err = A_lift[i_] if i_ in A_lift else lift(P2, 1, f"closed anchor {L_['id']}", tfr, vc[0]); moves.append(dict(stage="A", decision="anchor", id=L_["id"], lift_err_px=round(err, 2)))
         if err < GATE: c["own"] = "f531" if ONLYF else f"closed {ref}"; C.append(c); clump_of.append(len(clump_of))
     log(f"A: {len(C)} closed-stack anchors lifted (gate {GATE} px)")
     if SMOKE and C:
