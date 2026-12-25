@@ -1,7 +1,7 @@
 """Step 1c: trace every image (stacks T / H1 / H2, synthetic S0..): Steger at 2 scales -> joint blurred-bar ribbon fit -> births on the
 residual (2 rounds) -> trace_<tag>.npz. usage: gc_trace.py <tag> ... ; tag = T, H1, H2, or S<k> (synthetic, built by gc_synth.py)"""
 from gc_common import *
-import pickle, mc2_gpu; mc2_gpu.acquire("goal95 trace")
+import pickle, mc2_gpu; (None if mc2_gpu._held else mc2_gpu.acquire("goal95 trace"))
 import torch, gc_steger as ST, gc_ribbon as RB, gc_link as LK
 SC=(1.5,2.2,3.)
 def lammax(I): return np.max([ST.ridge(I,s)["lam"] for s in SC],0)

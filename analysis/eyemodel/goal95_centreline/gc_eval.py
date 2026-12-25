@@ -9,6 +9,7 @@ if __name__=="__main__":
         nm,p=a.split("=",1); px=model_px(p)
         for t in ("H1","H2"):
             ok,al=traces(t); R=score(ok,px); s=O[f"{nm} | {t}"]=summary(R); show(f"{nm} | {t}",s); Q=[summary(score(ok,shifted(px,dx))) for dx in (-85,-55,55,85)]; s=O[f"{nm} | {t} chance"]={k:(None if Q[0][k] is None else round(float(np.mean([q[k] for q in Q if q[k] is not None])),3)) for k in Q[0]}; show("   chance",s)
+            R2=[q for q,c in zip(R,ok) if c["alpha"]>=.15]; s=O[f"{nm} | {t} lash-evidence"]=summary(R2); show("   lash evidence only",s)
             for th,f in dict(temporal=lambda x:x<DA.CX531_PIC-250,central=lambda x:abs(x-DA.CX531_PIC)<=250,nasal=lambda x:x>DA.CX531_PIC+250).items():
                 r=[q for q,c in zip(R,ok) if f(c["P"][:,0].mean())]
                 if r: s=O[f"{nm} | {t} {th}"]=summary(r); show("   "+th,s)

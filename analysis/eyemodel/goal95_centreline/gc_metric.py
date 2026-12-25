@@ -32,6 +32,10 @@ def traces(tag):
             m=pp&(own[k]==j)
             if m.sum()>=20 and near[m].std()<=1.5: c["pair"]=int(j)
         c["ok"]=c["len"]>=20 and c["med"]>=4 and not c["hug"]; out.append(c)
+    af=OUT+"alpha_mean.npy"
+    if real and os.path.exists(af):                          # AMENDMENT 2026-12-25 (before any refit was scored): lash evidence = median frozen-LashNet alpha >= .15 (skin texture has none); reported NEXT TO the preregistered set
+        A=np.load(af)
+        for c in out: c["alpha"]=float(np.median(cv2.remap(A,c["P"][None,:,0].astype(np.float32),c["P"][None,:,1].astype(np.float32),1)))
     return [c for c in out if c["ok"]],out
 def score(real,other):
     """other: list of (m,2) polylines. Per real curve the ONE curve with the smallest mean distance over the whole trace, uncapped"""
