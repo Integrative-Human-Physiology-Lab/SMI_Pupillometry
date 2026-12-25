@@ -48,6 +48,7 @@ def main(name, ans, frames, pilot=False, kit=None):
     for a, b in M["trained_frames"]:
         bad = [g for g in st if a - 60 - FR.HALF <= g <= b + 60 + FR.HALF]
         if bad: raise SystemExit(f"test frames {bad} lie within 60 frames of training frames {a}-{b}: refused")
+    if any(banned(g) for g in st): raise SystemExit("a test frame lies in a banned range")
     miss = [g for g in st if str(g) not in M["frames"]]; print("test frames without model answers (reported):", miss)
     V = FR.clips(list(st)); cur = {g: [] for g in st}; lab = {g: [] for g in st}; dom = {g: np.array(M["frames"][str(g)]["domain"], float) for g in st if g not in miss}; san = sanity_cols()
     for q in M["answers"]:

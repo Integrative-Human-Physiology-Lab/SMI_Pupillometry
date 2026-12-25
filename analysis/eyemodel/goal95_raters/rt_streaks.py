@@ -28,6 +28,7 @@ def real(src=SRC):
         if not I.inside(P): bad.append("at the picture edge")
         if R1.glare(im, P): bad.append("on a highlight")
         if near_share(P, san, 12, 60) > .12: bad.append("is a sanity feature")
+        if banned(g): bad.append("in a banned frame range")
         if op[g] < .3: bad.append("lid (nearly) closed")
         if y is None: o["refused"] = bad + ["no lid line in the clip"]; continue
         if np.median(P[:, 1] - y[P[:, 0].astype(int)]) < 5: bad.append("not on the eye")

@@ -14,6 +14,7 @@ def ranges():
     for k, v in json.load(open(G95 + "closed/FRAMES_USED.json")).items():
         if isinstance(v, list): R += [(g, g, "closed " + k) for g in v]
     R += [(g, g, "mc2 motion background") for g in flat(json.load(open(MC2)))]
+    R += [(a, b, "banned") for a, b in BANNED]
     p = G95 + "physics/FRAMES_DECLARED.json"; have = os.path.exists(p)          # a sample = mean of the steady frames within +-6
     if have:
         d = json.load(open(p)); so = d["odd_block_frames_scored_only"]; P = [(g, "physics scored, variants compared: " + k) for k in ("light_solve", "patch") for g in so[k]]

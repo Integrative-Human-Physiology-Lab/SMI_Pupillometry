@@ -14,7 +14,7 @@ def main():
     ok = z & far & (g // 9000 % 2 == 1) & (g > 40) & (g < len(op) - 40) & (np.abs(g - FR.N0) > 40) & (ma(op, 25) - mi(op, 25) >= .3) & (mi(op, 25) >= .1) & (op > .45); c = [int(x) for x in np.random.default_rng(9300).permutation(np.where(ok)[0])]
     M = PD.margins(c); k = []
     for x in c:
-        if M.get(x) is not None and all(abs(x - h) >= 30 for h in k) and len(k) < 110: k.append(x)
+        if M.get(x) is not None and not banned(x) and all(abs(x - h) >= 30 for h in k) and len(k) < 110: k.append(x)
     print("clips to decode", len(k), flush=True); V = FR.clips(k); bg = []; mv = []
     for x in k:
         F = [V[x + d] for d in range(-FR.HALF, FR.HALF + 1)]; a = FR.HALF; eye = MO.eye_motion(F, a, M[x], 0); lid = MO.lid_motion(F, a, M[x], 900, 0); q = sorted(set(eye) & set(lid)); m = MO.rng2([lid[i] - eye[i] for i in q]); mv.append((len(q), m))

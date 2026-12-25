@@ -23,7 +23,7 @@ def arc(P):
 def data():
     global D
     if D is None:
-        D = pickle.load(open(WORK + "plant.pkl", "rb")); S = D["S"]; hair = []
+        D = pickle.load(open(WORK + "plant.pkl", "rb")); S = D["S"]; hair = []; D["bg"] = [b for b in D["bg"] if not banned(b[0])]
         for P in S["shapes"]:
             Q = arc(P)
             if Q is not None: hair.append(Q)

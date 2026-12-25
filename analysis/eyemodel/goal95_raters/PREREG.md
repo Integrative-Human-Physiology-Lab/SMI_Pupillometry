@@ -153,3 +153,7 @@ and tested at 5 % / 3 (lower bound at 98.3 %) as a second line.
     excluded". "A lash, not a shadow" needs no planted shadow called lash. The rate is reported next to every verdict.
   - The streaks share a scene and a light, so their verdicts are not independent and are not multiplied. The round does not say which lash or which light made a shadow.
     Analysed once; no second try on the same streaks and frames.
+- 2026-12-25 (m), before any model answer: **closure C3 (one contiguous stretch of 177 frames in an odd block) is out of every rater round,** because the closed-lid job scored and looked at frames in it. Checked
+  against all frames the model jobs declare today, with the usual margin (72 frames, so that whole clips stay > 60 away): **no frame of the round 1 or round 2 list is affected, so none was replaced;** the lists stay
+  as in (i). Five of 66 background clips for planted items lay in C3; they are removed for round 1, and every builder now refuses the range. Eight of the 88 items of round 0b
+  had been planted on C3 clips. That round is finished and stays as reported: its truth was planted and no model answer was involved. Rounds 0c and s1 used no C3 clip.

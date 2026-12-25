@@ -2,6 +2,8 @@
 import os, json, numpy as np, cv2
 cv2.setNumThreads(1)
 ROOT = "D:/Komisaruk_Lab/Iris Study/LASH_MATCH/goal95/raters/"; KEYDIR = ROOT + "_key_DO_NOT_GIVE/"; W, H = 1451, 1080
+BANNED = [(66520, 66696)]          # closure C3: the closed-lid job scored and looked at it; in no rater round (PREREG 9 m)
+def banned(g, half=12): return any(a - half <= g <= b + half for a, b in BANNED)      # any frame of the clip
 GAIN = 1.4            # one fixed display gain for every sheet
 COL = {"yellow": (0, 230, 255), "cyan": (255, 230, 0)}
 
