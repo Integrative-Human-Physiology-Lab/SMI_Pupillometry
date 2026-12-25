@@ -1,0 +1,31 @@
+"""Final streak traces + edges at f531, visibility over lid openings (even blocks of the hour) -> streaks_f531.json, REVIEW/9c_streaks_f531.png.
+Guides (picture px) were placed by eye (Claude) on the raw f531 x7 view; each trace is then the darkest smooth ridge within 7 px of its guide."""
+from px_streaks import *
+G = {"A": [(1074, 376), (1071, 383), (1062, 404)], "B": [(1053, 385), (1046, 405), (1040, 425), (1031, 440)], "C": [(1039, 350), (1029, 370), (1017, 392), (1009, 412), (1006, 424)], "D": [(1001, 345), (995, 370), (987, 388), (975, 402)]}
+def dens(p, st=2.): p = np.array(p, float); s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]; u = np.arange(0, s[-1] + .1, st); return np.stack([np.interp(u, s, p[:, k]) for k in (0, 1)], 1)
+def normals(p): t = np.gradient(p, axis=0); t /= np.linalg.norm(t, axis=1, keepdims=True); return np.stack([t[:, 1], -t[:, 0]], 1)
+def across(img, p, w=16, **k): n = normals(p); o = np.arange(-w, w + .1, 1.); return clean(sample(img, p[:, None] + o[None, :, None] * n[:, None], **k)), o, n
+def ridge(img, p, half=7, sm=3, lam=.02, sign=1, **k):
+    P, o, n = across(img, p, **k); w = np.isfinite(P).astype(np.float32); q = cv2.GaussianBlur(np.nan_to_num(P).astype(np.float32), (0, 0), sigmaX=1.2, sigmaY=sm) / np.maximum(cv2.GaussianBlur(w, (0, 0), sigmaX=1.2, sigmaY=sm), 1e-2); C = (q if sign == 1 else np.gradient(q, axis=1) * sign / 2 * 4)[:, np.abs(o) <= half]; oo = o[np.abs(o) <= half]; V = C[0]; K = lam * (oo[:, None] - oo[None]) ** 2; B = []
+    for i in range(1, len(C)): r = V[None] - K; b = r.argmax(1); B.append(b); V = C[i] + r.max(1)
+    j = [int(V.argmax())]; [j.append(int(b[j[-1]])) for b in B[::-1]]; d = cv2.GaussianBlur(oo[np.array(j[::-1])].astype(np.float32)[:, None], (0, 0), 3)[:, 0]; return p + d[:, None] * n
+def contrast(img, p, gap=11, **k): P, o, _ = across(img, p, 14, **k); c = np.nanmean(P[:, np.abs(o) <= 2], 1) - np.nanmean(P[:, (np.abs(np.abs(o) - gap) <= 2)], 1); return c
+if __name__ == "__main__":
+    D = raw_dark(); T = {k: ridge(D, dens(v)) for k, v in G.items()}
+    E = {"edge_nasal": ([(1088, 384), (1068, 412), (1048, 438)], 1), "edge_temporal": ([(989, 345), (984, 368), (970, 390)], 1), "edge_lower": ([(962, 402), (985, 425), (1012, 442), (1034, 447)], 1)}; ED = {}
+    for k, (g, _) in E.items():                                # steepest dark -> light step within 9 px
+        p = dens(g, 3.); P, o, n = across(D, p, 18); q = cv2.GaussianBlur(np.nan_to_num(P, nan=np.nanmedian(P)).astype(np.float32), (0, 0), sigmaX=3, sigmaY=3); gr = np.gradient(q, axis=1); sg = np.sign(np.median(gr[:, np.abs(o) < 9].sum(1))); jj = np.abs(o) <= 9; d = o[jj][(gr[:, jj] * sg).argmax(1)]; d = cv2.GaussianBlur(cv2.medianBlur(d.astype(np.float32)[:, None], 5), (0, 0), 3)[:, 0]; ED[k] = p + d[:, None] * n
+    # follow over lid opening: group shift by best mean contrast, then each streak's own +-6 px
+    R = np.load(DAT + "edges.npz")["R"]; R = R[(R[:, 14] > .75) & (R[:, 3] > .5)]; vis = {k: [] for k in T}; info = []
+    for j, a in enumerate(z["a"]):
+        q = np.abs(R[:, 1] - a) < 1.2; root = np.median(R[q, 4:6], 0) if q.any() else np.array([np.nan] * 2); cor = np.median(R[q, 6:8], 0) if q.any() else np.array([np.nan] * 2); c0 = np.median(R[np.abs(R[:, 1]) < .7, 6:8], 0); pr = cor - c0; best = (-9,)
+        for dy in range(-14, 15, 2):
+            for dx in range(-14, 15, 2):
+                s = pr + (dx, dy); v = np.nanmean([np.nanmean(contrast(z["M"][j], T[k] + s, x0_=x0, y0_=y0, st=2)) for k in "BCD"]); best = max(best, (v, *s))
+        nul = [np.nanmean([np.nanmean(contrast(z["M"][j], T[k] + np.array(best[1:]) + (u, 0), x0_=x0, y0_=y0, st=2)) for k in "BCD"]) for u in (-17, 17)]; info.append(dict(opening_deg=round(float(a), 2), lid_shift_px=[round(float(v), 1) for v in root], patch_corner_shift_px=[round(float(v), 1) for v in pr], streak_shift_px=[round(float(v), 1) for v in best[1:]], group_contrast=round(float(best[0]), 3))); print(info[-1], "beside the streaks", np.round(nul, 3))
+        for k in T: c = float(np.nanmean(contrast(z["M"][j], T[k] + np.array(best[1:]), x0_=x0, y0_=y0, st=2))); vis[k].append(dict(opening_deg=round(float(a), 2), contrast=round(c, 3), visible=bool(c > .05)))
+    raw = lambda p: [[round(float(x) + 235, 1), round(float(y), 1)] for x, y in p]; J = dict(frame=48686, coordinates="raw full-frame px (picture x + 235)", order="A nasal -> D temporal (image right = nasal)", note="FOUR streaks, not 5-6: B, C, D are clear in raw f531 and in the hour mean; A is DOUBTFUL: a dark band just inside the nasal edge, it may be the edge itself or part of B. contrast = -log luminance on the streak minus 11 px beside it. Traces: darkest smooth ridge within 7 px of guides placed by Claude; not used: any traced lash. visible = contrast > 0.05 in the mean map of even 5-minute blocks after the best group shift within 14 px of the patch corner (this search favours finding something: beside the streaks it gives up to 0.02).", streaks={k: dict(points=raw(p), contrast=round(float(np.nanmean(contrast(D, p))), 3), contrast_along=[None if not np.isfinite(v) else round(float(v), 3) for v in contrast(D, p)], strength="doubtful" if k == "A" else "clear", lid_heights=vis[k]) for k, p in T.items()}, edges={k: dict(points=raw(p)) for k, p in ED.items()}, lid_heights=info); json.dump(J, open(OUT + "streaks_f531.json", "w"), indent=1); print({k: (v["contrast"], [q["contrast"] for q in v["lid_heights"]]) for k, v in J["streaks"].items()})
+    Z = 7; bx = (930, 318, 172, 145); c = im[bx[1]:bx[1] + bx[3], bx[0]:bx[0] + bx[2]].astype(np.float32); lo, hi = np.percentile(c[40:110, 20:130], [1, 98]); A = cv2.cvtColor(u8(cv2.resize((c - lo) / (hi - lo) * 235 + 5, None, fx=Z, fy=Z, interpolation=cv2.INTER_CUBIC)), cv2.COLOR_GRAY2BGR); B = A.copy()
+    for (k, p), col in zip(T.items(), ((0, 220, 255), (0, 200, 0), (0, 0, 255), (255, 120, 0))): cv2.polylines(B, [np.int32((p - bx[:2]) * Z)], False, col, 2); cv2.putText(B, k, tuple(int(v) for v in (p[-1] - bx[:2]) * Z + (6, 20)), 0, .9, col, 2)
+    for p in ED.values(): cv2.polylines(B, [np.int32((p - bx[:2]) * Z)], False, (255, 0, 255), 1)
+    cv2.imwrite(REV + "9c_streaks_f531.png", np.concatenate([A, B], 1))
