@@ -7,16 +7,7 @@ for a,b in (("H1","T"),("H2","T"),("H2","H1")):
     if a in A and b in A:
         oth=[c["P"] for c in A[b][1]]; s=O[f"repeat {a} vs {b}"]=summary(score(A[a][0],oth)); show(f"REPEAT {a} vs {b}",s)
         Q=[summary(score(A[a][0],shifted(oth,dx))) for dx in (-120,-85,-55,-25,25,55,85,120)]; s=O[f"chance {a} vs {b}"]={k:(None if Q[0][k] is None else round(float(np.mean([q[k] for q in Q if q[k] is not None])),3)) for k in Q[0]}; show(f"  CHANCE (shifted {b})",s)
-def visruns(q,v,m,lo=.10):
-    """visible (own opacity >= lo), in-mask runs of a truth strand, >= 20 px"""
-    P=resample(q); d=np.r_[0,np.cumsum(np.linalg.norm(np.diff(q,axis=0),axis=1))]; o=np.interp(np.linspace(0,d[-1],len(P)),d,v); k=np.round(P).astype(int); ok=(o>=lo)&(k[:,0]>=2)&(k[:,0]<m.shape[1]-2)&(k[:,1]>=2)&(k[:,1]<m.shape[0]-2); ok[ok]=m[k[ok,1],k[ok,0]]; out=[]; i=0; ok=cv2.morphologyEx(ok.astype(np.uint8)[None],cv2.MORPH_CLOSE,np.ones((1,9),np.uint8))[0]>0
-    while i<len(P):
-        if not ok[i]: i+=1; continue
-        j=i
-        while j<len(P) and ok[j]: j+=1
-        if j-i>=20: out.append(P[i:j])
-        i=j
-    return out
+from gc_floor_runs import visruns
 V=np.load(OUT+"synth_vis.npz")
 for t in ("S0","S1","S2","P0","P1"):
     if not have(t): continue
