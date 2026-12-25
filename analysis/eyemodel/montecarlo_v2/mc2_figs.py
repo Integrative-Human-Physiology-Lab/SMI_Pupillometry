@@ -422,6 +422,9 @@ def step3(sub="main"):
             f"closed rms (train | held): no lashes {S['no_lashes_closed']['closed_train']:.2f} | {S['no_lashes_closed']['closed_held']:.2f};  closed fit {S['A_closed_fit']['closed_train']:.2f} | {S['A_closed_fit']['closed_held']:.2f};  after joint {S['C_joint_closed']['closed_train']:.2f} | {S['C_joint_closed']['closed_held']:.2f}",
             f"f531 rms T / C / N (f531 | held-out mean): no lashes {fmt(S['no_lashes_f531']['f531'])} | {fmt(list(np.mean(S['no_lashes_f531']['held'], 0)))};  carried {fmt(S['B_carried_to_f531']['f531'])} | {fmt(list(np.mean(S['B_carried_to_f531']['held'], 0)))};  joint {fmt(S['C_joint_f531']['f531'])} | {fmt(list(np.mean(S['C_joint_f531']['held'], 0)))}",
             f"clumps {J['n_clumps']}, strands {J['n_strands']}; births: {J['moves_summary']}; deaths {J.get('deaths', '-')}; anchors lifted {J['anchors']}"]
+    if J.get("rootband"):
+        rb = J["rootband"]; head.insert(2, f"fit5: closed views scored ONLY in a {rb['mm']} mm band ({rb['band_px']} px) around the posed root curve (closed tips are contact-deflected); free shapes from f531; "
+                                           f"row 1 residual shown inside that band only; anchors: {J['anchors']} lifted, judged like every strand")
     sfx = "" if sub == "main" else f"_{sub}"
     cv2.imwrite(REV + f"M_step3_closure_to_f531{sfx}.png", label(vstack_pad([r1, r2, r3]), head)); cv2.imwrite(REV + f"M_step3_x4{sfx}.png", label(vstack_pad(zr), head[:3]))
     print(json.dumps(S, indent=1))
