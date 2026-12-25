@@ -86,3 +86,17 @@ and tested at 5 % / 3 (lower bound at 98.3 %) as a second line.
   lowest polynomial within 1 px (was always cubic). (c) Analysis bug fixed, found with simulated raters: only computer-made items count as
   known truth; type usability comes from round 0 as section 5 says. (d) Round 1 has 43 test frames, not 48: only 11 closed ones exist in its minutes. (e) Decoys may not
   cross highlights.
+- 2026-12-25 (f), before any model answer on a test frame: **test frames redrawn.** The model jobs declared odd-block frames they had fitted, tuned on,
+  compared variants on, or looked at (centreline, closed, physics; plus the mc2 motion background). All of them +-60 frames (clip included) are out:
+  65 % of the reserve. Drawn frames that fell inside were replaced by the next allowed frames of the same seeded order; the others stay.
+  Not enough separate clips are left in some strata. Frames drawn now (open / partly lowered / closed): round 1: 9 / 16 / 4, round 2: 3 / 16 / 14,
+  round 3: 9 / 16 / 10. Old lists are kept in the key folder. The per-state results of rounds with < 8 frames in a state are descriptive only.
+- 2026-12-25 (g), after round 0 was analysed (10 of 10 raters; all gates passed: lash 120/120, shadow 102/120, surface 66/80, nothing 80/80, near 40/40), before any
+  model answer: **round 0 was too easy** (sparse scenes, clean dark lashes) and no longer decides which types are usable. **Round 0b does**, with the
+  same size, gates and analysis and 10 new raters. Its items are planted into real clips, in the dense fringe: a lash with a real lash's shape, depth, width and
+  spacing, moving with the lid; a soft shadow cast by a real lash of the frame, multiplied into the real pixels; a crease or an eye line; and lines where
+  the untouched frame shows no darker line. Depth and width are drawn from lines measured on the background frames (lash: contrast 4-15 grey, sigma 2.7-4.2 px;
+  streaks: 3-15 grey, sigma 6.6-13.8 px; 10th-90th percentile). Every planted line must be darker than both flanks in every third, with the gain coming from
+  the plant, not on a brightness step. Backgrounds are frames the model jobs had already used, so no test frame is spent. The known items of round 1 are
+  made the same way. Limits: lines below the visibility rule are not tested; "nothing" means no visible line, since the truth of a real frame is unknown; planted
+  lines carry slightly less compression noise than the frame; the shadow's light direction is random, because the physics job could not fix it.

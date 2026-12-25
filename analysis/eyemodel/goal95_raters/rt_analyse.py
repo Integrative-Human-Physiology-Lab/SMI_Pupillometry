@@ -9,7 +9,7 @@ def load(name, adir=None, early=False):
     K = json.load(open(f"{KEYDIR}{name}/key.json")); raters = sorted({v["rater"] for v in K["views"]}); uids = sorted(K["items"]); ix = {u: i for i, u in enumerate(uids)}; A = np.full((len(raters), len(uids), 2), -1); F = np.full(A.shape, "", object); bad = {}
     C = np.full(A.shape, np.nan)
     for r, rid in enumerate(raters):
-        p = f"{adir or ROOT + name + '/rater_kit'}/{rid}/answers.csv"; q = {x["item"].strip(): x for x in csv.DictReader(open(p, encoding="utf-8-sig"))}; V = [v for v in K["views"] if v["rater"] == rid]; n = 0
+        p = f"{adir or K.get('kit') or ROOT + name + '/rater_kit'}/{rid}/answers.csv"; q = {x["item"].strip(): x for x in csv.DictReader(open(p, encoding="utf-8-sig"))}; V = [v for v in K["views"] if v["rater"] == rid]; n = 0
         for v in V:
             x = q.get(v["item"], {}); a = (x.get("identity") or "").strip().lower()
             if a not in ID: n += 1; continue
@@ -36,8 +36,8 @@ def main(name, adir=None, early=False):
     R = dict(round=name, raters=f"{len(raters)} independent AI raters", incomplete=bad, excluded=[], INTERIM=bool(early and bad)); a0 = A[:, :, 0]
     kn = np.array([i["known"] for i in It]); r0 = kn.all(); acc = np.array([1 if r0 else np.mean([a0[r, i] == TRUE.index(cls[i][6:]) for i in np.where(kn & (a0[r] >= 0))[0]]) for r in range(len(raters))])
     keep = acc * 8 >= 5 - 1e-6; R["excluded"] = [r for r, k in zip(raters, keep) if not k]
-    R["known_truth"], R["confusion"] = known(cls, It, A, F, forms, clu); KT = R["known_truth"]; p0 = ROOT + "round0/RESULTS.json"
-    if not r0 and os.path.exists(p0): KT = json.load(open(p0))["known_truth"]; R["usable_types_from"] = "round 0"
+    R["known_truth"], R["confusion"] = known(cls, It, A, F, forms, clu); KT = R["known_truth"]; p0 = ROOT + "round0b/RESULTS.json"
+    if not r0 and os.path.exists(p0): KT = json.load(open(p0))["known_truth"]; R["usable_types_from"] = "round 0b (planted into real frames)"
     g = {k: v.get("usable") or v.get("usable_if_contrast>=5") for k, v in KT.items()}
     rp = A[:, :, 1] >= 0; R["repeats_same_answer"] = round(float((A[:, :, 0] == A[:, :, 1])[rp].mean()), 3); R["accuracy_per_rater"] = {r: round(float(np.nanmean([a0[i, j] == TRUE.index(cls[j].replace("known_", "")) if cls[j].replace("known_", "") != "near" else (a0[i, j] == 3 or F[i, j, 0] == "no") for j in np.where(kn & (a0[i] >= 0))[0]])), 3) for i, r in enumerate(raters)}
     if r0:
@@ -61,6 +61,6 @@ def main(name, adir=None, early=False):
             q = {}; [q.setdefault(i["stratum"], (i["stratum_size"], []))[1].append(x) for i, x in zip(It, s) if i["cls"] == c and np.isfinite(x)]; w = sum(n for n, _ in q.values()); return round(sum(n * np.mean(x) for n, x in q.values()) / w, 3) if w else None
         rd = np.array(list(K["ridge_counts"].values())); R["weighted_to_all_calls"] = {c: weighted(c) for c in ("lash", "shadow", "undetermined", "miss")}; R["ridge_lines"] = dict(all=int(rd[:, 0].sum()), without_model_curve=int(rd[:, 1].sum())); R["frames_without_answers"] = K["frames_without_answers"]
         P = o["P1_lash_or_not"]; ok = g.get("lash") and g.get("nothing") and P["judgeable"] and P["passed"] and o["decoy_gate"]["passed"]; R["judged"] = "lash calls, no-lash calls" + (", shadow calls" if g.get("shadow") else "; NOT the shadow calls (raters fail on known shadows)"); R["VERDICT"] = "independent AI raters agree with the model" if ok else "the raters cannot judge the model" if not (g.get("lash") and g.get("nothing") and P["judgeable"]) else "failed" if P["upper90"] < -.10 else "not shown"
-    json.dump(R, open(f"{adir or ROOT + name}/RESULTS.json", "w"), indent=1, default=str); return R
+    out = adir if adir and "_work/sim" in adir else ROOT + name; os.makedirs(out, exist_ok=True); json.dump(R, open(out + "/RESULTS.json", "w"), indent=1, default=str); return R
 if __name__ == "__main__":
     a = sys.argv; print(json.dumps(main(a[1], a[a.index("--answers") + 1] if "--answers" in a else None, "--early" in a), indent=1, default=str))

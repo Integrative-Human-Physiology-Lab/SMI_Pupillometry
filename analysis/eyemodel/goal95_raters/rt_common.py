@@ -34,14 +34,14 @@ def near_share(P, curves, dist, deg):
     return float(hit.mean())
 def line_contrast(im, P, off=9):
     """darkness of the line against both flanks, grey (label-free)"""
-    P = resample(P, 2.0); T = tang(P); N = np.c_[-T[:, 1], T[:, 0]]; g = cv2.GaussianBlur(im.astype(np.float32), (0, 0), 1.0)
+    P = resample(P, 2.0); T = tang(P); N = np.c_[-T[:, 1], T[:, 0]]; m = int(off) + 12; x0, y0 = np.maximum(P.min(0).astype(int) - m, 0); x1, y1 = P.max(0).astype(int) + m; g = cv2.GaussianBlur(im[y0:y1, x0:x1].astype(np.float32), (0, 0), 1.0); P = P - (x0, y0)
     f = lambda Q: cv2.remap(g, Q[:, 0].astype(np.float32)[None], Q[:, 1].astype(np.float32)[None], cv2.INTER_LINEAR)[0]
     c = np.min([f(P + k * N) for k in (-1, 0, 1)], 0); return float(np.median(np.minimum(f(P + off * N), f(P - off * N)) - c))
 
-def track(F, a, P, max_step=25):
+def track(F, a, P, max_step=25, bands=(-5, -2, 0, 2, 5)):
     """Follow the marked line through the frames F (list of uint8) from anchor a by the IMAGE motion around it: Lucas-Kanade on points on the line
     and beside it, one similarity per step. It knows neither the label nor any model: it is the same for every item. -> {index: polyline}"""
-    out = {a: P}; T = tang(P); N = np.c_[-T[:, 1], T[:, 0]]; base = np.vstack([P[::2] + k * N[::2] for k in (-5, -2, 0, 2, 5)])
+    out = {a: P}; T = tang(P); N = np.c_[-T[:, 1], T[:, 0]]; base = np.vstack([P[::2] + k * N[::2] for k in bands])
     lk = dict(winSize=(21, 21), maxLevel=3, criteria=(3, 30, .01))
     for sgn in (1, -1):
         Q, L, i = base.astype(np.float32), P.copy(), a

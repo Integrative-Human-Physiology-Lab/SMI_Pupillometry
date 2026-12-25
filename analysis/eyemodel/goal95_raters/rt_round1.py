@@ -1,5 +1,5 @@
 """Round k >= 1: real held-out clips with the model's answers, decoys, misses and known-truth items (PREREG sections 2-4).
-usage: rt_round1.py <round name> <answers.json> <frames.json> [--pilot]
+usage: rt_round1.py <round name> <answers.json> <frames.json> [--pilot] [--kit D:/neutral/path/]
 answers.json: {"model": name, "model_sha256": hash of the frozen model, "coords": "picture px = full px - 235, x right, y down",
  "trained_frames": [[g0, g1], ...]  every frame any fit or tuning step has used,
  "frames": {"<g>": {"domain": [[x, y], ...]}}  polygon inside which the model claims to be complete (needed for misses and decoys),
@@ -16,14 +16,14 @@ def sanity_cols():
         for k, v in f.items():
             if k.startswith("polyline"): v = np.array(v); out.append((v[:, 0].min() - 40, v[:, 0].max() + 40, v[:, 1].min() - 150, v[:, 1].max() + 150))
     return out
-def ridges(im, dom):
+def ridges(im, dom, minlen=38, pct=88):
     """plain dark-ridge lines (Hessian at 2 and 3 px), traced both ways from the strongest pixels; knows no model"""
     g = im.astype(np.float32); R = np.zeros_like(g); A = np.zeros_like(g)
     for s in (2.0, 3.0):
         b = cv2.GaussianBlur(g, (0, 0), s); xx, yy, xy = (cv2.Sobel(b, cv2.CV_32F, *o, ksize=3) for o in ((2, 0), (0, 2), (1, 1))); d = np.sqrt((xx - yy)**2 / 4 + xy**2); l = ((xx + yy) / 2 + d) * s * s; a = .5 * np.arctan2(2 * xy, xx - yy) + np.pi / 2; m = l > R; R[m] = l[m]; A[m] = a[m]
-    m = np.zeros(g.shape, np.uint8); cv2.fillPoly(m, [np.round(dom).astype(np.int32)], 1); R[m == 0] = 0; th_ = cv2.morphologyEx(im, cv2.MORPH_TOPHAT, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))); bright = cv2.dilate(((im > 215) | (th_ > 22)).astype(np.uint8), np.ones((11, 11), np.uint8)); R[bright > 0] = 0; th = np.percentile(R[(m > 0) & (bright == 0)], 88); used = np.zeros(g.shape, bool); out = []
+    m = np.zeros(g.shape, np.uint8); cv2.fillPoly(m, [np.round(dom).astype(np.int32)], 1); R[m == 0] = 0; th_ = cv2.morphologyEx(im, cv2.MORPH_TOPHAT, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))); bright = cv2.dilate(((im > 215) | (th_ > 22)).astype(np.uint8), np.ones((11, 11), np.uint8)); R[bright > 0] = 0; th = np.percentile(R[(m > 0) & (bright == 0)], pct); used = np.zeros(g.shape, np.uint8); out = []
     ys, xs = np.where(R > max(th, 1e-3)); o = np.argsort(-R[ys, xs])
-    for y, x in zip(ys[o][:20000:3], xs[o][:20000:3]):
+    for y, x in zip(ys[o][:20000 if pct > 80 else 90000:3], xs[o][:20000 if pct > 80 else 90000:3]):
         if used[y, x]: continue
         arms = []
         for sg in (0, np.pi):
@@ -36,14 +36,14 @@ def ridges(im, dom):
                 a = .5 * a + .5 * b; p = p + [np.cos(a), np.sin(a)]
             arms.append(L)
         P = np.array(arms[1][::-1] + arms[0][1:]) if len(arms[1]) + len(arms[0]) > 3 else np.zeros((0, 2))
-        if len(P) > 5: t = np.zeros(g.shape, np.uint8); cv2.polylines(t, [np.round(P).astype(np.int32)], False, 1, 9); used |= t > 0
-        if len(P) >= 38 and dark(im, P): out.append(P)
+        if len(P) > 5: cv2.polylines(used, [np.round(P).astype(np.int32)], False, 1, 9)
+        if len(P) >= minlen and dark(im, P): out.append(P)
     return out
 def dark(im, P):
     """every third of the line is darker than BOTH flanks"""
     c = [line_contrast(im, h) for h in np.array_split(smooth(P), 3)]; return min(c) >= 1.5 and np.median(c) >= 2.5
 def glare(im, P): q = np.round(resample(P)).astype(int); return (cv2.dilate(im, np.ones((7, 7), np.uint8))[q[:, 1], q[:, 0]] > 215).mean() > .05
-def main(name, ans, frames, pilot=False):
+def main(name, ans, frames, pilot=False, kit=None):
     M = json.load(open(ans)); FL = json.load(open(frames)); st = {f["frame"]: f["state"] for f in FL["frames"]}; rng = np.random.default_rng(20261225 + sum(map(ord, name))); forms, per, perf, rep = (1, {k: 2 for k in PER}, 1, 2) if pilot else (FORMS, PER, PERF, REP)
     for a, b in M["trained_frames"]:
         bad = [g for g in st if a - 60 - FR.HALF <= g <= b + 60 + FR.HALF]
@@ -98,8 +98,9 @@ def main(name, ans, frames, pilot=False):
             n += add(g, P, "decoy", dict(kind=kind, source=str(a["id"])), 8)
         print("decoy", kind, "wanted", per[kind] * forms, "got", n)
     print("refused:", {f"{a}/{b}": v for (a, b), v in rej.items()})
-    k = forms // 2 or 1; kn = I.known({("lash", 0): k, ("lash", 1): k, ("lash", 2): 2 * k if forms > 1 else 0, ("shadow", 0): 2 * k, ("shadow", 1): 2 * k, ("surface", 0): 2 * k, ("surface", 1): 2 * k, ("nothing", "shifted"): 2 * k, ("nothing", "foreign"): 2 * k}, 800000 + 1000 * sum(map(ord, name)), per_clip=2)
+    import rt_plant as PL; k = forms; kn, left = PL.known({("lash", ""): 2 * k, ("shadow", ""): 2 * k, ("surface", "crease"): k, ("surface", "globe"): k, ("nothing", "along"): k, ("nothing", "across"): k}, 800000 + 1000 * sum(map(ord, name)))
+    for it in kn: it.pop("bin")
     for it in kn: it["cls"] = "known_" + it["cls"]
     items = I.deal(items + kn, forms, rng); ex = {it["cls"]: it for it in I.known({("lash", 1): 1, ("shadow", 1): 1, ("surface", 1): 1, ("nothing", "shifted"): 1}, 700000, per_clip=1)}
-    K.build(name, items, forms, perf, rep, ex, 20261225, dict(note="real held-out clips + known items", answers_sha256=K.sha(ans), frames_sha256=K.sha(frames), model=M["model"], model_sha256=M.get("model_sha256"), frames_without_answers=miss, ridge_counts={str(g): v for g, v in cnt.items()}, refused={f"{a}/{b}": v for (a, b), v in rej.items()}))
-if __name__ == "__main__": main(*sys.argv[1:4], pilot="--pilot" in sys.argv)
+    K.build(name, items, forms, perf, rep, ex, 20261225, dict(note="real held-out clips + known items", answers_sha256=K.sha(ans), frames_sha256=K.sha(frames), model=M["model"], model_sha256=M.get("model_sha256"), frames_without_answers=miss, ridge_counts={str(g): v for g, v in cnt.items()}, refused={f"{a}/{b}": v for (a, b), v in rej.items()}), kit=kit)
+if __name__ == "__main__": main(*sys.argv[1:4], pilot="--pilot" in sys.argv, kit=sys.argv[sys.argv.index("--kit") + 1] if "--kit" in sys.argv else None)
