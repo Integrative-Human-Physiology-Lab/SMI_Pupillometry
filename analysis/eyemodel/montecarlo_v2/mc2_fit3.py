@@ -38,6 +38,18 @@ TAU = float(os.environ.get("MC2_TAU", "20")); GATE = 8.0; REF_IT = 60; TALL = DA
 # segment; the free shape comes from f531. The closed views are also cropped to the band's rows (speed; nothing scored is lost).
 # MC2_SMOKE=1: a ~5 min path test (4 + 2 closed frames, 2 closed scoring views, iterations / 10, every birth accepted, the lower half of
 # the keep values killed, one strand moved fully out of every view) -- exercises birth, death, out-of-view, save; numbers meaningless.
+# fit6 (coordinator 2026-12-25 after fit5: 85 of 105 deaths were strands the joint refit walked off their own f531 evidence):
+#   MC2_TETHER_PX > 0: during every joint refit each strand's f531 projection is tethered to its position at acceptance (anchors: after the
+#   first f531 refit), penalty 0.5 sum over its 21 points (|dq| / TETHER_PX)^2;
+#   MC2_SHAPE2=1: total turn of the 3D polyline (sum of joint angles) hinge at 0.36 rad (Kerbiriou), K (turn - 0.36)^2 with K calibrated so a
+#   1 rad turn costs the MEDIAN ACCEPTED GAIN of fit5 (91.4 Huber units -> K = 91.4 / 0.64^2 = 223 per rad^2), and a length prior
+#   0.5 ((L - 7.3) / 1.0)^2 on the model length L (root to tip incl. the hidden root part); both in the refit AND the birth refinement
+#   (replace the v2 marks-based turn hinge).
+TETHER = float(os.environ.get("MC2_TETHER_PX", "0")); SHAPE2 = os.environ.get("MC2_SHAPE2", "0") == "1"; K_TURN = float(os.environ.get("MC2_K_TURN", str(91.4 / 0.64 ** 2)))
+def poly_turn(P):
+    """total turn (rad) of polylines P (..., K, 3): sum of the angles between consecutive segments (differentiable, atan2 form)"""
+    d = P[..., 1:, :] - P[..., :-1, :]; a, b = d[..., 1:, :], d[..., :-1, :]
+    return torch.atan2(torch.cross(a, b, dim=-1).norm(dim=-1) + 1e-12, (a * b).sum(-1)).sum(-1)
 ROOTBAND = float(os.environ.get("MC2_ROOTBAND_MM", "0")); SMOKE = os.environ.get("MC2_SMOKE", "0") == "1"; ITS = 0.1 if SMOKE else 1.0
 def IT(n): return max(3, int(round(n * ITS)))
 DIAG = os.environ.get("MC2_DIAG", "0") == "1"; SHAPE = os.environ.get("MC2_SHAPE", "0") == "1"; BEND = os.environ.get("MC2_BEND", "0") == "1"; NA = int(os.environ.get("MC2_ROUNDS_A", "3")); NC = int(os.environ.get("MC2_ROUNDS_C", "2")); MAXP = int(os.environ.get("MC2_MAXP", "160"))
@@ -67,7 +79,7 @@ def log_inputs():
     for p, e in exp.items():
         h = hashlib.md5(open(p, "rb").read()).hexdigest() if os.path.exists(p) else "MISSING"
         log(f"input {p} md5 {h}" + ("" if e is None else (" OK" if h == e else f" MISMATCH (handoff {e})")))
-    log(f"flags TAG {TAG} TAU {TAU} SHAPE {SHAPE} BEND {BEND} ROUNDS_A {NA} ROUNDS_C {NC} MAXP {MAXP} ROOTBAND_MM {ROOTBAND} SMOKE {SMOKE} LASHNET {ld}")
+    log(f"flags TETHER_PX {TETHER} SHAPE2 {SHAPE2} K_TURN {K_TURN:.1f} TAG {TAG} TAU {TAU} SHAPE {SHAPE} BEND {BEND} ROUNDS_A {NA} ROUNDS_C {NC} MAXP {MAXP} ROOTBAND_MM {ROOTBAND} SMOKE {SMOKE} LASHNET {ld}")
 
 def main():
     log_inputs()
@@ -207,10 +219,17 @@ def main():
                         + ((c["p"][2] - math.log(0.15)) / 0.7) ** 2 * 0.5 + ((torch.sigmoid(c["p"][4]) - 0.4) / 0.12) ** 2 * 0.5 for c in C)
             if SHAPE and C:                                   # v2 shape priors (coordinator: fit3f's nasal tangle = one-view overfitting)
                 Mgs = torch.stack([c["Mg"] for c in C]); turn = 0.5 * (Mgs[:, 4] + Mgs[:, 8]) * Mgs[:, 2]
-                prior = prior + ((torch.relu(turn.abs() - 20.6) / 10.0) ** 2).sum() * 0.5 + (torch.relu(-Mgs[:, 4] * Mgs[:, 8]) * 0.02).sum()
+                if SHAPE2:
+                    Pg_ = torch.stack([clump_strands(c)[0][0] for c in C]); prior = prior + (K_TURN * torch.relu(poly_turn(Pg_) - 0.36) ** 2).sum() + (0.5 * ((Mgs[:, 2] - 7.3) / 1.0) ** 2).sum() + (torch.relu(-Mgs[:, 4] * Mgs[:, 8]) * 0.02).sum()
+                else: prior = prior + ((torch.relu(turn.abs() - 20.6) / 10.0) ** 2).sum() * 0.5 + (torch.relu(-Mgs[:, 4] * Mgs[:, 8]) * 0.02).sum()
                 sv = Mgs[:, 0]; dd = (sv[:, None] - sv[None]).abs(); W_ = ((dd < 0.6) & (dd > 0)).float()
                 d2 = ((Mgs[:, None, 3] - Mgs[None, :, 3]) / 6.0) ** 2 + ((Mgs[:, None, 5] - Mgs[None, :, 5]) / 6.0) ** 2
                 prior = prior + ((W_ * d2).sum(1) / (W_.sum(1) + 1.0)).sum() * 0.5
+            if TETHER > 0:
+                tq = [c for c in C if "q0" in c]
+                if tq:
+                    Pt = torch.stack([clump_strands(c)[0][0] for c in tq]); qt = vf[0].proj(Pt.reshape(-1, 3))[0].reshape(len(tq), -1, 2)
+                    prior = prior + 0.5 * (((qt - torch.stack([c["q0"] for c in tq])) / TETHER) ** 2).sum()
             reg = prior + sum(b.penalty() for fr in CT for b in cbg[fr["g"]]) * float(use_closed) + 0.5 * sum(b.penalty() for b in fbg[F["g"]]) * float(use_f531)
             reg.backward(); opt.step()
             if it % 50 == 0: mc2_gpu.guard("refit")
@@ -336,7 +355,9 @@ def main():
             L = sum(FS.crop_loss(tf(P), 2 * Rr, r, rc) for FS, tf, rc in rr)
             prior = ((dM / tether) ** 2).sum() * 0.5 + ((torch.sigmoid(p[4]) - 0.4) / 0.12) ** 2 * 0.5
             if SHAPE:
-                Mg_ = cc["Mg"]; turn = 0.5 * (Mg_[4] + Mg_[8]) * Mg_[2]; prior = prior + (torch.relu(turn.abs() - 20.6) / 10.0) ** 2 * 0.5 + torch.relu(-Mg_[4] * Mg_[8]) * 0.02
+                Mg_ = cc["Mg"]; turn = 0.5 * (Mg_[4] + Mg_[8]) * Mg_[2]
+                if SHAPE2: prior = prior + K_TURN * torch.relu(poly_turn(P[0]) - 0.36) ** 2 + 0.5 * ((Mg_[2] - 7.3) / 1.0) ** 2 + torch.relu(-Mg_[4] * Mg_[8]) * 0.02
+                else: prior = prior + (torch.relu(turn.abs() - 20.6) / 10.0) ** 2 * 0.5 + torch.relu(-Mg_[4] * Mg_[8]) * 0.02
             (L + prior).backward(); opt.step()
         return dict(c, Mg=Mg0.index_add(0, idx, dM.detach()), M0g=Mg0.index_add(0, idx, dM.detach()), p=p.detach())
     def birth_gain(c, views, own=0):
@@ -377,6 +398,10 @@ def main():
                 moves.append(dict(stage=stage, decision="death", src=C[i]["src"], keep=round(keep, 2))); C.pop(i); clump_of.pop(i); killed += 1
                 sync(views, update_bg=False)                                   # indices shift: rebuild the states
         log(f"{stage}: deaths {killed} of {n0}"); return killed
+    def set_q0(c, force=False):
+        """the tether target: the strand's f531 projection at acceptance (fit6)"""
+        if TETHER > 0 and (force or "q0" not in c):
+            with torch.no_grad(): c["q0"] = vf[0].proj(clump_strands(c)[0][0])[0].detach().clone()
     def births(props, views, rviews, stage, refview_tf, view_for_lift, rnd, own_idx=0):
         acc = 0; t0 = time.time()
         for i, (P2, srcname) in enumerate(props[:MAXP]):
@@ -388,7 +413,7 @@ def main():
                 log(f"DIAG {i} lift {err:.1f}px raw mean {mg0:.0f} refined mean {mg:.0f} | refined per view " + " ".join(f"{'*' if nm in rn else ''}{g:.0f}" for (FS, tf, nm), g in zip(views, gs)) + " | raw per view " + " ".join(f"{g:.0f}" for g in gs0))
                 if i >= 11: log("DIAG done"); sys.exit(0)
             if mg > (-1e8 if SMOKE else TAU):
-                commit_where(views, gs); cR["own"] = views[own_idx][2]; C.append(cR); clump_of.append(assign_clump(cR, refview_tf)); rec.update(decision="accept", clump=clump_of[-1]); acc += 1
+                commit_where(views, gs); cR["own"] = views[own_idx][2]; set_q0(cR); C.append(cR); clump_of.append(assign_clump(cR, refview_tf)); rec.update(decision="accept", clump=clump_of[-1]); acc += 1
             else: rec.update(decision="reject", reason="data")
             moves.append(rec)
             if i % 20 == 19: log(f"{stage} round {rnd}: {i + 1} proposals, {acc} accepted ({time.time() - t0:.0f} s)"); mc2_gpu.guard("births")
@@ -449,6 +474,7 @@ def main():
     VALL = [VF] if ONLYF else [VF] + VC; rv_C = [VF] if ONLYF else [VF, rv_A[0]]
     refit(250, use_f531=True, use_closed=not ONLYF); fit_fbg(F, *strands())
     if not ONLYF: fit_dpose(SF); fit_cbg(SF, *strands())
+    for c in C: set_q0(c)                                                  # anchors: tethered from their first f531 refit on
     sync(VALL); deaths(VALL, "C0")
     ls_npz = os.environ.get("MC2_LASHNET_DIR", DA.OUT + "lashnet/v3da_20261224_2108/") + "g48686_lash.npz"; pc, pr_ = None, None
     if os.path.exists(ls_npz):
@@ -517,7 +543,7 @@ def main():
                                                accepted=sum(1 for m in moves if m.get("stage") == s_ and m["decision"] == "accept"),
                                                rejected_lift=sum(1 for m in moves if m.get("stage") == s_ and m.get("reason") == "lift")) for s_ in ("A", "C")},
                        deaths=sum(1 for m in moves if m["decision"] == "death"), anchors=sum(1 for m in moves if m["decision"] == "anchor"), closed_train=len(CT), closed_held=len(CH),
-                       scoring_views=[nm for FS, tf, nm in VALL], ref=int(ref), tco_src=D.tco_src, optics=dict(focus=RD.FOCUS, aperture=RD.APER, psf=RD.SIG0), rootband=band_info, smoke=SMOKE, flags=dict(shape=SHAPE, bend=BEND, rounds_a=NA, rounds_c=NC, maxp=MAXP, lashnet=os.environ.get("MC2_LASHNET_DIR", DA.OUT + "lashnet/v3da_20261224_2108/")), minutes=round((time.time() - t_start) / 60, 1)),
+                       scoring_views=[nm for FS, tf, nm in VALL], ref=int(ref), tco_src=D.tco_src, optics=dict(focus=RD.FOCUS, aperture=RD.APER, psf=RD.SIG0), rootband=band_info, smoke=SMOKE, flags=dict(tether_px=TETHER, shape2=SHAPE2, k_turn=K_TURN, shape=SHAPE, bend=BEND, rounds_a=NA, rounds_c=NC, maxp=MAXP, lashnet=os.environ.get("MC2_LASHNET_DIR", DA.OUT + "lashnet/v3da_20261224_2108/")), minutes=round((time.time() - t_start) / 60, 1)),
                   open(out + "closed.json", "w"), indent=1)
         json.dump(moves, open(out + "moves.json", "w"), indent=0)
     save(list(range(len(C))), OUT); save([i for i in range(len(C)) if C[i].get("keep", 0) > 40.0], OUT.rstrip("/") + "_tau40/")
