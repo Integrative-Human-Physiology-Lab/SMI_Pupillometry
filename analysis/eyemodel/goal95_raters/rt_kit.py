@@ -39,7 +39,8 @@ Fill in `answers.csv` in this folder (it already lists the items; keep the heade
 nothing else, and do not say which answers you gave to other raters.
 """
 def sha(p): return hashlib.sha256(open(p, "rb").read()).hexdigest()
-def build(name, items, forms, per_form, repeats, examples, seed, extra, kit=None):
+def build(name, items, forms, per_form, repeats, examples, seed, extra, kit=None, text=TEXT, head=HEAD, draw=None):
+    draw = draw or (lambda fp, it, c, m: sheet(fp, it["F"], it["a"], it["tr"], it["ids"], c, m))
     kit, kd = kit or f"{ROOT}{name}/rater_kit/", f"{KEYDIR}{name}/"
     if os.path.exists(kd + "key.json"): raise SystemExit(f"{name} already exists: a round is built once. Use a new round name.")
     os.makedirs(kd, exist_ok=True); rng = np.random.default_rng(seed); K = []; assert len(set(it["uid"] for it in items)) == len(items)
@@ -59,10 +60,10 @@ def build(name, items, forms, per_form, repeats, examples, seed, extra, kit=None
             rows = []
             for i, (u, k) in enumerate(seq):
                 it = byid[u]; m = (bit[u][0] + p + k) % 2; c = (bit[u][1] + p // 2 + k) % 2; nm = f"item_{i + 1:04d}"; fp = d + f"sheets/{nm}.png"
-                sheet(fp, it["F"], it["a"], it["tr"], it["ids"], ["yellow", "cyan"][c], bool(m)); os.utime(fp, (1.7e9, 1.7e9)); rows.append(nm)
+                draw(fp, it, ["yellow", "cyan"][c], bool(m)); os.utime(fp, (1.7e9, 1.7e9)); rows.append(nm)
                 K.append(dict(rater=rid, form=f, item=nm, uid=u, repeat=k, mirror=m, colour=["yellow", "cyan"][c]))
-            csv.writer(open(d + "answers.csv", "w", newline="")).writerows([HEAD] + [[r, "", "", ""] for r in rows]); open(d + "INSTRUCTIONS.md", "w", encoding="utf-8").write(TEXT)
-            for c, it in examples.items(): sheet(d + f"examples/example_{c}.png", it["F"], it["a"], it["tr"], it["ids"], "yellow", False); os.utime(d + f"examples/example_{c}.png", (1.7e9, 1.7e9))
+            csv.writer(open(d + "answers.csv", "w", newline="")).writerows([head] + [[r] + [""] * (len(head) - 1) for r in rows]); open(d + "INSTRUCTIONS.md", "w", encoding="utf-8").write(text)
+            for c, it in examples.items(): draw(d + f"examples/example_{c}.png", it, "yellow", False); os.utime(d + f"examples/example_{c}.png", (1.7e9, 1.7e9))
         print("form", f, "items", len(mine), "repeats", len(rep), "sheets per rater", len(seq), flush=True)
     code = {n: sha(os.path.join(os.path.dirname(os.path.abspath(__file__)), n)) for n in sorted(os.listdir(os.path.dirname(os.path.abspath(__file__)))) if n.endswith(".py")}
     json.dump(dict(round=name, kit=kit, seed=seed, prereg_sha256=sha(ROOT + "PREREG.md"), code_sha256=code, items={it["uid"]: dict(form=it["form"], cls=it["cls"], line=np.round(it["tr"][it["a"]], 2).tolist(), **it["meta"]) for it in items}, views=K, **extra), open(kd + "key.json", "w"), indent=1)

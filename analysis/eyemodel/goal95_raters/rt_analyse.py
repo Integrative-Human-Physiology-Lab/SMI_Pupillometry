@@ -22,7 +22,7 @@ def boot_mean(X, forms, clu, B=4000, seed=3):
 def known(cls, meta, A, F, forms, clu):
     seen = A[:, :, 0] >= 0; out = {}; conf = {}
     for t in TRUE:
-        k = np.array([m["known"] and c.replace("known_", "") == t for c, m in zip(cls, meta)])        # computer-made items ONLY: never a model call
+        k = np.array([m["known"] and m.get("gated", True) and c.replace("known_", "") == t for c, m in zip(cls, meta)])        # computer-made items ONLY: never a model call
         if not k.any(): continue
         a = A[:, k, 0]; X = np.where(a >= 0, a == TRUE.index(t), np.nan) if t != "near" else np.where(a >= 0, (a == 3) | (F[:, k, 0] == "no"), np.nan); ct = np.array([m["contrast"] for m, q in zip(meta, k) if q])
         f = lambda s: dict(n_items=int(s.sum()), accuracy=round(float(np.nanmean(X[:, s])), 3), lower95=round(float(np.quantile(boot_mean(X[:, s], forms, clu[k][s]), .05)), 3), majority_accuracy=round(float(np.mean(np.nanmean(X[:, s], 0) > .5)), 3)) if s.any() else None
@@ -38,6 +38,16 @@ def main(name, adir=None, early=False):
     keep = acc * 8 >= 5 - 1e-6; R["excluded"] = [r for r, k in zip(raters, keep) if not k]
     R["known_truth"], R["confusion"] = known(cls, It, A, F, forms, clu); KT = R["known_truth"]; p0 = ROOT + "round0b/RESULTS.json"
     if not r0 and os.path.exists(p0): KT = json.load(open(p0))["known_truth"]; R["usable_types_from"] = "round 0b (planted into real frames)"
+    p1 = ROOT + "round0c/RESULTS.json"                                              # amendment j: the motion sheet counts only if shadow, lash AND nothing pass with it
+    if not r0 and os.path.exists(p1) and all(json.load(open(p1))["gate"].get(t) for t in ("lash", "nothing", "shadow")): KT = json.load(open(p1))["known_truth"]; R["usable_types_from"] = "round 0c (motion sheet)"
+    ug = np.array([not i.get("gated", True) for i in It])
+    if ug.any(): R["descriptive_not_gated"] = {f"{c} / {i}": {q: int((a0[:, (cls == c) & ug & (np.array([m.get("kind") for m in It]) == i)] == j).sum()) for j, q in enumerate(ID)} for c, i in sorted({(c, m["kind"]) for c, m, z in zip(cls, It, ug) if z})}
+    mo = {}                                                                      # motion answers (round 0c on), descriptive
+    for rid in raters:
+        q = {x["item"].strip(): x for x in csv.DictReader(open(f"{adir or K.get('kit') or ROOT + name + '/rater_kit'}/{rid}/answers.csv", encoding="utf-8-sig"))}
+        for v in K["views"]:
+            if v["rater"] == rid and not v["repeat"] and q.get(v["item"], {}).get("motion"): i = K["items"][v["uid"]]; d = mo.setdefault(f"{i['cls']} / {i.get('kind')}", {}); m = q[v["item"]]["motion"].strip().lower(); d[m] = d.get(m, 0) + 1
+    if mo: R["motion_answers"] = mo
     g = {k: v.get("usable") or v.get("usable_if_contrast>=5") for k, v in KT.items()}
     rp = A[:, :, 1] >= 0; R["repeats_same_answer"] = round(float((A[:, :, 0] == A[:, :, 1])[rp].mean()), 3); R["accuracy_per_rater"] = {r: round(float(np.nanmean([a0[i, j] == TRUE.index(cls[j].replace("known_", "")) if cls[j].replace("known_", "") != "near" else (a0[i, j] == 3 or F[i, j, 0] == "no") for j in np.where(kn & (a0[i] >= 0))[0]])), 3) for i, r in enumerate(raters)}
     if r0:

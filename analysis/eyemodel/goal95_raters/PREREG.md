@@ -110,3 +110,21 @@ and tested at 5 % / 3 (lower bound at 98.3 %) as a second line.
   round 2: 3 / 16 / 14 (33). Items, raters, margin and gates per round are unchanged; the items are spread over more frames. This replaces "up to 3 rounds" in
   section 8: two rounds at 5 % give at most 10 % false passes. Round 2 is the last on this recording, and its open state (3 frames) is descriptive only.
   3 round 2 frames lie within 72 frames of a round 1 frame (at minute borders). If round 1 material is used for fitting, those are dropped from round 2.
+- 2026-12-25 (j), after round 0b was analysed once, before any model answer. **Round 0b result, final:** lash 94/120, nothing 0.95, near 0.90 pass; **shadow 22/120
+  and surface 7/80 fail.** The gates are not relaxed. With the still sheet the raters may judge the model's lash and no-lash calls, not its shadow or surface calls.
+  - *Why, checked afterwards (descriptive):* (1) By an error of (h) all 24 shadows had landed on lid skin, none on the eye; there a shadow moves with the lashes. They
+    were dimmed as much as the lashes (median 15 grey each) but spread wider: contrast over local noise 1.1, lashes 2.4. 8 of 24 were below visibility (matched-filter
+    snr < 2: 40 of 40 answers "nothing"). Of the 16 visible ones 22 of 80 answers were "shadow", so visibility explains only part. (2) Creases had the width, depth and
+    motion of lashes: ambiguous by construction (0 of 40 "surface", 29 "lash"). Eye lines hardly moved in their clips (at most 14 px): 30 of 40 "shadow".
+  - **Round 0c**, new items, new clips, 10 new raters, a new sheet: five moments with the lashes held still, the same five with the eye held still, and a time slice
+    across the line for each. 96 items: 24 lash, 24 shadow on the eye, 16 lines on the eye, 16 nothing, 8 near, and 8 shadows on lid skin that are reported
+    but not gated. Creases are dropped. Half of the lash / nothing / near items lie over the eye, so place does not give the type away. In every item, whatever its
+    type, the lid moves >= 30 px against the eye over >= 13 frames. Every planted line has contrast / local noise >= 2, and matched-filter snr >= 4 (shadow, surface) or
+    >= 2 (lash). These limits were set from 0b. The eye motion that plants a line and the one that holds the sheet still use disjoint image features. No closed eyes.
+    Seven example sheets are planted items from other clips. The extra answer `motion` is descriptive.
+  - **Same gates. 0c is the last attempt at a shadow gate, whatever its result;** likewise for surface. The motion sheet is used in round 1 only if shadow, lash and
+    nothing all pass with it, and then only for open or partly lowered frames that meet the same motion limit; shadow calls are judged only on the eye and at
+    contrast / local noise >= 2. All other items keep the still sheet, the 0b gates and their own raters.
+  - **If shadow fails, no rater judges shadow calls.** They are then tested only by held-out prediction and by known truth, and every report says: "independent AI raters
+    could not tell lash shadows from lashes or from nothing". 0, 0b and 0c are all reported.
+  - Round 1's known items on the still sheet are now 4 lash + 4 nothing per form: with failed types among them, section 7 would exclude good raters.

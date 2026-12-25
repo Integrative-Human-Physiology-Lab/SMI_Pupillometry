@@ -98,7 +98,7 @@ def main(name, ans, frames, pilot=False, kit=None):
             n += add(g, P, "decoy", dict(kind=kind, source=str(a["id"])), 8)
         print("decoy", kind, "wanted", per[kind] * forms, "got", n)
     print("refused:", {f"{a}/{b}": v for (a, b), v in rej.items()})
-    import rt_plant as PL; k = forms; kn, left = PL.known({("lash", ""): 2 * k, ("shadow", ""): 2 * k, ("surface", "crease"): k, ("surface", "globe"): k, ("nothing", "along"): k, ("nothing", "across"): k}, 800000 + 1000 * sum(map(ord, name)))
+    import rt_plant as PL; k = forms; kn, left = PL.known({("lash", ""): 4 * k, ("nothing", "along"): 2 * k, ("nothing", "across"): 2 * k}, 800000 + 1000 * sum(map(ord, name)))
     for it in kn: it.pop("bin")
     for it in kn: it["cls"] = "known_" + it["cls"]
     items = I.deal(items + kn, forms, rng); ex = {it["cls"]: it for it in I.known({("lash", 1): 1, ("shadow", 1): 1, ("surface", 1): 1, ("nothing", "shifted"): 1}, 700000, per_clip=1)}
