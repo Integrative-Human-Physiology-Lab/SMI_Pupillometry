@@ -28,9 +28,9 @@ def fake_key(err, seed=0):
         for p in range(5): V += [dict(rater=f"rater_{f * 5 + p + 1:02d}", form=f, item=f"item_{i + 1:04d}", uid=u, repeat=k) for i, (u, k) in enumerate([(u, 0) for u in us] + [(u, 1) for u in us[:6]])]
     return dict(items=It, views=V, ridge_counts={"1": [30, 9]}, frames_without_answers=[])
 if __name__ == "__main__":
-    if sys.argv[1] == "round0":
-        key = json.load(open(KEYDIR + "round0/key.json"))
-        for kind in ("good", "random", "yes", "noshadow"): r = AN.main("round0", write("round0", key, kind)); print(kind, "gate", r["gate"], "alpha", r["alpha_identity"], "repeats", r["repeats_same_answer"], {k: (v["accuracy"], v["lower95"]) for k, v in r["known_truth"].items()})
+    if sys.argv[1] in ("round0", "round0b"):
+        key = json.load(open(KEYDIR + sys.argv[1] + "/key.json"))
+        for kind in ("good", "random", "yes", "noshadow"): r = AN.main(sys.argv[1], write(sys.argv[1], key, kind)); print(kind, "gate", r["gate"], "alpha", r["alpha_identity"], "repeats", r["repeats_same_answer"], {k: (v["accuracy"], v["lower95"]) for k, v in r["known_truth"].items()})
     if sys.argv[1] == "round1":
         os.makedirs(KEYDIR + "_simtest", exist_ok=True); out = {}
         for err in (0, .05, .1, .2, .3):

@@ -2,8 +2,8 @@
  lash     shape of a real lash (training blocks), turned to the local lash direction, beside a real lash at a measured spacing; depth and width drawn
           from measured lashes; replaces the pixels (I T + L (1 - T)); rides on the measured motion of the lid
  shadow   a REAL lash of the frame is the caster: height 0.4 -> 1.4-3.2 mm above the surface, light off axis (elevation 5-55 deg, either side: the
-          physics job leaves the weak compact source's place open), projected onto the globe / lower lid in every frame; soft (measured streak
-          width and depth) with a broad faint halo (dome); MULTIPLIED into the real pixels, below the lid margin only, not on highlights
+          physics job leaves the weak compact source's place open), projected onto the lid skin among the lashes or onto the globe in every frame; soft (measured streak
+          width and depth) with a broad faint halo (dome); MULTIPLIED into the real pixels, on its own side of the lid margin only, not on highlights
  surface  a crease on the lid skin (moves with the skin) or a vessel / iris line on the eye (moves with the eye), multiplied in
  nothing  a lash-shaped line in the same places where the untouched frame has no darker line; near = 8-12 px beside a planted lash"""
 import pickle, numpy as np
@@ -11,7 +11,8 @@ from concurrent.futures import ProcessPoolExecutor
 from rt_common import *
 import rt_items as I, rt_round1 as R1, rt_frames as FR, rt_synth as SY
 WORK = ROOT + "_work/"; S0, RG, GX, GY = 57.0, 12.0, 566.0, 520.0; YY = np.arange(H, dtype=np.float32)[:, None]; LANE = (-24, -16, -9, -4, 0, 4, 9, 16, 24)
-D = None
+D = None; SANITY = R1.sanity_cols()
+def near_sanity(P): return any(((P[:, 0] > a) & (P[:, 0] < b) & (P[:, 1] > c) & (P[:, 1] < d)).mean() > .3 for a, b, c, d in SANITY)   # same rule as round 1
 def arc(P):
     """the longest piece of a traced line that is one smooth arc (a hair bends one way; a trace that hopped between hairs does not)"""
     P = resample(P, 2.0)
@@ -33,9 +34,9 @@ def step(im, P, off):
     """brightness step across the line in the untouched frame: a line planted on an edge would read as the edge"""
     P = resample(P, 2.0); T = tang(P); N = np.c_[-T[:, 1], T[:, 0]]; g = cv2.blur(im, (5, 5)); v = lambda Q: g[Q[:, 1].astype(int).clip(0, H - 1), Q[:, 0].astype(int).clip(0, W - 1)].astype(float); return abs(float(np.median(v(P + off * N) - v(P - off * N))))
 def surf(x, y, r=RG): return -np.sqrt(np.maximum(r * r - x * x - y * y, 4.0))
-def cast(P, h, L):
+def cast(P, h, L, r=RG):
     """shadow of points P (px) at height h (mm) above the surface, light L (mm, +x right, +y up, -z toward the camera) -> px"""
-    x, y = (P[:, 0] - GX) / S0, (GY - P[:, 1]) / S0; Q = np.c_[x, y, surf(x, y) - h]; d = unit(Q - L); b = (d * L).sum(1); q = b * b - (L @ L - RG**2); t = -b - np.sqrt(np.where(q > 0, q, np.nan)); X = L + t[:, None] * d; return np.c_[X[:, 0] * S0 + GX, GY - X[:, 1] * S0]
+    x, y = (P[:, 0] - GX) / S0, (GY - P[:, 1]) / S0; Q = np.c_[x, y, surf(x, y, r) - h]; d = unit(Q - L); b = (d * L).sum(1); q = b * b - (L @ L - r**2); t = -b - np.sqrt(np.where(q > 0, q, np.nan)); X = L + t[:, None] * d; return np.c_[X[:, 0] * S0 + GX, GY - X[:, 1] * S0]
 def unit(v): return v / np.linalg.norm(v, axis=-1, keepdims=True)
 def eye_motion(F, a, y):
     """translation of the eye per frame: median optical flow of features on the eye below the lid, away from highlights"""
@@ -72,8 +73,8 @@ def items_of(args):
             else:
                 mult = True; C = arc(C)
                 if C is None: continue
-                dep, sg = ST[rng.integers(len(ST))]; soft = max(9, 2.4 * sg); u = np.linspace(0, 1, len(C)); root = np.abs(C[[0, -1], 1] - y[np.clip(C[[0, -1], 0].astype(int), 0, W - 1)]).argmin(); u = u if root == 0 else 1 - u; hgt = .4 + rng.uniform(1, 2.8) * u; el, az = np.radians(rng.uniform(5, 55)), np.radians(rng.uniform(15, 60) * rng.choice([-1, 1])); src = 38 * np.array([np.sin(az) * np.cos(el), np.sin(el), -np.cos(az) * np.cos(el)]); P = cast(C, hgt, src)
-                k = np.isfinite(P).all(1) & np.r_[True, np.linalg.norm(np.diff(np.nan_to_num(P, nan=1e6), axis=0), axis=1) < 4]; k &= np.nan_to_num(P[:, 1]) > y[np.clip(np.nan_to_num(P[:, 0]).astype(int), 0, W - 1)] + 10
+                dep, sg = ST[rng.integers(len(ST))]; soft = max(9, 2.4 * sg); u = np.linspace(0, 1, len(C)); root = np.abs(C[[0, -1], 1] - y[np.clip(C[[0, -1], 0].astype(int), 0, W - 1)]).argmin(); u = u if root == 0 else 1 - u; hgt = .4 + rng.uniform(1, 2.8) * u; el, az = np.radians(rng.uniform(5, 55)), np.radians(rng.uniform(15, 60) * rng.choice([-1, 1])); src = 38 * np.array([np.sin(az) * np.cos(el), np.sin(el), -np.cos(az) * np.cos(el)]); skin = state == "closed" or rng.random() < .75; rad = RG + 1.5 * skin; P = cast(C, hgt, src, rad)      # falls on the lid skin (1.5 mm in front of the globe) or on the eye
+                k = np.isfinite(P).all(1) & np.r_[True, np.linalg.norm(np.diff(np.nan_to_num(P, nan=1e6), axis=0), axis=1) < 4]; dl = np.nan_to_num(P[:, 1]) - y[np.clip(np.nan_to_num(P[:, 0]).astype(int), 0, W - 1)]; k &= (dl > 10) if not skin else (dl > -900) if state == "closed" else (dl < -6)
                 e = np.flatnonzero(np.diff(np.r_[0, k, 0])); i0, i1 = max(zip(e[::2], e[1::2]), key=lambda q: q[1] - q[0], default=(0, 0))
                 if i1 - i0 < 38: continue
                 vis = P[i0:i1]; v = np.unwrap(np.arctan2(*tang(vis).T[::-1]))
@@ -84,8 +85,10 @@ def items_of(args):
             if length(q) < 38: continue
             mark = smooth(q)
             if cls == "near": n_ = tang(mark).mean(0); mark_ = move(mark, *(np.array([-n_[1], n_[0]]) * rng.choice([-1, 1]) * rng.uniform(8, 12)))
-            if not I.inside(mark) or R1.glare(im, mark): continue
-            if max(thirds(im, mark, soft)) > (1.0 if cls == "nothing" else 1.5) or near_share(mark, L, 5, 28) > .12: continue                # nothing real may lie there already
+            if not I.inside(mark) or R1.glare(im, mark) or near_sanity(mark): continue
+            if cls == "shadow" and (np.linalg.norm(c - mark.mean(0), axis=1) < 75).sum() < 2: continue        # among the lashes, or its place alone gives it away
+            t0 = thirds(im, mark, soft)                                                # a soft shadow's flanks touch crossing lashes: judged by the median there
+            if (np.median(t0) > 1.0 or max(t0) > 4 if cls == "shadow" else max(t0) > (1.0 if cls == "nothing" else 1.5)) or near_share(mark, L, 5, 28) > .12: continue                # nothing real may lie there already
             if mult and im[mark[:, 1].astype(int), mark[:, 0].astype(int)].min() < 42: continue       # nothing shows on the pupil
             if cls == "surface" and kind == "globe" and (dy(mark) < 25 or state == "closed"): continue
             lvl = float(np.median(im[mark[:, 1].astype(int), mark[:, 0].astype(int)])); base = lvl if mult else lvl - 24
@@ -102,21 +105,21 @@ def items_of(args):
             for i in range(i0, i1 + 1):
                 J = F[i].astype(np.float32)
                 if cls != "nothing":
-                    Pi = cast(lane[i], hgt, src) if cls == "shadow" else P + eye[i] if kind == "globe" else lane[i]; n = len(Pi); u = np.linspace(0, 1, n); tp = -np.log(1 - dep / base)
+                    Pi = cast(lane[i], hgt, src, rad) if cls == "shadow" else P + eye[i] if kind == "globe" else lane[i]; n = len(Pi); u = np.linspace(0, 1, n); tp = -np.log(1 - dep / base)
                     if cls == "shadow": r = hgt / hgt.mean(); s = sg * (.6 + .4 * r); a_ = tp * np.clip(1.3 - .3 * r, .4, 1.3); X = SY.splat([(Pi, np.full(n, 2.507), s, a_ * s / 1.3), (Pi, np.full(n, 2.507), 2.6 * s, .3 * a_ * 2.6 * s / 1.3)])
                     else: s = sg * (1 - .25 * u) if not mult else np.full(n, sg); a_ = tp * (1.1 - .5 * u) if not mult else tp * np.interp(u, [0, .15, .85, 1], [.3, 1, 1, .3]); X = SY.splat([(Pi, np.full(n, 2.507), s, a_ * s)])
                     if mult:
                         w = 1 - np.clip((J - 185) / 40, 0, 1)
-                        if cls == "shadow" or kind == "globe": w = w / (1 + np.exp(-(YY - y[None] - (lane[i][:, 1].mean() - ref) - 3) / 2))
+                        if kind == "globe" or (cls == "shadow" and state != "closed"): w = w / (1 + np.exp((1 if cls == "shadow" and skin else -1) * (YY - y[None] - (lane[i][:, 1].mean() - ref) - 3) / 2))
                         J = J * (1 - w * (1 - np.exp(-X)))
                     else: T = np.exp(-X); J = J * T + 24 * (1 - T)
                 G.append(np.clip(J + .5, 0, 255).astype(np.uint8))
             a2 = a - i0; c2 = thirds(G[a2], mark, soft)
             if cls == "near": mark = mark_
-            if cls == "near" and (not I.inside(mark) or max(thirds(G[a2], mark)) > 1.5 or near_share(mark, L, 4, 28) > .12): continue
+            if cls == "near" and (not I.inside(mark) or near_sanity(mark) or max(thirds(G[a2], mark)) > 1.5 or near_share(mark, L, 4, 28) > .12): continue
             if cls not in ("nothing", "near") and (min(c2) < 1.5 or np.median(c2) < 2.5 or np.median(np.subtract(c2, c0)) < 2.0): continue
             if any(np.linalg.norm(mark.mean(0) - o["tr"][o["a"]].mean(0)) < 60 for o in out): break
-            it = I.finish(G, a2, mark, state=state, clip=f"p{g}", frame=int(g), region=R1.region(mark), known=True, kind=kind, source="planted", contrast=round(float(np.median(thirds(G[a2], mark, soft))), 1), depth=round(float(dep), 1), sigma=round(float(sg), 2), neighbours=int((np.linalg.norm(c - mark.mean(0), axis=1) < 75).sum()))
+            it = I.finish(G, a2, mark, state=state, on=("skin" if skin else "eye") if cls == "shadow" else None, clip=f"p{g}", frame=int(g), region=R1.region(mark), known=True, kind=kind, source="planted", contrast=round(float(np.median(thirds(G[a2], mark, soft))), 1), depth=round(float(dep), 1), sigma=round(float(sg), 2), neighbours=int((np.linalg.norm(c - mark.mean(0), axis=1) < 75).sum()))
             if it: it["cls"] = cls; it["bin"] = kind; out.append(it); break
         if len(out) >= cap: break
     return out

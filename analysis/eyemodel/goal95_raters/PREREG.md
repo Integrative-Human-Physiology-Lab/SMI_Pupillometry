@@ -100,3 +100,8 @@ and tested at 5 % / 3 (lower bound at 98.3 %) as a second line.
   the plant, not on a brightness step. Backgrounds are frames the model jobs had already used, so no test frame is spent. The known items of round 1 are
   made the same way. Limits: lines below the visibility rule are not tested; "nothing" means no visible line, since the truth of a real frame is unknown; planted
   lines carry slightly less compression noise than the frame; the shadow's light direction is random, because the physics job could not fix it.
+- 2026-12-25 (h), correction to (g), before any rater saw a sheet and before any model answer: **the first build of round 0b was discarded unused.** Checking it
+  showed that 16 of its 24 shadows had no lash within 75 px (their place alone could give them away) and that 20 of 88 items lay in the regions of
+  Valentin's sanity features, which must not be test items. Now every planted shadow has at least two fringe lines within 75 px and may fall on the lid skin
+  among the lashes as well as on the eye; sanity regions are excluded by the round 1 rule. Because lashes cross such a shadow, the untouched frame may
+  hold up to 4 grey of contrast in one third of its line (median at most 1); the visibility rule on the final frame is unchanged.
