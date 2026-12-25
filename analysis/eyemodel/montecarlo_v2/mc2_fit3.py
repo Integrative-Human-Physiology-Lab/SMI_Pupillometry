@@ -27,7 +27,7 @@ import importlib.util as _iu
 _spec = _iu.spec_from_file_location("gpu_lock", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "closure", "gpu_lock.py"))
 _gl = _iu.module_from_spec(_spec); _spec.loader.exec_module(_gl); _gl._held = True; sys.modules["gpu_lock"] = _gl
 from c1data import C1
-import mc2_fastscore as MF, mc2_streaks as MS, mc2_defocus_mf as MDF
+import mc2_fastscore as MF, mc2_streaks as MS, mc2_defocus_mf as MDF, mc2_render_batch as MRB
 if os.environ.get("MC2_FAST", "0") == "1":
     def _crop_T_nockpt(s, P, wv, rho, rect):
         """FAST: MF.FastScorer.crop_T without gradient checkpointing for <= 4 strands (the per-proposal refinement of ONE strand: the
@@ -325,9 +325,12 @@ def main():
             for it in range(IT(iters)):
                 opt.zero_grad(); P, Rr, r = strands(); L = 0.0      # strands built ONCE; each tile back-propagated at once (one render graph alive:
                 if use_closed:                                      # a single backward of all 9 tiles OOMed at the 3 GB cap), retain_graph on the strand graph only
-                    for fr in [CT[i] for i in np.random.choice(len(CT), ncl, replace=False)]:
-                        for k in range(3):
-                            p, _ = closed_pred(fr, P, Rr, r, k); ((huber((p - fr["obs"][k]) / SIG_N) * fr["mask"][k]).sum() * (len(CT) / ncl) * 0.25).backward(retain_graph=True)
+                    frs_ = [CT[i] for i in np.random.choice(len(CT), ncl, replace=False)]
+                    Xs = torch.stack([to_closed(P, fr["g"]) for fr in frs_])                       # the ncl closed frames in ONE batched render per tile
+                    for k in range(3):
+                        Tk = MRB.lash_layers_batch(Rc, vc[k], Xs, Rr, r); Bk = torch.stack([cbg[fr["g"]][k]() for fr in frs_])
+                        pk = RD.enc(Bk * Tk + l_lash * (1 - Tk)); Ob = torch.stack([fr["obs"][k] for fr in frs_]); Mk = torch.stack([fr["mask"][k] for fr in frs_])
+                        ((huber((pk - Ob) / SIG_N) * Mk).sum() * (len(CT) / ncl) * 0.25).backward(retain_graph=True)
                 if use_f531:
                     for k in range(3):
                         p = f_pred(F, P, Rr, r, k); (huber((p - F["obs"][k]) / SIG_N) * F["mask"][k]).sum().backward(retain_graph=True)
@@ -417,10 +420,34 @@ def main():
         if g not in PIV:
             with torch.no_grad(): PIV[g] = _to_closed_rigid(RL.torch_xyz(torch.linspace(0, RL.length, 50, device=dev))[0][None], g)[0].mean(0)
         d = DP[g]; c = PIV[g]; return (X - c) @ _rod(d[:3]).T + c + d[3:]
-    def fit_dpose(frs, iters=60):
+    def fit_dpose(frs, iters=60, chunk=5):
         """per-frame rigid correction of the CURRENT lash set (backgrounds fixed), closed frames only"""
         P, Rr, r = strands()
         if not len(P): return
+        if FAST:
+            # FAST: frames batched (mc2_render_batch: one nvdiffrast call per tile for `chunk` frames); one Adam over the stacked 6-dof
+            # corrections (element-wise: the same updates as one Adam per frame); backgrounds fixed (detached), as in the loop
+            P_, Rr_, r_ = P.detach(), Rr.detach(), r.detach()
+            for g in [fr["g"] for fr in frs]:
+                if g not in PIV:
+                    with torch.no_grad(): PIV[g] = _to_closed_rigid(RL.torch_xyz(torch.linspace(0, RL.length, 50, device=dev))[0][None], g)[0].mean(0)
+            for c0 in range(0, len(frs), chunk):
+                fs = frs[c0:c0 + chunk]; gs = [fr["g"] for fr in fs]
+                D = torch.stack([DP.get(g, torch.zeros(6, device=dev)) for g in gs]).clone().requires_grad_(True); opt = torch.optim.Adam([D], lr=0.002)
+                with torch.no_grad():
+                    X0 = [_to_closed_rigid(P_, g) for g in gs]; Bk = [torch.stack([cbg[g][k]() for g in gs]) for k in range(3)]
+                    Ob = [torch.stack([fr["obs"][k] for fr in fs]) for k in range(3)]; Mk = [torch.stack([fr["mask"][k] for fr in fs]) for k in range(3)]
+                for it in range(IT(iters)):
+                    opt.zero_grad()
+                    Xs = torch.stack([(X0[j] - PIV[g]) @ _rod(D[j, :3]).T + PIV[g] + D[j, 3:] for j, g in enumerate(gs)])
+                    L = 0.0
+                    for k in range(3):
+                        Tk = MRB.lash_layers_batch(Rc, vc[k], Xs, Rr_, r_); L = L + (huber((RD.enc(Bk[k] * Tk + l_lash * (1 - Tk)) - Ob[k]) / SIG_N) * Mk[k]).sum()
+                    pr = ((D[:, :3] / math.radians(1.5)) ** 2).sum() * 0.5 + ((D[:, 3:] / 0.3) ** 2).sum() * 0.5
+                    (L + pr).backward(); opt.step()
+                for j, g in enumerate(gs): DP[g] = D[j].detach().clone()
+            log("dpose: rot deg " + " ".join(f"{math.degrees(float(DP[f['g']][:3].norm())):.2f}" for f in frs) + " | trans mm " + " ".join(f"{float(DP[f['g']][3:].norm()):.2f}" for f in frs))
+            return
         for fr in frs:
             g = fr["g"]; DP[g] = DP.get(g, torch.zeros(6, device=dev)).clone().requires_grad_(True); opt = torch.optim.Adam([DP[g]], lr=0.002)
             for it in range(IT(iters)):
