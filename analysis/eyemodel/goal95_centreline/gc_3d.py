@@ -2,7 +2,7 @@
 P(s) = C + ray(u(s)) z(s), so the projection at f531 IS the fitted centreline; the root part is a Hermite extension from the traced end to the root line
 (lid margin, rootline.npz), flagged hidden. z(s) = cubic: z(0) = the root line's own depth; length 7.3 +- 1 mm, total turn 0.36 +- 0.15 rad beyond what
 the image forces, no point behind the lid sphere (R 13.36 mm). SINGLE POSE: the depth is a PRIOR, not a measurement. usage: gc_3d.py [trace tag=T] [out]"""
-from gc_metric import *; os.environ["CUDA_VISIBLE_DEVICES"]=os.environ.get("CUDA_VISIBLE_DEVICES","-1")
+from gc_metric import *
 import torch, mc2_scene as SC, gc_link as LK
 F=SC.Scene().cam; CAM=np.asarray(F.pos,float); NP=24
 def rays(q): sx=SC.W-1-q[...,0]; sy=SC.H-q[...,1]; return F.fwd+((sx-SC.W/2)/F.F)[...,None]*F.rt+((sy-SC.H/2)/F.F)[...,None]*F.up      # z-depth parameterised: P = C + ray*z

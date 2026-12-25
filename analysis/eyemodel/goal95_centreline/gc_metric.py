@@ -12,10 +12,12 @@ def seg_dist(P,Q):
     a,b=Q[:-1],Q[1:]; ab=b-a; L2=(ab**2).sum(1)+1e-12; u=np.clip(((P[:,None]-a[None])*ab[None]).sum(2)/L2,0,1); c=a[None]+u[...,None]*ab[None]; d=np.linalg.norm(P[:,None]-c,axis=2); k=d.argmin(1); return d[np.arange(len(P)),k],k
 def traces(tag):
     """traceable curves of a stack + per-point resolvable flag + lash/shadow pair flag"""
-    f=pickle.load(open(OUT+f"trace_{tag}.pkl","rb")); C=[dict(P=P.astype(float),con=c,w=w,s=s) for P,c,w,s in zip(f["P"],f["con"],f["w"],f["sig"])]; real=tag[0] in "TH"
+    f=pickle.load(open(OUT+f"trace_{tag}.pkl","rb")); C=[dict(P=P.astype(float),con=c,w=w,s=s) for P,c,w,s in zip(f["P"],f["con"],f["w"],f["sig"])]; real=tag[0] in "THM"
+    if tag[0]=="M": _m=[r["g0"] for r in json.loads(str(np.load(OUT+"mstack.npz")["meta"]))].index(int(tag[1:])); _s=json.load(open(OUT+"mreg0.json"))[_m]
+    back=(lambda P:P-np.stack([np.interp(P[:,0],[210,610,965,1225],[x[k] for x in _s]) for k in (1,2)],1)) if tag[0]=="M" else (lambda P:P)
     for c in C: c["len"]=len(c["P"]); c["t"]=tang(c["P"]); c["fwhm"]=np.sqrt(c["w"]**2+(1.9*c["s"])**2)          # ~FWHM of a bar w blurred by s
     allp=np.concatenate([c["P"] for c in C]); own=np.concatenate([np.full(c["len"],i) for i,c in enumerate(C)]); good=np.concatenate([c["con"]>=2 for c in C]); allt=np.concatenate([c["t"] for c in C])
-    hug=LB.huggers([c["P"][::4] for c in C]) if real else [dict(hugger=False)]*len(C); out=[]
+    hug=LB.huggers([back(c["P"])[::4] for c in C]) if real else [dict(hugger=False)]*len(C); out=[]
     for i,c in enumerate(C):
         D=np.linalg.norm(c["P"][:,None]-allp[None],axis=2); D[:,(own==i)|~good]=1e9; k=D.argmin(1); near=D[np.arange(c["len"]),k]; par=np.abs((c["t"]*allt[k]).sum(1))>np.cos(np.radians(15)); r=(near>=c["fwhm"])&(c["con"]>=4)
         i0=0; rr=np.zeros_like(r)
@@ -35,7 +37,7 @@ def traces(tag):
     af=OUT+"alpha_mean.npy"
     if real and os.path.exists(af):                          # AMENDMENT 2026-12-25 (before any refit was scored): lash evidence = median frozen-LashNet alpha >= .15 (skin texture has none); reported NEXT TO the preregistered set
         A=np.load(af)
-        for c in out: c["alpha"]=float(np.median(cv2.remap(A,c["P"][None,:,0].astype(np.float32),c["P"][None,:,1].astype(np.float32),1)))
+        for c in out: _q=back(c["P"]); c["alpha"]=float(np.median(cv2.remap(A,_q[None,:,0].astype(np.float32),_q[None,:,1].astype(np.float32),1)))
     return [c for c in out if c["ok"]],out
 def score(real,other):
     """other: list of (m,2) polylines. Per real curve the ONE curve with the smallest mean distance over the whole trace, uncapped"""

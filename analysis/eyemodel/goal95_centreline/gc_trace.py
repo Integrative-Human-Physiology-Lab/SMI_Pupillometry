@@ -50,6 +50,8 @@ def run(I,mask,tag,hi=3.,lo=1.2,rounds=3):
     f.update(steger=st0,I=I,mask=mask,resid=res); pickle.dump(f,open(OUT+f"trace_{tag}.pkl","wb")); return f
 def load(tag):
     if tag[0] in "SP": z=np.load(OUT+f"synth_{tag}.npz"); return z["I"],z["mask"]
+    if tag[0]=="M":                                           # multi-pose stack by its first frame; band moved by the coarse section shifts
+        z=np.load(OUT+"mstack.npz"); m=json.loads(str(z["meta"])); i=[r["g0"] for r in m].index(int(tag[1:])); I=z["S"][i]; sh=json.load(open(OUT+"mreg0.json"))[i]; dy=np.interp(np.arange(DA.W),[210,610,965,1225],[x[2] for x in sh]); b=DA.border531()+dy; yy=np.arange(I.shape[0])[:,None]; return I,(yy>=b[None]-330)&(yy<=b[None]+15)&~DA.sparkle(I,np.zeros(I.shape,bool))
     z=np.load(OUT+f"stack_{tag}.npz"); I=z["mean"]; sp=DA.sparkle(I,np.zeros(I.shape,bool)); return I,DA.band_mask()[:I.shape[0]]&~sp&(z["n"]>=3)
 if __name__=="__main__":
     for tag in sys.argv[1:]:
