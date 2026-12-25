@@ -32,7 +32,7 @@ RD.FOCUS, RD.APER, RD.SIG0 = 81.7, 0.5, 1.06
 TAG = os.environ.get("MC2_TAG", "fit3"); OUT = DA.OUT + f"step3/{TAG}/"; os.makedirs(OUT, exist_ok=True)
 dev = RD.dev; torch.manual_seed(0); SIG_N = 4.0; CL = 0.25; W_FIX = 0.09; NMAX = 20
 TAU = float(os.environ.get("MC2_TAU", "20")); GATE = 8.0; REF_IT = 60; TALL = DA.OUT + "views/f531_tall_static.npz"
-DIAG = os.environ.get("MC2_DIAG", "0") == "1"; NA = int(os.environ.get("MC2_ROUNDS_A", "3")); NC = int(os.environ.get("MC2_ROUNDS_C", "2")); MAXP = int(os.environ.get("MC2_MAXP", "160"))
+DIAG = os.environ.get("MC2_DIAG", "0") == "1"; SHAPE = os.environ.get("MC2_SHAPE", "0") == "1"; BEND = os.environ.get("MC2_BEND", "0") == "1"; NA = int(os.environ.get("MC2_ROUNDS_A", "3")); NC = int(os.environ.get("MC2_ROUNDS_C", "2")); MAXP = int(os.environ.get("MC2_MAXP", "160"))
 def log(*a): print(time.strftime("%X"), *a, flush=True)
 def huber(r): return torch.sqrt(1 + r * r) - 1
 
@@ -179,6 +179,12 @@ def main():
                     P, Rr, r = strands(); p = f_pred(F, P, Rr, r, k); (huber((p - F["obs"][k]) / SIG_N) * F["mask"][k]).sum().backward()
             prior = sum((((c["Mg"][geo] - c["M0g"][geo]) / tether) ** 2).sum() * 0.5 + ((c["p"][0] - math.log(0.3)) / 0.7) ** 2 * 0.5 + ((c["p"][1] - math.log(6.0)) / 0.7) ** 2 * 0.5
                         + ((c["p"][2] - math.log(0.15)) / 0.7) ** 2 * 0.5 + ((torch.sigmoid(c["p"][4]) - 0.4) / 0.12) ** 2 * 0.5 for c in C)
+            if SHAPE and C:                                   # v2 shape priors (coordinator: fit3f's nasal tangle = one-view overfitting)
+                Mgs = torch.stack([c["Mg"] for c in C]); turn = 0.5 * (Mgs[:, 4] + Mgs[:, 8]) * Mgs[:, 2]
+                prior = prior + ((torch.relu(turn.abs() - 20.6) / 10.0) ** 2).sum() * 0.5 + (torch.relu(-Mgs[:, 4] * Mgs[:, 8]) * 0.02).sum()
+                sv = Mgs[:, 0]; dd = (sv[:, None] - sv[None]).abs(); W_ = ((dd < 0.6) & (dd > 0)).float()
+                d2 = ((Mgs[:, None, 3] - Mgs[None, :, 3]) / 6.0) ** 2 + ((Mgs[:, None, 5] - Mgs[None, :, 5]) / 6.0) ** 2
+                prior = prior + ((W_ * d2).sum(1) / (W_.sum(1) + 1.0)).sum() * 0.5
             reg = prior + sum(b.penalty() for fr in CT for b in cbg[fr["g"]]) * float(use_closed) + 0.5 * sum(b.penalty() for b in fbg[F["g"]]) * float(use_f531)
             reg.backward(); opt.step()
             if it % 50 == 0: mc2_gpu.guard("refit")
@@ -199,6 +205,21 @@ def main():
     # PER-FRAME RIGID CORRECTION of the lash complex in each closed frame (diagnosis 2026-12-24: an anchor's keep value flips sign between
     # closed frames, +150 -> -430: the lashes move against the posed lid by about their width; T9 applies the same 6-dof test-time pose
     # refinement): X' = Rd (X - c_g) + c_g + td, c_g = the posed root-line centre; prior sigma 1.5 deg, 0.3 mm
+    if BEND:
+        LBj = json.load(open(DA.OUT + "views/lidbend.json")); KNb = torch.tensor(LBj["knots_mm"], device=dev); Cb = torch.tensor([math.radians(x) for x in LBj["phi_deg_knots"]], device=dev)
+        rl_sb = torch.linspace(0, RL.length, 400, device=dev); rl_xb = RL.torch_xyz(rl_sb)[0]
+        def _phi(sv):
+            n_ = len(Cb); t_ = (sv / RL.length * (n_ - 1)).clamp(0, n_ - 1 - 1e-6); i_ = t_.floor().long(); u_ = t_ - i_; cp = torch.cat([Cb[:1], Cb, Cb[-1:]])
+            p0, p1, p2, p3 = cp[i_], cp[i_ + 1], cp[i_ + 2], cp[i_ + 3]
+            return 0.5 * ((2 * p1) + (-p0 + p2) * u_ + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u_ ** 2 + (-p0 + 3 * p1 - 3 * p2 + p3) * u_ ** 3)
+        _to_closed_flat = to_closed
+        def to_closed(P, g):
+            """closed pose o Rx(phi(s_root)) in the O frame: each strand rotated about the globe axis by the bend at its root"""
+            if P.dim() != 3 or P.shape[0] == 0: return _to_closed_flat(P, g)
+            with torch.no_grad(): sr = rl_sb[torch.cdist(P[:, 0], rl_xb).argmin(1)]
+            a = _phi(sr)[:, None]; XO = P @ Rm; c_, s_ = torch.cos(a), torch.sin(a)
+            XO = torch.stack([XO[..., 0], c_ * XO[..., 1] - s_ * XO[..., 2], s_ * XO[..., 1] + c_ * XO[..., 2]], -1)
+            R_, t_ = pose(g); return XO @ R_.T + t_
     _to_closed_rigid = to_closed; DP = {}; PIV = {}
     def _rod(w):
         th = w.norm() + 1e-12; k = w / th; K = torch.zeros(3, 3, device=dev); K[0, 1], K[0, 2], K[1, 0], K[1, 2], K[2, 0], K[2, 1] = -k[2], k[1], k[2], -k[0], -k[1], k[0]
@@ -260,6 +281,8 @@ def main():
             opt.zero_grad(); cc = dict(c, Mg=Mg0.index_add(0, idx, dM), p=p); P, Rr, r = clump_strands(cc)
             L = sum(FS.crop_loss(tf(P), 2 * Rr, r, rc) for FS, tf, rc in rr)
             prior = ((dM / tether) ** 2).sum() * 0.5 + ((torch.sigmoid(p[4]) - 0.4) / 0.12) ** 2 * 0.5
+            if SHAPE:
+                Mg_ = cc["Mg"]; turn = 0.5 * (Mg_[4] + Mg_[8]) * Mg_[2]; prior = prior + (torch.relu(turn.abs() - 20.6) / 10.0) ** 2 * 0.5 + torch.relu(-Mg_[4] * Mg_[8]) * 0.02
             (L + prior).backward(); opt.step()
         return dict(c, Mg=Mg0.index_add(0, idx, dM.detach()), M0g=Mg0.index_add(0, idx, dM.detach()), p=p.detach())
     def birth_gain(c, views, own=0):
@@ -371,7 +394,7 @@ def main():
     refit(250, use_f531=True, use_closed=not ONLYF); fit_fbg(F, *strands())
     if not ONLYF: fit_dpose(SF); fit_cbg(SF, *strands())
     sync(VALL); deaths(VALL, "C0")
-    ls_npz = "D:/Komisaruk_Lab/Iris Study/LASH_SYNTH/real/BN_070622_L/g48686_lash.npz"; pc, pr_ = None, None
+    ls_npz = os.environ.get("MC2_LASHNET_DIR", DA.OUT + "lashnet/v3da_20261224_2108/") + "g48686_lash.npz"; pc, pr_ = None, None
     if os.path.exists(ls_npz):
         zl = np.load(ls_npz); pc = np.asarray(zl["pupil_c"], float).ravel()[:2]; pr_ = float(np.nanmedian(zl["r_raw"]))
     for rnd in range(NC):
@@ -382,7 +405,7 @@ def main():
         occ = np.zeros(full_obs.shape, np.uint8)
         for q in occ_px: cv2.polylines(occ, [np.round(q).astype(np.int32)], False, 1, 7)
         props = []
-        js = "D:/Komisaruk_Lab/Iris Study/LASH_SYNTH/real/BN_070622_L/init_strokes_g48686.json"
+        js = os.environ.get("MC2_LASHNET_DIR", DA.OUT + "lashnet/v3da_20261224_2108/") + "init_strokes_g48686.json"
         if os.path.exists(js) and rnd == 0:
             for st in json.load(open(js)).get("strokes", []):
                 q = np.array(st["points"], float)

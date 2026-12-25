@@ -35,9 +35,21 @@ def view_dict(cam, x0, y0, w, h, B_lin, obs, mask, zocc=None, name="view"):
                 zocc=None if zocc is None else np.asarray(zocc, np.float32))
 
 class FastScorer:
+    @staticmethod
+    def tile_align(d):
+        """trim the view to whole 16 px tiles: sr_lash's propose() rectangle is tile-aligned and forced to >= 16 px, so near the bottom /
+        right edge of a non-multiple-of-16 view it runs past the view and the slices mismatch (fit4 crash 2026-12-24 21:58, 7 vs 16 rows)"""
+        h16, w16 = (int(d["h"]) // 16) * 16, (int(d["w"]) // 16) * 16
+        if (h16, w16) == (int(d["h"]), int(d["w"])): return d
+        d = dict(d)
+        for k in ("B", "obs", "mask", "zocc", "role"):
+            if d.get(k) is not None: d[k] = np.asarray(d[k])[:h16, :w16]
+        for k in ("orig", "E", "G"):
+            if d.get(k) is not None: d[k] = np.asarray(d[k])[:, :h16, :w16]
+        d["h"], d["w"] = h16, w16; return d
     @classmethod
     def from_dict(cls, d, l_lash_grey=8.0):
-        s = cls.__new__(cls); s.mask_lost = 0.0; s.v = SL.StaticView(d, "cuda"); s._init_r(l_lash_grey); return s
+        s = cls.__new__(cls); d = cls.tile_align(d); s.mask_lost = 0.0; s.v = SL.StaticView(d, "cuda"); s._init_r(l_lash_grey); return s
     @classmethod
     def from_static(cls, path, B_lin, obs, mask, l_lash_grey=8.0):
         """a prebuilt sr_static view (e.g. the tall f531 view, rows 0-575, with the Unity occluder z-buffer); B / obs / mask replaced"""
@@ -49,7 +61,8 @@ class FastScorer:
         d["orig"] = d["orig"][:1]; d["lite"] = d["lite"][:1]; d["Cd"] = 1            # camera only: one dummy channel
         return cls.from_dict(d, l_lash_grey)
     def set_B(s, B_lin):
-        s.v.B = torch.as_tensor(np.asarray(B_lin, np.float32) if not torch.is_tensor(B_lin) else B_lin, dtype=torch.float32, device=s.dev).contiguous()
+        B_ = torch.as_tensor(np.asarray(B_lin, np.float32) if not torch.is_tensor(B_lin) else B_lin, dtype=torch.float32, device=s.dev)
+        s.v.B = B_[:s.v.h, :s.v.w].contiguous()
     def _init_r(s, l_lash_grey):
         s.R = SL.LashRenderer(s.v, focus=FOCUS, aper=APER, sig0=SIG0, l_lash_grey=l_lash_grey, shadows=False, glint_bites=False, sigma_n=SIG_N, occlusion=True)
         s.dev = s.v.dev
@@ -73,11 +86,15 @@ class FastScorer:
         return bool(((q[:, 0] >= v.x0) & (q[:, 0] < v.x0 + v.w) & (q[:, 1] >= v.y0) & (q[:, 1] < v.y0 + v.h)).any())
     def gain(s, P, wv, rho):
         if not s.in_band(P): s.R._pending = None; return 0.0          # nothing of it inside the scored band: no data, gain 0
-        return s.R.propose(None, dict(P=P.detach().float().contiguous(), wv=wv.detach().float().contiguous(), rho=rho.detach().float().contiguous()))
+        try: return s.R.propose(None, dict(P=P.detach().float().contiguous(), wv=wv.detach().float().contiguous(), rho=rho.detach().float().contiguous()))
+        except RuntimeError: s.R._pending = None; return 0.0            # rectangle at / beyond the view edge (sr_lash slice mismatch)
     def commit(s): s.R.accept()
     def removal_gain(s, i):
-        """loss decrease if strand i of the current state is REMOVED (keep value = -this); call commit() to apply"""
-        return s.R.propose(i, None)
+        """loss decrease if strand i of the current state is REMOVED (keep value = -this); call commit() to apply. A strand with nothing
+        inside this view has no data here: 0 (sr_lash's rectangle would be empty: fit4 crash 2026-12-24 22:4x)"""
+        if not s.in_band(s.R.state["lashes"]["P"][i:i + 1]): s.R._pending = None; return 0.0
+        try: return s.R.propose(i, None)
+        except RuntimeError: s.R._pending = None; return 0.0
     def rect_of(s, P, pad=30):
         q, _ = s.v.cam.proj(P.detach()); q = q.reshape(-1, 2).cpu().numpy(); v = s.v
         x0 = int(max(v.x0, np.floor(q[:, 0].min()) - pad)); x1 = int(min(v.x0 + v.w, np.ceil(q[:, 0].max()) + pad))

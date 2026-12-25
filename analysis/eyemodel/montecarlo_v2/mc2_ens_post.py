@@ -34,7 +34,7 @@ summary = dict(seeds=tags, best_seed=best, heldout_mean_rms=held, n_best=int(len
                none_heldout=J[best]["results"]["none"]["held"], best_joint_heldout=J[best]["results"]["joint"]["held"], alpha_coverage_best=J[best]["results"].get("alpha_coverage"))
 json.dump(summary, open(out + "consensus.json", "w"), indent=1); print(json.dumps(summary, indent=1)[:2500])
 # phone page data: 3D (three.js z toward the viewer) coloured by confidence, 2D overlay
-P = z["P3"][keep]; px = z["px"][keep]; c = conf[keep]
+P = z["P3"]; px = z["px"]; c = conf                           # the BEST seed's full set, coloured by confidence (white 3/3, orange 2/3, blue 1/3)
 L3 = [[[round(float(p[0]), 2), round(float(p[1]), 2), round(float(-p[2]), 2)] for p in l] for l in P]; grp = [0 if ci > 0.99 else (1 if ci > 0.6 else 2) for ci in c]
 V = LM + "views/lash3d/"; root = json.load(open(LM + "views/lash3d_clump_main.json"))["root"]
 open(V + "lash3d_data.js", "w").write("const LASHES=" + json.dumps(L3, separators=(",", ":")) + ";\nconst GROUP=" + json.dumps(grp) + ";\nconst ROOT=" + json.dumps([[round(p[0], 2), round(p[1], 2), round(-p[2], 2)] for p in root], separators=(",", ":")) + ";\n")

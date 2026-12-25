@@ -57,7 +57,7 @@ def main():
     bz = np.load(DA.OUT + "bg/bg_motion.npz"); Bm = bz["B_stack"]; unres = bz["unresolved_motion"] | ~(bz["spread"] > 8.0)
     od = np.load(DA.OUT + "step1/ours_depth.npy"); orole = np.load(DA.OUT + "step1/ours_role.npy")
     occ_depth = torch.as_tensor(np.where(np.isin(orole, [0, 1, 4]), od, 1e4), dtype=torch.float32, device=dev)
-    LS = "D:/Komisaruk_Lab/Iris Study/LASH_SYNTH/real/BN_070622_L/"; zl = np.load(LS + "g48686_lash.npz"); pc = np.asarray(zl["pupil_c"], float).ravel()[:2]; pr = float(np.nanmedian(zl["r_raw"]))
+    LS = os.environ.get("MC2_LASHNET_DIR", DA.OUT + "lashnet/v3da_20261224_2108/"); zl = np.load(LS + "g48686_lash.npz"); pc = np.asarray(zl["pupil_c"], float).ravel()[:2]; pr = float(np.nanmedian(zl["r_raw"]))   # LS = VERSIONED LashNet outputs (lashnet_v3da.pt; PROVENANCE.txt there), by path
     yy, xx = np.mgrid[0:zl["alpha"].shape[0], 0:zl["alpha"].shape[1]]; pupil = (xx - pc[0]) ** 2 + (yy - pc[1]) ** 2 < (0.85 * pr) ** 2
     alpha = np.where(pupil, 0, zl["alpha"]); theta = zl["theta"]; conf = np.where(pupil, 0, zl["conf"])
     V2 = os.environ.get("MC2_V2", "1") == "1"   # v2 (coordinator by eye on X_ens_s0_x4, nasal criss-cross): orientation mask without the
