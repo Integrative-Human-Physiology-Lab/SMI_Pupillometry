@@ -1,0 +1,32 @@
+{
+ "date": "2026-12-25",
+ "written": "before any score of the new tracer and before the new layouts exist",
+ "method": "joint analysis by synthesis: gc_ribbon image model (curves, width, darkness, smooth background, PSF 1.06 px, overlap = product of transmissions), started from the current traces; moves split / merge / join / swap / delete / birth accepted only if image likelihood minus complexity cost improves",
+ "development_data": "synthetic S0, S1, S2 only (already used). All settings frozen before gate 1 is scored",
+ "gate1": {
+  "data": "NEW layouts S3, S4, S5 (gc_synth.py recipe, seeds 103-105), scored ONCE",
+  "metrics": [
+   "trace->truth mean, median, coverage (3 px)",
+   "truth->trace mean, coverage",
+   "wrong joins: a traced curve that follows known lash A for >= 8 px and then known lash B for >= 8 px, per 1000 px of traced curve",
+   "missed joins: two different traced curves on the same known lash, facing ends <= 25 px apart"
+  ],
+  "against": "current linker (gc_trace.py as committed) on the same images",
+  "PASS": "ALL of: trace->truth mean falls by >= 20 % averaged over the 3 layouts AND falls in each; wrong joins per 1000 px fall; truth->trace mean and coverage are not worse than the current linker by more than 2 % relative / 1 point (guards against winning by cutting everything into pieces)"
+ },
+ "gate2": {
+  "data": "the 5 late clip runs, stacks Cr<g0>a / b (12 frames each, disjoint)",
+  "metrics": [
+   "half against half: median (now 0.79 px), coverage (now 70 %), mean",
+   "image prediction: curves + darkness + width fitted on half a, rendered on half b with only the smooth background refitted, rms on lash-band pixels, against the current tracer treated the same way"
+  ],
+  "PASS": "median and coverage both at least as good, one of them better in >= 4 of 5 runs, AND image prediction rms better in >= 4 of 5 runs",
+  "excluded": "frames 48640-48740 are not used in gates 1-2"
+ },
+ "gate3": {
+  "data": "Valentin's 15 definite video crossings: scored ONCE by the coordinator, after gates 1 and 2 (current tracer 12 / 15, random 6.9)",
+  "note": "never read by this job; report only, 15 sites cannot separate small differences"
+ },
+ "gate4": "only after gates 1-3: 3D refit on T and the unchanged H1 / H2 headline metric (PREREG_metric.json)",
+ "stop": "if gate 1 fails: report the failure and what the image evidence can and cannot decide; no re-tuning on S3-S5"
+}
