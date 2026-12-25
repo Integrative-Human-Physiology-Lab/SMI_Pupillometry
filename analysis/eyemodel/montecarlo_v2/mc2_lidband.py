@@ -5,7 +5,7 @@ Contours at f531 (picture px, per column):
   shadow   the lid-lip shadow band, two contours (both used; by eye on f531 either can be "the" edge): its darkest row 2..25 px below the
            border (band_physics: minimum ~8 px below) and its lower dark->bright edge (max vertical gradient 3..40 px below), each smoothed
            along x (61 px running median + 31 px mean); measured median 10 / 20 px below the border
-CONTOUR-HUGGER rule: a strand whose f531 projection has segments within 3 px of a contour AND within 20 deg of the contour tangent over > 30 %
+CONTOUR-HUGGER rule: a strand whose f531 projection has segments within 6 px of a contour AND within 25 deg of the contour tangent over > 30 %
   of its length. Crossing the zones at other angles is allowed.
   huggers(px)              per strand: hug fraction (max over the two contours), hugger flag
   hug_penalty_torch(q)     differentiable: lam x sum over segments of exp(-(d / 3)^2) x sigmoid((cos(angle) - cos 20 deg) / 0.02), lam 10
@@ -15,7 +15,7 @@ __main__: counts for the current models -> REVIEW/lidcontour_counts.json + REVIE
 import os, sys, json, numpy as np, cv2
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mc2_data as DA
-D_PX, ANG_DEG, FRAC = 3.0, 20.0, 0.30
+D_PX, ANG_DEG, FRAC = 6.0, 25.0, 0.30          # widened 2026-12-25 (coordinator: temporal parallels just outside 3 px / 20 deg)
 _C = None
 def contours():
     """(margin y(x), shadow darkest row y(x), shadow lower edge y(x)) per picture column"""
