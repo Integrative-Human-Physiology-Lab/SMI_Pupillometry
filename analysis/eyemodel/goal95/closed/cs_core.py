@@ -80,4 +80,4 @@ def gp_lat(g, Zt, tl=80.0, pl=(3.2, 2.0, 1.2, 1.2), nz=0.01, wt=0.3):   # chosen
     """latent code of an unseen frame from TRAIN codes: GP regression on (time, own lid pose); no test-time freedom"""
     t = np.array(TR, float); f = lambda ps: ps[:, [0, 2, 3, 4]] / np.array(pl); P = f(P0T); q = f(pose0(g)[None])
     d2 = lambda a, b: ((a[:, None] - b[None]) ** 2).sum(-1); k = lambda ta, A, tb, B: wt * np.exp(-0.5 * (ta[:, None] - tb[None]) ** 2 / tl ** 2) + (1 - wt) * np.exp(-0.5 * d2(A, B))
-    Y = Zt.detach().cpu().numpy(); mu = Y.mean(0); K_ = k(t, P, t, P) + nz * np.eye(len(t)); return T32((k(np.array([float(g)]), q, t, P) @ np.linalg.solve(K_, Y - mu))[0] + mu)
+    Y = Zt.detach().cpu().numpy(); mu = Y.mean(0); K_ = k(t, P, t, P) + nz * np.diag([1 / max(WT.get(h, 1.0), 1e-3) for h in TR]); return T32((k(np.array([float(g)]), q, t, P) @ np.linalg.solve(K_, Y - mu))[0] + mu)

@@ -8,6 +8,7 @@ from diff_gaussian_rasterization import GaussianRasterizationSettings, GaussianR
 sys.path.insert(0, "D:/Komisaruk_Lab/Iris Study/BENCHMARK/T9_cuda_tools/code")
 NC, NS = 7, 20
 PHYS = os.environ.get("PHYS") == "1"; UNSC = 0.0 if CROP else 0.1
+HPR = [x * float(os.environ.get("HPRIOR", "1")) for x in (0.1, 1.5, 2.5)]        # height prior mean (mm above the skin, root / mid / tip); HPRIOR scales it (sensitivity test)
 RAY2 = ray(*[torch.linspace(0, Ww - 1, 726, device=dev)[None].expand(188, -1), torch.linspace(Y0, HP - 1, 188, device=dev)[:, None].expand(-1, 726)])       # half-resolution rays: the lash-free background is smooth
 def disp(P, z, u, v): return samp_g((z[:, None, None, None] * P).sum(0), u, v)
 def samp_g(P, u, v):
@@ -41,7 +42,7 @@ class Strands(torch.nn.Module):
     """canonical control points c (S, NC, 2) in closed-reference picture px; upper: + shell height h (S, 3) mm along s (0 = lid skin); widths / darkness / radiance along s"""
     def __init__(s, c, w, a, K, upper, g0=None):
         super().__init__(); S = len(c); P = torch.nn.Parameter; s.upper = upper; s.c = P(T32(c)); s.c0 = s.c.detach().clone()
-        s.h = P(T32(np.tile([0.1, 1.5, 2.5], (S, 1)))); s.lw = P(T32(np.log(np.tile(np.asarray(w)[:, None] * [1.0, 0.95, 0.7], 1)))); s.la = P(T32(np.log(np.tile(np.asarray(a)[:, None], (1, 4)) * [1, 1, 1, .6])))
+        s.h = P(T32(np.tile(HPR, (S, 1)))); s.lw = P(T32(np.log(np.tile(np.asarray(w)[:, None] * [1.0, 0.95, 0.7], 1)))); s.la = P(T32(np.log(np.tile(np.asarray(a)[:, None], (1, 4)) * [1, 1, 1, .6])))
         s.lr = P(T32(np.log(dec(np.full(S, 30.0) if g0 is None else np.array(g0, float))))[:, None].repeat(1, 2)); s.lr0 = s.lr.detach().clone(); s.m = P(torch.zeros(S, max(K, 1), 1, 2, device=dev))
     def attrs(s):
         f = lambda v: Fn.interpolate(v[:, None], size=NS, mode="linear", align_corners=True)[:, 0]
@@ -52,7 +53,7 @@ class Strands(torch.nn.Module):
     def place(s, Rm, tv, zt, Fdef, K, strandmot=True, want3=False):
         q = BM @ s.c                                                                 # (S, NS+1, 2) canonical px
         if True:                                                                     # 3D for both fringes: eye frame, rig mm (lower: camera-fixed, no lid pose)
-            if not s.upper: Rm, tv = torch.eye(3, device=dev), torch.zeros(3, device=dev)
+            if not s.upper: Rm, tv = getattr(s, 'off', None) or (torch.eye(3, device=dev), torch.zeros(3, device=dev))   # off: head-vs-goggle shift in another closure (cs_c4.py)
             h = Fn.interpolate(s.h[:, None], size=NS + 1, mode="linear", align_corners=True)[:, 0]; dr = ray(q[..., 0], q[..., 1]); r = R_SK + h
             b = (dr * C0).sum(-1); cc = (C0 * C0).sum() - r ** 2; t = -b - torch.sqrt(torch.clamp(b * b - cc, min=1e-4)); X = (C0 + dr * t[..., None]) @ Rm.T + tv
             u, v, z = proj(X); x = torch.stack([u, v], -1); x0_ = x
@@ -72,11 +73,22 @@ class Light(torch.nn.Module):
         super().__init__(); P = torch.nn.Parameter; p = np.array(LED0, np.float32)
         if os.environ.get("LIGHTS"): p = np.load(os.environ["LIGHTS"])["pos"].astype(np.float32)
         if mode.startswith("null"): p = p * np.array([1, 1, 1], np.float32); n = np.linalg.norm(p, axis=1); p = np.stack([[0.0, 0.7, -0.7], [0.0, -0.7, -0.7]]).astype(np.float32)[np.arange(len(p)) % 2] * n[:, None]      # above / below instead of temporal / nasal
-        s.p0 = T32(p); d = s.p0.norm(dim=1); s.dir = P(s.p0 / d[:, None]); s.d = d; s.w = P(torch.zeros(len(p) + 1, device=dev)); s.w.data[-1] = 1.5; s.pen = P(torch.full((len(p),), math.log(0.03), device=dev)); s.r = P(torch.tensor(R_SK, device=dev)); s.dir.requires_grad_(mode in ("led", "null"))
+        s.shuf = None; pen0 = 0.03
+        if "dome" in mode:   # goal95/physics/illumination.json: ~99 % broad light. 7 directions (axis + 6 at 50 deg), each a soft patch; true: dome facing the lids (-z); wrong: the same dome from below (-y)
+            a = np.radians(50.0); ph = np.arange(6) * np.pi / 3; D_ = np.r_[[[0, 0, -1.0]], np.c_[np.sin(a) * np.cos(ph), np.sin(a) * np.sin(ph), -np.cos(a) * np.ones(6)]]
+            if mode == "domewrong": D_ = np.c_[D_[:, 0], D_[:, 2], -D_[:, 1]]
+            p = (D_ * 1000.0).astype(np.float32); pen0 = 0.3; s.shuf = mode == "domeshuf"
+        s.p0 = T32(p); d = s.p0.norm(dim=1); s.dir = P(s.p0 / d[:, None]); s.d = d; s.w = P(torch.zeros(len(p) + 1, device=dev)); s.w.data[-1] = 1.5; s.pen = P(torch.full((len(p),), math.log(pen0), device=dev)); s.lp0 = math.log(pen0); s.r = P(torch.tensor(R_SK, device=dev)); s.dir.requires_grad_(mode in ("led", "null"))
     def weights(s): return torch.softmax(s.w, 0)[:-1]
     def shadow(s, items):
         """items: (X (S,NS+1,3) mm, disp (S,NS+1,2) px, w px (S,NS), a (S,NS)) -> light factor (Hh, Ww)"""
         S = 1.0; W_ = s.weights()
+        if s.shuf:   # shuffled casters: every strand's shadow is cast by the strand moved 3-8 deg along the lid (same number, shapes, optical depths)
+            it2 = []
+            for X, dx, w, a in items:
+                g_ = torch.Generator(device="cpu").manual_seed(len(X)); r_ = torch.rand(len(X), 2, generator=g_).to(dev); an = (3 + 5 * r_[:, 0]) * torch.sign(r_[:, 1] - 0.5) * D2R; c_, s_ = torch.cos(an)[:, None], torch.sin(an)[:, None]
+                it2.append((torch.stack([c_ * X[..., 0] + s_ * X[..., 2], X[..., 1], -s_ * X[..., 0] + c_ * X[..., 2]], -1), dx, w, a))
+            items = it2
         for l in range(len(s.d)):
             Lp = s.dir[l] / s.dir[l].norm() * s.d[l]; ch = []
             for X, dx, w, a in items:
@@ -85,7 +97,7 @@ class Light(torch.nn.Module):
                 blur = torch.exp(s.pen[l]) * tm * FPX / zm; sw = torch.sqrt(w ** 2 + blur ** 2 + 0.3); ch.append(chain(q, sw, a * w / sw * h + 1e-5, zm, torch.ones_like(w)))
             o = raster(*[torch.cat(k) for k in zip(*ch)]); S = S - W_[l] * o[0].clamp(0, 1)
         return S.clamp(min=0.02)
-    def prior(s): return 0.2 * (1 - (s.dir / s.dir.norm(dim=1, keepdim=True) * (s.p0 / s.d[:, None])).sum(1)).sum() + 0.05 * (s.r - R_SK) ** 2 + 0.01 * ((s.pen - math.log(0.03)) ** 2).sum()
+    def prior(s): return 0.2 * (1 - (s.dir / s.dir.norm(dim=1, keepdim=True) * (s.p0 / s.d[:, None])).sum(1)).sum() + 0.05 * (s.r - R_SK) ** 2 + 0.01 * ((s.pen - s.lp0) ** 2).sum()
 class BG(torch.nn.Module):
     """cannot hold a lash: camera-fixed log field with 48-px nodes + lid-fixed margin profile (6 px across the margin, 80 px along it)"""
     def __init__(s, init):
@@ -270,7 +282,7 @@ def train(M, its, motion=True, lr=1.0, tag="", texonly=False):
             if S is None or texonly: continue
             c = S.c; reg = reg + 2e-5 * ((c[:, 2:] - 2 * c[:, 1:-1] + c[:, :-2]) ** 2).sum((1, 2)).mean() + 2e-3 * (torch.exp(S.la)).mean() + (1e-3 * (S.lw ** 2).mean() if PHYS else 0.05 * (torch.relu(S.lw - np.log(4.5)) ** 2 + torch.relu(np.log(0.6) - S.lw) ** 2).mean()) + 1e-3 * (S.m ** 2).mean() + 2e-3 * ((S.c - S.c0) ** 2).mean() / 25
             if PHYS and os.environ.get("TURN", "1") == "1": t_ = c[:, 1:] - c[:, :-1]; t_ = t_ / t_.norm(dim=-1, keepdim=True).clamp(min=1e-3); tn = torch.atan2(((t_[:, 1:, 0] * t_[:, :-1, 1] - t_[:, 1:, 1] * t_[:, :-1, 0]) ** 2 + 1e-6).sqrt(), (t_[:, 1:] * t_[:, :-1]).sum(-1)).sum(1); reg = reg + 3e-3 * (torch.relu(tn - 1.0) ** 2).sum()      # a lash curls one way, ~60 deg in the image, not a scribble
-            if S.upper: reg = reg + 1e-3 * (((S.h - T32([0.1, 1.5, 2.5])) / T32([0.2, 1.5, 2.0])) ** 2).mean() + 0.1 * (torch.relu(-S.h) ** 2).mean()
+            if S.upper: reg = reg + 1e-3 * (((S.h - T32(HPR)) / T32([0.2, 1.5, 2.0])) ** 2).mean() + 0.1 * (torch.relu(-S.h) ** 2).mean()
             reg = reg + 1e-3 * ((S.lr - S.lr0) ** 2).mean()
         (L + reg).backward(); op.step(); sc.step(); [tether(S) for S in (M.up, M.lo) if S is not None and not texonly]; acc.append(float(L.detach()))
         if it % 200 == 0 or it == its - 1: print(f"   {tag} it {it} loss {np.mean(acc[-100:]):.3f} up {0 if M.up is None else len(M.up.c)} lo {0 if M.lo is None else len(M.lo.c)} {time.time()-t0:.0f}s", flush=True); gpu_lock.between()
@@ -279,9 +291,9 @@ def save(M, tag, res):
     for nm, S in (("up", M.up), ("lo", M.lo)):
         if S is not None:
             for k in ("c", "c0", "lr0", "h", "lw", "la", "lr", "m"): d[f"{nm}_{k}"] = getattr(S, k).detach().cpu().numpy()
-    if M.light is not None: d.update({"light_" + k: v.detach().cpu().numpy() for k, v in M.light.state_dict().items()}); d.update(light_d=M.light.d.cpu().numpy(), light_p0=M.light.p0.cpu().numpy(), light_weights=M.light.weights().detach().cpu().numpy()); print("   light: weights", d["light_weights"].round(3), "penumbra rad", np.exp(d["light_pen"]).round(3), "receiver r", d["light_r"].round(2), "dir", (d["light_dir"] / np.linalg.norm(d["light_dir"], axis=1, keepdims=True)).round(2).tolist(), flush=True)
+    if M.light is not None: d.update({"light_" + k: v.detach().cpu().numpy() for k, v in M.light.state_dict().items()}); d.update(light_d=M.light.d.cpu().numpy(), light_p0=M.light.p0.cpu().numpy(), light_mode=os.environ.get("SHADOW", ""), light_weights=M.light.weights().detach().cpu().numpy()); print("   light: weights", d["light_weights"].round(3), "penumbra rad", np.exp(d["light_pen"]).round(3), "receiver r", d["light_r"].round(2), "dir", (d["light_dir"] / np.linalg.norm(d["light_dir"], axis=1, keepdims=True)).round(2).tolist(), flush=True)
     if M.tex is not None: d["tex"] = torch.stack([t.detach() for t in M.tex]).cpu().numpy()
-    np.savez_compressed(OUT95 + f"str_{tag}.npz", TR=TR, HE=HE, K=M.K, **d); json.dump(dict(tag=tag, K=M.K, dev=DEV, res=res, args=sys.argv[1:], env={k: os.environ.get(k) for k in ("INIT_T", "NOLASH", "TEXN", "DEV", "ALL", "PHYS", "CROP", "THR", "BRIGHT", "HALF", "WARM", "SHADOW", "LIGHTS")}), open(OUT95 + f"str_{tag}.json", "w"), indent=1)
+    np.savez_compressed(OUT95 + f"str_{tag}.npz", TR=TR, HE=HE, K=M.K, **d); json.dump(dict(tag=tag, K=M.K, dev=DEV, res=res, args=sys.argv[1:], env={k: os.environ.get(k) for k in ("INIT_T", "NOLASH", "TEXN", "DEV", "ALL", "PHYS", "CROP", "THR", "BRIGHT", "HALF", "WARM", "SHADOW", "LIGHTS", "HPRIOR")}), open(OUT95 + f"str_{tag}.json", "w"), indent=1)
 def main():
     TAG, K, RO, ITS = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]); SEED = int(os.environ.get("SEED", "0")); torch.manual_seed(SEED); np.random.seed(SEED); tz = np.load(OUT95 + os.environ["INIT_T"]); assert ALL or HALF or list(tz["TR"]) == TR
     M = Model(tz, K); res = {}; WARM = os.environ.get("WARM")
@@ -290,6 +302,7 @@ def main():
         for nm in ("up", "lo"):
             c = zw[nm + "_c"]; S = Strands(c, np.ones(len(c)), np.ones(len(c)), K, nm == "up"); S.lr0 = T32(zw[nm + "_lr0"]); S.c0 = T32(c)
             for k in ("c", "h", "lw", "la", "lr", "m"): getattr(S, k).data = T32(zw[f"{nm}_{k}"])
+            S.h.data *= float(os.environ.get("HPRIOR", "1"))
             setattr(M, nm, S)
         if os.environ.get("SHADOW", "off") != "off": M.light = Light(os.environ["SHADOW"])
     md = ("std",) if os.environ.get("QUICK") == "1" else ("std", "std+z", "tile") if K else ("std", "tile")
@@ -314,7 +327,7 @@ def main():
     for fr in [float(x) for x in os.environ.get("PRUNE", "").split(",") if x]:
         imp = [importance(M, S) for S in (M.up, M.lo)]; t_ = torch.quantile(torch.cat(imp), 1 - fr * n0 / sum(len(i) for i in imp)); M.up = keepS(M.up, imp[0] >= t_); M.lo = keepS(M.lo, imp[1] >= t_)
         train(M, ITS, lr=0.6, tag=f"prune{fr}"); n_ = [len(M.up.c), len(M.lo.c)]; res[f"prune_{fr}"] = {**evaluate(M, TAG + f"_p{fr}", ("std",)), "n": n_}; print("   kept", n_, flush=True); save(M, TAG + f"_p{fr}", res); export_mm(M, TAG + f"_p{fr}")
-    if os.environ.get("PRUNE"): save(M, TAG, res); return
+    if os.environ.get("PRUNE"): return      # the unpruned model stays under TAG
     up, M.up = M.up, None; res["lower_only"] = evaluate(M, TAG + "_loonly", ("std",)); M.up = up; lo, M.lo = M.lo, None; res["upper_only"] = evaluate(M, TAG + "_uponly", ("std",)); M.lo = lo; save(M, TAG, res)
     N = int(os.environ.get("TEXN", "4")); H2 = Hh + 2 * PAD
     for S in (M.up, M.lo):

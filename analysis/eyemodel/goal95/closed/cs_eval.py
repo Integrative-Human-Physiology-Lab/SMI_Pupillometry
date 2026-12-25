@@ -7,7 +7,7 @@ def load_model(tag):
             for k in ("c", "h", "lw", "la", "lr", "m"): getattr(S, k).data = T32(z[f"{nm}_{k}"])
             setattr(M, nm, S)
     if "light_w" in z:
-        M.light = Light("led"); M.light.d = T32(z["light_d"]); M.light.p0 = T32(z["light_p0"])
+        M.light = Light(str(z["light_mode"]) if "light_mode" in z else "led"); M.light.d = T32(z["light_d"]); M.light.p0 = T32(z["light_p0"])
         for k in ("dir", "w", "pen", "r"): setattr(M.light, k, torch.nn.Parameter(T32(z["light_" + k]), requires_grad=False))
     if "tex" in z: M.tex = [t for t in T32(z["tex"])]
     for o in [M.bg, M.up, M.lo]:
