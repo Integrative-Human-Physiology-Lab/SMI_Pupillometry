@@ -1,0 +1,14 @@
+"""New lid-eye contact line (physics job, contact531.npz) -> smooth contact.npy; new root line = contact line on the globe + 1.36 mm along the normal (same rule as mc_geom.RootLine)."""
+import numpy as np, sys, os
+os.environ["CUDA_VISIBLE_DEVICES"]="-1"
+OUT="D:/Komisaruk_Lab/Iris Study/LASH_MATCH/goal95/centreline/"; z=np.load(OUT+"../physics/data/contact531.npz"); x,y=z["x"].astype(float),z["y"].astype(float); old=np.load(OUT+"../../fullrec/f531_border.npy").astype(float); print("x range",x.min(),x.max(),len(x),"finite",np.isfinite(y).mean())
+from scipy.interpolate import UnivariateSpline
+from scipy.ndimage import median_filter
+k=np.isfinite(y); x,y=x[k],y[k]; y=median_filter(y,9,mode="nearest"); s=UnivariateSpline(x,y,k=3,s=len(x)*9.); X=np.arange(1451.); b=s(np.clip(X,x.min(),x.max())); sl=np.polyfit(X[(X>x.max()-60)&(X<=x.max())],b[(X>x.max()-60)&(X<=x.max())],1)[0]; b[X>x.max()]=s(x.max())+sl*(X[X>x.max()]-x.max()); sl0=np.polyfit(X[(X<x.min()+60)&(X>=x.min())],b[(X<x.min()+60)&(X>=x.min())],1)[0]; b[X<x.min()]=s(x.min())+sl0*(X[X<x.min()]-x.min()); np.save(OUT+"contact.npy",b)
+print("new - old border",[(i,round(float(b[i]),0),round(float(b[i]-old[i]),1)) for i in range(0,1451,120)])
+HERE=os.path.dirname(os.path.abspath(__file__)); sys.path[:0]=[os.path.join(HERE,"..","montecarlo"),os.path.join(HERE,"..","montecarlo_v2")]
+import mc_geom as MG, mc2_scene as SC
+G=MG.G; G.set_eye_translation(MG.REF_T); Pb,nb=G.globe_hit(X,b); LL=Pb+G.THICK*nb; ok=np.all(np.isfinite(LL),1); L=LL[ok]; L=np.stack([UnivariateSpline(np.arange(len(L)),L[:,c],k=3,s=len(L)*.03**2)(np.arange(len(L))) for c in range(3)],1); d=np.r_[0,np.cumsum(np.linalg.norm(np.diff(L,axis=0),axis=1))]; t=np.linspace(0,d[-1],800); P=np.stack([np.interp(t,d,L[:,c]) for c in range(3)],1); q,zr=SC.Scene().cam.proj(P); np.savez(OUT+"rootline.npz",s=t,P=P,px=q,z=zr); print("globe hit share",ok.mean(),"root line px every 80",q[::80].round(0).tolist(),"depth",zr.min().round(1),zr.max().round(1))
+# image-based root height above the contact line (lower quartile of the traced lashes' lower ends, gc_rootfit.py): 53 px temporal / central, 28 px nasal (x >= 740); beyond x 1200 unsupported (35 px assumed)
+if os.path.exists(OUT+"lower_ends.npy"):
+    hx=np.interp(X,[0,620,740,1160,1240,1450],[53,53,28,28,35,35]); q0,_=SC.Scene().cam.proj(Pb[ok]); q1,_=SC.Scene().cam.proj(LL[ok]); full=np.linalg.norm(q1-q0,axis=1); tau=np.clip(hx[ok]/full,.2,1.3); L=Pb[ok]+(LL[ok]-Pb[ok])*tau[:,None]; L=np.stack([UnivariateSpline(np.arange(len(L)),L[:,c],k=3,s=len(L)*.03**2)(np.arange(len(L))) for c in range(3)],1); d=np.r_[0,np.cumsum(np.linalg.norm(np.diff(L,axis=0),axis=1))]; t=np.linspace(0,d[-1],800); P=np.stack([np.interp(t,d,L[:,c]) for c in range(3)],1); q,zr=SC.Scene().cam.proj(P); np.savez(OUT+"rootline.npz",s=t,P=P,px=q,z=zr); print("image-based root line px",q[::80].round(0).tolist())

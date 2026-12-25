@@ -11,7 +11,7 @@ import mc2_gpu; mc2_gpu.acquire("goal95 multipose")
 import torch, math, gc_ribbon as RB, gc_3d as G3
 from gc_ribbon import enc,dec,Phi,Field,F_,PSF,defoc
 from gc_trace import load
-dev="cuda"; TAG=sys.argv[1]; ITS=int(sys.argv[2]) if len(sys.argv)>2 else 250; DEPTH=os.environ.get("DEPTH","0")=="1"; ONLYT=os.environ.get("ONLYT")=="1"; SMOKE=os.environ.get("SMOKE")=="1"; SEED=int(os.environ.get("SEED","0")); torch.manual_seed(SEED); rng=np.random.default_rng(SEED); HH=700; W=DA.W; T_=lambda a:torch.as_tensor(np.asarray(a),device=dev,dtype=torch.float32)
+dev="cuda"; TAG=sys.argv[1]; ITS=int(sys.argv[2]) if len(sys.argv)>2 else 250; DEPTH=os.environ.get("DEPTH","0")=="1"; ONLYT=os.environ.get("ONLYT")=="1"; DYN=os.environ.get("DYN")=="1"; SMOKE=os.environ.get("SMOKE")=="1"; SEED=int(os.environ.get("SEED","0")); torch.manual_seed(SEED); rng=np.random.default_rng(SEED); HH=700; W=DA.W; T_=lambda a:torch.as_tensor(np.asarray(a),device=dev,dtype=torch.float32)
 CF=G3.F; C=T_(CF.pos); fw,rt,up=T_(CF.fwd),T_(CF.rt),T_(CF.up)
 def rayt(q): sx=W-1-q[:,0]; sy=G3.SC.H-q[:,1]; return fw+((sx-W/2)/CF.F)[:,None]*rt+((sy-G3.SC.H/2)/CF.F)[:,None]*up
 def proj(P): v=P-C; z=v@fw; return torch.stack([W-1-W/2-CF.F*(v@rt)/z,G3.SC.H/2-CF.F*(v@up)/z],1),z
@@ -31,8 +31,9 @@ def sparse(fn,step):
     r,c,v,o=[],[],[],0
     for i,k in enumerate(n): B=fn(k,step,"cpu"); a=B.nonzero(); r.append(a[:,0]+int(off[i])); c.append(a[:,1]+o); v.append(B[a[:,0],a[:,1]]); o+=B.shape[1]
     return torch.sparse_coo_tensor(torch.stack([torch.cat(r),torch.cat(c)]),torch.cat(v),(M_,o)).coalesce().to(dev),o
-So,mo=sparse(RB.crm,5.); Sa,ma=sparse(RB.hat,6.); p=lambda *s:torch.zeros(*s,device=dev,requires_grad=True); o=p(mo,1); la=p(ma,1); dz=p(N,3); lw=p(N,2)
+So,mo=sparse(RB.crm,5.); Sa,ma=sparse(RB.hat,6.); p=lambda *s:torch.zeros(*s,device=dev,requires_grad=True); o=p(mo,1); o1=p(mo,1); la=p(ma,1); dz=p(N,3); lw=p(N,2)
 with torch.no_grad(): la-=1.5; h_=torch.sparse.mm(Sa.t(),hidp.float()[:,None]); la-=2.*(h_>.5*torch.sparse.mm(Sa.t(),torch.ones(M_,1,device=dev)))
+def dynpen(): a=torch.sparse.mm(So,o1)[:,0]; d=a[nx]-2*a+a[pv]; d=torch.where(first|last,torch.zeros_like(d),d); return 400*(d**2).sum()+.02*((a/3)**2).sum()
 def geom3():
     of=torch.sparse.mm(So,o)[:,0]; u=U0+of[:,None]*Nn; b=torch.stack([tt,tt**2,tt**3],1); z=z0[cid]+(b*(qz0+4*dz)[cid]).sum(1); return C+rayt(u)*z[:,None],of
 TW=float(os.environ.get("TW","3")); sub=T_(np.stack([off[i]+np.linspace(0,n[i]-1,10).round() for i in range(N)])).long()
@@ -46,7 +47,10 @@ def rend(P,z,pr,gain,xb=0.):
 def PB(q): x,y=q[:,0]/700-1,q[:,1]/300-1; return torch.stack([torch.ones_like(x),x,y,x*x,x*y,y*y,x**3,x*x*y],1)
 class View:
     def __init__(s,nm,I,g0,held,c0,sp): s.nm,s.g0,s.held=nm,g0,held; s.I=T_(np.pad(I,((0,HH-I.shape[0]),(0,0)),mode="edge") if I.shape[0]<HH else I[:HH]); s.ok=T_(np.pad(~sp,((0,HH-sp.shape[0]),(0,0))) if sp.shape[0]<HH else ~sp[:HH]); s.c0=T_(c0); s.c=p(8,2); s.g=p(1); s.bg=None
-    def P2(s,X): q,z=proj(X); return q+PB(q)@(s.c0+10*s.c),z
+    def P2(s,X):
+        q,z=proj(X); w=(s.c0+10*s.c); out=q+PB(q)@w
+        if DYN and s.nm!="T": out=out+Nn*(torch.sparse.mm(So,o1)*(w[0,1]/50.))        # per-lash normal motion LINEAR in lid height (shared by all poses; learned on train poses only)
+        return out,z
     def setup(s,X):
         with torch.no_grad(): q,_=s.P2(X)
         s.pr=pairs(q); m=torch.zeros(HH*W,device=dev); m[s.pr[1]]=1.; m=torch.nn.functional.max_pool2d(m.reshape(1,1,HH,W),25,1,12)[0,0]; s.M=m*s.ok
@@ -79,7 +83,7 @@ def main():
     mk=lambda c: View(str(c[3]["g0"]),S["S"][c[2]],c[3]["g0"],c[3]["held"],init_pose(sh[c[2]],geom3()[0],c[3]['g0']<12200),DA.sparkle(S["S"][c[2]],np.zeros(S["S"][c[2]].shape,bool)))
     act=[T0]; T0.setup(X)
     def joint(its,lr=1.):
-        ps=[dict(params=[o],lr=.03*lr),dict(params=[la],lr=.04*lr),dict(params=[lw],lr=.02*lr)]+([dict(params=[dz],lr=.02*lr)] if DEPTH else []); pv_=[dict(params=[v.c],lr=.003*lr) for v in act[1:]]+[dict(params=[v.g],lr=.02*lr) for v in act]+[dict(params=list(v.bg.parameters()),lr=.01*lr) for v in act]; op=torch.optim.Adam(ps+pv_); ac=[]
+        ps=[dict(params=[o],lr=.03*lr)]+([dict(params=[o1],lr=.05*lr)] if DYN else [])+[dict(params=[la],lr=.04*lr),dict(params=[lw],lr=.02*lr)]+([dict(params=[dz],lr=.02*lr)] if DEPTH else []); pv_=[dict(params=[v.c],lr=.003*lr) for v in act[1:]]+[dict(params=[v.g],lr=.02*lr) for v in act]+[dict(params=list(v.bg.parameters()),lr=.01*lr) for v in act]; op=torch.optim.Adam(ps+pv_); ac=[]
         for it in range(its):
             if it%20==0:
                 with torch.no_grad(): X,_=geom3()
@@ -87,7 +91,7 @@ def main():
             X,of=geom3(); sel=[act[0]]+[act[i] for i in rng.choice(np.arange(1,len(act)),min(3,len(act)-1),replace=False)] if len(act)>1 else act; L=0
             for k,v in enumerate(sel): L=L+v.loss(X)*(1. if k==0 else (len(act)-1)/max(len(sel)-1,1)/2)
             d2=of[nx]-2*of+of[pv]; d2=torch.where(first|last,torch.zeros_like(d2),d2); e=X[nx]-X; l=e.norm(dim=1); Ls=torch.zeros(N,device=dev).index_add(0,cid,l); b=torch.stack([tt,tt**2,tt**3],1)
-            L=L+400*(d2**2).sum()+.02*((of/3)**2).sum()+3*(((Ls-7.3)/1.)**2).sum()/2+.5*(dz**2).sum()+.5*(lw**2).sum()+.01*(la**2).sum()+TW*(torch.relu(turn(X)-.36)**2/.15**2/2).sum()+20*(torch.relu(13.36-X.norm(dim=1))**2).sum(); op.zero_grad(); L.backward(); op.step(); ac.append(float(L.detach()))
+            L=L+400*(d2**2).sum()+.02*((of/3)**2).sum()+(dynpen() if DYN else 0)+3*(((Ls-7.3)/1.)**2).sum()/2+.5*(dz**2).sum()+.5*(lw**2).sum()+.01*(la**2).sum()+TW*(torch.relu(turn(X)-.36)**2/.15**2/2).sum()+20*(torch.relu(13.36-X.norm(dim=1))**2).sum(); op.zero_grad(); L.backward(); op.step(); ac.append(float(L.detach()))
         print(f"   joint {len(act)} poses loss {np.mean(ac[-30:]):.0f} {time.time()-t0:.0f}s",flush=True)
     joint(ITS); print("T rms",T0.rms(geom3()[0])); lim=[15,30,45,65,85,105,125,160]
     for k,a in enumerate(lim):
@@ -100,5 +104,5 @@ def main():
     for c in he: v=mk(c); pose_fit(v,X); v.setup(X); hv.append(v); print("  HELD",c[3]["g0"],"dy",c[1],"rms",round(v.rms(X),2),flush=True)
     sp=lambda a:[a[off[i]:off[i+1]].cpu().numpy() for i in range(N)]; X24=np.array([np.stack([np.interp(np.linspace(0,1,24),np.linspace(0,1,len(x)),x[:,k]) for k in range(3)],1) for x in sp(X)],np.float32); a=torch.sigmoid(torch.sparse.mm(Sa,la)[:,0]).detach(); a24=np.array([np.interp(np.linspace(0,1,24),np.linspace(0,1,len(x)),x) for x in sp(a)],np.float32); ws=torch.exp((.35*lw[cid]*torch.stack([1-tt,tt],1)).sum(1)).clamp(.2,2.).detach(); w24=np.array([np.interp(np.linspace(0,1,24),np.linspace(0,1,len(x)),x) for x in sp(ws)],np.float32)*.045
     d=np.diff(X24,axis=1); l=np.linalg.norm(d,axis=2); e=d/l[...,None]; tu=np.arccos(np.clip((e[:,1:]*e[:,:-1]).sum(2),-1,1)).sum(1); print("length p10/50/90",np.percentile(l.sum(1),[10,50,90]).round(2),"turn",np.percentile(tu,[10,50,90]).round(2),"depth change vs prior mm",np.percentile((4*dz.detach().sum(1).abs()).cpu().numpy(),[10,50,90]).round(2))
-    pickle.dump(dict(P3=X24,rho_pv=a24,R=w24,hidden_share=hid,trace_id=[k[0]["id"] for k in keep],views=[dict(nm=v.nm,g0=v.g0,held=v.held,c=(v.c0+10*v.c).detach().cpu().numpy(),px=[x for x in sp(v.P2(X)[0].detach())],rms=v.rms(X),mask=v.M.cpu().numpy()>0) for v in act+hv],excluded=ex,length=l.sum(1),turn=tu),open(OUT+f"ba_{TAG}.pkl","wb")); np.savez(OUT+f"strands3d_{TAG}.npz",P3=X24,px=G3.F.proj(X24)[0].astype(np.float32),rho_pv=a24,R=w24,hidden_share=hid); print("saved",f"{time.time()-t0:.0f}s")
+    pickle.dump(dict(P3=X24,rho_pv=a24,R=w24,hidden_share=hid,o1=[x for x in (torch.sparse.mm(So,o1)[:,0].detach().split(n))] and [x.cpu().numpy() for x in torch.sparse.mm(So,o1)[:,0].detach().split(n)],trace_id=[k[0]["id"] for k in keep],views=[dict(nm=v.nm,g0=v.g0,held=v.held,c=(v.c0+10*v.c).detach().cpu().numpy(),px=[x for x in sp(v.P2(X)[0].detach())],rms=v.rms(X),mask=v.M.cpu().numpy()>0) for v in act+hv],excluded=ex,length=l.sum(1),turn=tu),open(OUT+f"ba_{TAG}.pkl","wb")); np.savez(OUT+f"strands3d_{TAG}.npz",P3=X24,px=G3.F.proj(X24)[0].astype(np.float32),rho_pv=a24,R=w24,hidden_share=hid); print("saved",f"{time.time()-t0:.0f}s")
 main()

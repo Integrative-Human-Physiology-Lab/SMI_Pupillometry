@@ -10,3 +10,5 @@ def frame(g):
     im=cv2.imread(FR+f"g{g}.png",0); assert im is not None,g
     return DA.clean(im,g)
 def u8(a): return np.clip(np.nan_to_num(a),0,255).astype(np.uint8)
+# 2026-12-25 AMENDMENT: fullrec/f531_border.npy runs through the lashes nasally (~21 px off at x 800-1060, ~60 px at 1060-1240; physics job). Every band / hugger / root / shift rule of this folder uses the traced contact line.
+if os.path.exists(OUT+"contact.npy") and os.environ.get("OLD_BORDER")!="1": DA.border531=lambda: np.load(OUT+"contact.npy").astype(np.float64)
