@@ -1,0 +1,3 @@
+from gc_common import *
+phi=np.load(DA.LM+"closure/lid_phi.npy"); z=np.load(DA.LM+"fullrec/frames.npz"); op=z["openness"]; pu=z["pupil_full"]; gl=z["glint_mid_full"]; n=len(phi); print(n,"phi finite",np.isfinite(phi).sum(),"pct",np.nanpercentile(phi,[0,1,5,25,50,75,95,99,100]).round(1),"openness pct",np.nanpercentile(op,[1,5,25,50,75,95]).round(2),"pupil finite",np.isfinite(pu[:,0]).sum())
+dphi=np.abs(np.gradient(phi)); st=dphi<.3; print("steady",st.sum()); h=np.histogram(phi[np.isfinite(phi)],np.arange(-30,40,3)); print(list(zip(h[1].round(),h[0]))); h2=np.histogram(phi[np.isfinite(phi)&st],np.arange(-30,40,3)); print("steady",list(zip(h2[1].round(),h2[0])))
