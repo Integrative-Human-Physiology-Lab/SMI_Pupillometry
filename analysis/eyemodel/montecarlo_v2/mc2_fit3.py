@@ -28,6 +28,18 @@ _spec = _iu.spec_from_file_location("gpu_lock", os.path.join(os.path.dirname(os.
 _gl = _iu.module_from_spec(_spec); _spec.loader.exec_module(_gl); _gl._held = True; sys.modules["gpu_lock"] = _gl
 from c1data import C1
 import mc2_fastscore as MF, mc2_streaks as MS, mc2_defocus_mf as MDF
+if os.environ.get("MC2_FAST", "0") == "1":
+    def _crop_T_nockpt(s, P, wv, rho, rect):
+        """FAST: MF.FastScorer.crop_T without gradient checkpointing for <= 4 strands (the per-proposal refinement of ONE strand: the
+        checkpoint only re-ran the forward in the backward; memory is small); identical values and gradients"""
+        if P.shape[0] > 4: return _crop_T_orig(s, P, wv, rho, rect)
+        seg2, _, segl, rho_ = s.R.segments(P, wv, rho); x0, y0, w, h = rect; v = s.v
+        ys, xs = torch.meshgrid(torch.arange(y0, y0 + h, device=s.dev, dtype=torch.float32), torch.arange(x0, x0 + w, device=s.dev, dtype=torch.float32), indexing="ij")
+        p = torch.stack([xs.reshape(-1), ys.reshape(-1)], -1); zo = v.zocc[y0 - v.y0:y0 - v.y0 + h, x0 - v.x0:x0 - v.x0 + w].reshape(-1)
+        N = P.shape[0]; K1 = seg2.shape[0] // N; S = torch.zeros(h * w, device=s.dev)
+        for l in range(N): S = S + torch.log1p(-(rho_[l] * MF._lash_max_cov(seg2[l * K1:(l + 1) * K1], p, zo)).clamp(max=0.999))
+        return torch.exp(S).reshape(h, w)
+    _crop_T_orig = MF.FastScorer.crop_T; MF.FastScorer.crop_T = _crop_T_nockpt
 RD.FOCUS, RD.APER, RD.SIG0 = 81.7, 0.5, 1.06
 TAG = os.environ.get("MC2_TAG", "fit3"); OUT = DA.OUT + f"step3/{TAG}/"; os.makedirs(OUT, exist_ok=True)
 dev = RD.dev; torch.manual_seed(0); SIG_N = 4.0; CL = 0.25; W_FIX = 0.09; NMAX = 20
@@ -138,7 +150,42 @@ def main():
                 for k in range(3):
                     p, _ = closed_pred(fr, P, Rr, r, k); se += float((((p - fr["obs"][k]) ** 2) * fr["mask"][k]).sum()); n += float(fr["mask"][k].sum())
         return math.sqrt(se / max(n, 1))
-    def fit_cbg(frs, P, Rr, r, iters=60):
+    def fit_cbg(frs, P, Rr, r, iters=60, chunk=25, _check=os.environ.get("MC2_CBG_CHECK", "0") == "1"):
+        if FAST and _check:
+            g0 = {fr["g"]: [b.gain.detach().clone() for b in cbg[fr["g"]]] for fr in frs}
+            _fit_cbg_fast(frs, P, Rr, r, iters, chunk); gf = {g: [b.gain.detach().clone() for b in cbg[g]] for g in g0}
+            for g in g0:
+                for k in range(3): cbg[g][k].gain.data.copy_(g0[g][k])
+            _fit_cbg_loop(frs, P, Rr, r, iters)
+            log(f"CBG CHECK: max |gain fast - loop| {max(float((gf[g][k] - cbg[g][k].gain).abs().max()) for g in g0 for k in range(3)):.2e} over {len(g0)} frames")
+            return
+        if FAST: return _fit_cbg_fast(frs, P, Rr, r, iters, chunk)
+        return _fit_cbg_loop(frs, P, Rr, r, iters)
+    def _fit_cbg_fast(frs, P, Rr, r, iters=60, chunk=25):
+        if True:
+            # FAST: every frame's closed background in one Adam (per tile k one stacked (frames, 1, gh, gw) tensor; the per-frame losses are
+            # independent, so the element-wise Adam updates equal the per-frame loop's); all frames share the base B0 = BcT[k]
+            for c0 in range(0, len(frs), chunk):
+                fs = frs[c0:c0 + chunk]
+                with torch.no_grad():
+                    Ts = [torch.stack([Rc.lash_layers(vc[k], to_closed(P, fr["g"]), Rr, r)[0] for fr in fs]) for k in range(3)]
+                    Ob = [torch.stack([fr["obs"][k] for fr in fs]) for k in range(3)]; Mk = [torch.stack([fr["mask"][k] for fr in fs]) for k in range(3)]
+                G = [torch.cat([cbg[fr["g"]][k].gain.detach() for fr in fs], 0).clone().requires_grad_(True) for k in range(3)]
+                opt = torch.optim.Adam(G, lr=0.03)
+                for it in range(IT(iters)):
+                    opt.zero_grad(); L = 0.0
+                    for k in range(3):
+                        b0 = cbg[fs[0]["g"]][k]; g = G[k]
+                        f = Fn.interpolate(g, size=(int((g.shape[2] - 1) * 80), int((g.shape[3] - 1) * 80)), mode="bicubic", align_corners=True)[:, 0, 120:120 + b0.h, 120:120 + b0.w]
+                        B = Fn.softplus(f) * b0.B0
+                        L = L + (huber((RD.enc(B * Ts[k] + l_lash * (1 - Ts[k])) - Ob[k]) / SIG_N) * Mk[k]).sum()
+                        q = g[:, 0]; L = L + 50 * (((q[:, :, 2:] - 2 * q[:, :, 1:-1] + q[:, :, :-2]) ** 2).sum() + ((q[:, 2:] - 2 * q[:, 1:-1] + q[:, :-2]) ** 2).sum())
+                    L.backward(); opt.step()
+                with torch.no_grad():
+                    for j, fr in enumerate(fs):
+                        for k in range(3): cbg[fr["g"]][k].gain.data.copy_(G[k][j:j + 1])
+            return
+    def _fit_cbg_loop(frs, P, Rr, r, iters=60):
         for fr in frs:
             ps = [p_ for b in cbg[fr["g"]] for p_ in b.parameters()]; opt = torch.optim.Adam(ps, lr=0.03)
             with torch.no_grad(): Ts = [Rc.lash_layers(vc[k], to_closed(P, fr["g"]), Rr, r)[0] for k in range(3)]
@@ -276,14 +323,14 @@ def main():
             M0s = torch.stack([c["M0g"][geo] for c in C]); tq_i = [j for j, c in enumerate(C) if "q0" in c] if TETHER > 0 else []
             q0s = torch.stack([C[j]["q0"] for j in tq_i]) if tq_i else None
             for it in range(IT(iters)):
-                opt.zero_grad(); P, Rr, r = strands(); L = 0.0
-                if use_closed:
+                opt.zero_grad(); P, Rr, r = strands(); L = 0.0      # strands built ONCE; each tile back-propagated at once (one render graph alive:
+                if use_closed:                                      # a single backward of all 9 tiles OOMed at the 3 GB cap), retain_graph on the strand graph only
                     for fr in [CT[i] for i in np.random.choice(len(CT), ncl, replace=False)]:
                         for k in range(3):
-                            p, _ = closed_pred(fr, P, Rr, r, k); L = L + (huber((p - fr["obs"][k]) / SIG_N) * fr["mask"][k]).sum() * (len(CT) / ncl) * 0.25
+                            p, _ = closed_pred(fr, P, Rr, r, k); ((huber((p - fr["obs"][k]) / SIG_N) * fr["mask"][k]).sum() * (len(CT) / ncl) * 0.25).backward(retain_graph=True)
                 if use_f531:
                     for k in range(3):
-                        p = f_pred(F, P, Rr, r, k); L = L + (huber((p - F["obs"][k]) / SIG_N) * F["mask"][k]).sum()
+                        p = f_pred(F, P, Rr, r, k); (huber((p - F["obs"][k]) / SIG_N) * F["mask"][k]).sum().backward(retain_graph=True)
                 Mgs = torch.stack([c["Mg"] for c in C]); ps = torch.stack([c["p"] for c in C])
                 prior = ((((Mgs[:, geo] - M0s) / tether) ** 2).sum() * 0.5 + (((ps[:, 0] - math.log(0.3)) / 0.7) ** 2).sum() * 0.5 + (((ps[:, 1] - math.log(6.0)) / 0.7) ** 2).sum() * 0.5
                          + (((ps[:, 2] - math.log(0.15)) / 0.7) ** 2).sum() * 0.5 + (((torch.sigmoid(ps[:, 4]) - 0.4) / 0.12) ** 2).sum() * 0.5)
