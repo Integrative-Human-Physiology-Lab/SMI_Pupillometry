@@ -157,3 +157,8 @@ and tested at 5 % / 3 (lower bound at 98.3 %) as a second line.
   against all frames the model jobs declare today, with the usual margin (72 frames, so that whole clips stay > 60 away): **no frame of the round 1 or round 2 list is affected, so none was replaced;** the lists stay
   as in (i). Five of 66 background clips for planted items lay in C3; they are removed for round 1, and every builder now refuses the range. Eight of the 88 items of round 0b
   had been planted on C3 clips. That round is finished and stays as reported: its truth was planted and no model answer was involved. Rounds 0c and s1 used no C3 clip.
+- 2026-12-25 (n): **the streak round s1 is not run: none of the 11 lines offered (Sa and Sc in 4 frames each; B, C, D at f531) meets the limits of (l).** The limits were not changed. Contrast / noise
+  is 0.7 to 1.6 on all 11 (limit 2; the planted shadows of 0c had 2.1 or more). It stays below 2 for every line with four other flank distances and six noise samples; one half of C reaches 2.06.
+  At f531 the lid also moves only 5 px against the eye (limit 30). Two lines have only 8 tracked frames, and four have no lid line in their clip. Sa, Sc, B, C and D are therefore reported as "not
+  testable by raters", which is neither for nor against a shadow. No rater saw them. Other frames of the same streaks may be offered under the same limits; how many were searched
+  must then be reported.

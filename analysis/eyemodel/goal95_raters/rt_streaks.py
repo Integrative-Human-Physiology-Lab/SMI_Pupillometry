@@ -1,7 +1,6 @@
 """Streak round s1 (PREREG section 9 l): real streaks named by the project, hidden among planted lines of the same width and depth. Motion sheet.
 usage: rt_streaks.py check | build            input: goal95/physics/streak_items_for_raters.json (read-only)
- {"coords": "picture" (x = full px - 235, y = full px) or "full",
-  "streaks": [{"name": "Sa", "frame": global decoded frame, "polyline": [[x, y], ...]}, ...]}   several frames per streak are welcome
+ items: id "<streak>_<frame>", frame (global decoded), polyline_raw (raw full-frame px). Only these three fields are used.
 check prints which streaks meet the limits. build writes D:/rs1/ and the key. No physics verdict is read."""
 import sys, os, pickle, numpy as np
 from rt_common import *
@@ -19,7 +18,7 @@ def lid_line(g, F):
     return None
 def real(src=SRC):
     """-> eligible items (one per streak: the frame with the most lid motion) and the fate of every line offered"""
-    J = json.load(open(src)); dx = 235 if J["coords"] == "full" else 0; V = FR.clips(sorted({s["frame"] for s in J["streaks"]})); op = np.load(FR.FULL + "frames.npz")["openness"]; best, log = {}, []
+    J = json.load(open(src)); assert J["coordinates"].startswith("raw full-frame px"); dx = 235; J = dict(streaks=[dict(name=i["id"].split("_")[0], frame=i["frame"], polyline=i["polyline_raw"]) for i in J["items"]]); V = FR.clips(sorted({s["frame"] for s in J["streaks"]})); op = np.load(FR.FULL + "frames.npz")["openness"]; best, log = {}, []
     san = [np.array(v, float) for f in json.load(open(R1.SAN, encoding="utf-8-sig"))["features"] for k, v in f.items() if k.startswith("polyline")]
     for s in J["streaks"]:
         g = int(s["frame"]); P = resample(np.array(s["polyline"], float) - (dx, 0), 1.0); L = length(P); n = min(len(P), 110); P = P[(len(P) - n) // 2:][:n]; o = dict(name=s["name"], frame=g, length=round(L)); log.append(o); bad = []
