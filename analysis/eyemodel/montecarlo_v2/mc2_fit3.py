@@ -502,6 +502,34 @@ def main():
                 else: prior = prior + (torch.relu(turn.abs() - 20.6) / 10.0) ** 2 * 0.5 + torch.relu(-Mg_[4] * Mg_[8]) * 0.02
             (L + prior).backward(); opt.step()
         return dict(c, Mg=Mg0.index_add(0, idx, dM.detach()), M0g=Mg0.index_add(0, idx, dM.detach()), p=p.detach())
+    def refine_batch(cs, rviews, iters=REF_IT):
+        """FAST: refine() for several single-strand proposals at once against the SAME committed state (geometry, priors and Adam batched;
+        each proposal's crop losses on its own rectangles as in refine()); returns (refined clumps, per proposal {view name: rect})"""
+        B = len(cs); idx = torch.tensor(geo, device=dev); Mg0 = torch.stack([c["Mg"] for c in cs]); p0 = torch.stack([c["p"] for c in cs])
+        with torch.no_grad(): P0, _, _ = strands_fast(cs)
+        RR = []
+        for b in range(B):
+            rr = [(FS, tf, FS.rect_of(tf(P0[b:b + 1])), nm) for FS, tf, nm in rviews]; RR.append([(FS, tf, rc, nm) for FS, tf, rc, nm in rr if rc is not None and FS.in_band(tf(P0[b:b + 1]))])
+        act = [b for b in range(B) if RR[b]]
+        dM = torch.zeros(B, len(geo), device=dev, requires_grad=True); p = p0.clone().requires_grad_(True)
+        opt = torch.optim.Adam([{"params": [dM], "lr": 0.01}, {"params": [p], "lr": 0.02}])
+        if act:
+            for it in range(IT(iters)):
+                opt.zero_grad(); Mg = Mg0.index_add(1, idx, dM); Mgc = torch.cat([Mg[:, :2], Mg[:, 2:3].clamp(min=0.8), Mg[:, 3:]], 1)
+                P, _ = MG.lash_curves(RL, Mgc); Rr = _taper.expand(B, -1); r = torch.sigmoid(p[:, 4])
+                L = sum(FS.crop_loss(tf(P[b:b + 1]), 2 * Rr[b:b + 1], r[b:b + 1], rc) for b in act for FS, tf, rc, nm in RR[b])
+                m = torch.zeros(B, device=dev); m[act] = 1.0
+                prior = (m[:, None] * (dM / tether) ** 2).sum() * 0.5 + (m * ((torch.sigmoid(p[:, 4]) - 0.4) / 0.12) ** 2).sum() * 0.5
+                if SHAPE:
+                    turn = 0.5 * (Mg[:, 4] + Mg[:, 8]) * Mg[:, 2]
+                    if SHAPE2: prior = prior + (m * (K_TURN * torch.relu(poly_turn(P) - 0.36) ** 2 + 0.5 * ((Mg[:, 2] - 7.3) / 1.0) ** 2 + torch.relu(-Mg[:, 4] * Mg[:, 8]) * 0.02)).sum()
+                    else: prior = prior + (m * ((torch.relu(turn.abs() - 20.6) / 10.0) ** 2 * 0.5 + torch.relu(-Mg[:, 4] * Mg[:, 8]) * 0.02)).sum()
+                (L + prior).backward(); opt.step()
+        out = []
+        for b, c in enumerate(cs):
+            if not RR[b]: out.append(c); continue
+            M_ = Mg0[b].index_add(0, idx, dM[b].detach()); out.append(dict(c, Mg=M_, M0g=M_.clone(), p=p[b].detach()))
+        return out, [{nm: rc for FS, tf, rc, nm in RR[b]} for b in range(B)]
     def birth_gain(c, views, own=0):
         """exact sr_lash gain of adding strand c on every view. Decision value = the gain on the proposal's OWN view (the calibrated
         single-view rule), vetoed (-> -inf) if the other informative views together disagree (sum < 0); returns (value, per-view gains)"""
@@ -558,21 +586,42 @@ def main():
             for Qn in sorted(set(len(x[0]) for x in pre)):
                 idx = [i for i, x in enumerate(pre) if len(x[0]) == Qn]
                 for i, res in zip(idx, lift_batch([(pre[i][0], pre[i][1], pre[i][2]) for i in idx], refview_tf, view_for_lift)): lifted[i] = res
+        # FAST: speculative batched refinement (chunks of RB proposals refined against the state at the chunk start); a proposal whose
+        # refinement rectangle overlaps one of a strand ACCEPTED earlier in the same chunk (same view) is re-refined alone against the
+        # current state -> the same refinement as the sequential loop
+        RB = 12; spec = {}; acc_rects = []
+        def _ovl(a, b): return not (a[0] + a[2] <= b[0] or b[0] + b[2] <= a[0] or a[1] + a[3] <= b[1] or b[1] + b[3] <= a[1])
+        n_rerefined = 0
         for i, (P2, srcname, zp, bd) in enumerate(pre):
+            if FAST and i not in spec and i in lifted and lifted[i][1] <= GATE and lifted[i][0]["N"] == 1:
+                j1 = [j for j in range(i, len(pre)) if j in lifted and lifted[j][1] <= GATE and lifted[j][0]["N"] == 1][:RB]
+                if j1:
+                    outs, rects = refine_batch([lifted[j][0] for j in j1], rviews)
+                    for j, o, rc in zip(j1, outs, rects): spec[j] = (o, rc)
+                    acc_rects = []
             c, err = lifted[i] if i in lifted else lift(P2, 1, srcname, refview_tf, view_for_lift, zp); rec = dict(stage=stage, round=rnd, source=srcname, lift_err_px=round(err, 2), polyline=np.round(P2, 1).tolist(),
                                                                                    blur_depth=None if not (bd and bd.get("ok")) else dict(z=bd["z"], sd=round(bd["sd"], 1), sigma=round(bd["sigma"], 2)))
             if err > GATE: rec.update(decision="reject", reason="lift"); moves.append(rec); continue
-            cR = refine(c, rviews); mg, gs = birth_gain(cR, views, own_idx); rec.update(mean_gain=round(mg, 2), n_informative=int(sum(abs(g) > 1e-3 for g in gs)), gains=[round(g, 1) for g in gs])
+            if FAST and i in spec:
+                cR, rc_i = spec[i]
+                if any(nm in rc_i and _ovl(rc_i[nm], ra) for nm, ra in acc_rects): cR = refine(c, rviews); n_rerefined += 1
+            else: cR = refine(c, rviews); rc_i = {}
+            mg, gs = birth_gain(cR, views, own_idx); rec.update(mean_gain=round(mg, 2), n_informative=int(sum(abs(g) > 1e-3 for g in gs)), gains=[round(g, 1) for g in gs])
             if DIAG:
                 mg0, gs0 = birth_gain(c, views, own_idx); rn = [nm for FS, tf, nm in rviews]
                 log(f"DIAG {i} lift {err:.1f}px raw mean {mg0:.0f} refined mean {mg:.0f} | refined per view " + " ".join(f"{'*' if nm in rn else ''}{g:.0f}" for (FS, tf, nm), g in zip(views, gs)) + " | raw per view " + " ".join(f"{g:.0f}" for g in gs0))
                 if i >= 11: log("DIAG done"); sys.exit(0)
             if mg > (-1e8 if (SMOKE and not REALRULE) else TAU):
+                if FAST:
+                    with torch.no_grad(): Pa, _, _ = clump_strands(cR)
+                    for FS_, tf_, nm_ in rviews:
+                        ra = FS_.rect_of(tf_(Pa))
+                        if ra is not None: acc_rects.append((nm_, ra))
                 commit_where(views, gs); cR["own"] = views[own_idx][2]; set_q0(cR); C.append(cR); clump_of.append(assign_clump(cR, refview_tf)); rec.update(decision="accept", clump=clump_of[-1]); acc += 1
             else: rec.update(decision="reject", reason="data")
             moves.append(rec)
             if i % 20 == 19: log(f"{stage} round {rnd}: {i + 1} proposals, {acc} accepted ({time.time() - t0:.0f} s)"); mc2_gpu.guard("births")
-        log(f"{stage} round {rnd}: accepted {acc} of {min(len(props), cap)}" + (f" [{props[0][1].split(' sigma')[0]}]" if props else "")); return acc
+        log(f"{stage} round {rnd}: accepted {acc} of {min(len(props), cap)}" + (f" [{props[0][1].split(' sigma')[0]}]" if props else "") + (f"; speculative refinement: {n_rerefined} re-refined" if FAST else "")); return acc
     # ---------------------------------------------------------------- PROFILE (MC2_PROFILE=1): wall time per stage, CUDA-synchronised
     PROF = os.environ.get("MC2_PROFILE", "0") == "1"; TM = {}; NC_ = {}
     def timed(name, f):
@@ -588,7 +637,7 @@ def main():
         for FS_ in list(FSc.values()) + [FSf]:
             FS_.gain = timed("sr_lash gain (birth, per view)", FS_.gain); FS_.removal_gain = timed("sr_lash removal (death, per view)", FS_.removal_gain)
             FS_.crop_loss = timed("crop_loss (refine fwd)", FS_.crop_loss); FS_.set_state = timed("sr_lash set_state (sync)", FS_.set_state)
-    lift = timed("lift", lift); lift_batch = timed("lift_batch", lift_batch); refine = timed("refine (per proposal)", refine); birth_gain = timed("birth_gain (all views)", birth_gain)
+    lift = timed("lift", lift); lift_batch = timed("lift_batch", lift_batch); refine = timed("refine (per proposal)", refine); refine_batch = timed("refine_batch", refine_batch); birth_gain = timed("birth_gain (all views)", birth_gain)
     refit = timed("joint refit", refit); fit_dpose = timed("fit_dpose", fit_dpose); fit_cbg = timed("fit_cbg", fit_cbg); fit_fbg = timed("fit_fbg", fit_fbg)
     deaths = timed("deaths", deaths); sync = timed("sync", sync)
     # ---------------------------------------------------------------- A: closed side
