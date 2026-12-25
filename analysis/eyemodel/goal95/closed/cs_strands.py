@@ -38,6 +38,10 @@ def chain(q, w, amp, z, rad, mb=None):
     A = amp * w / sw; op = (1 - torch.exp(-A)).clamp(1e-4, 0.985)
     cov = (sl ** 2)[..., None, None] * e[..., :, None] * e[..., None, :]; pn = torch.stack([-e[..., 1], e[..., 0]], -1); cov = cov + (sw ** 2)[..., None, None] * pn[..., :, None] * pn[..., None, :]
     return m.reshape(-1, 2), cov.reshape(-1, 2, 2), op.reshape(-1), z.reshape(-1), torch.stack([torch.ones_like(rad), rad], -1).reshape(-1, 2)
+HQ = os.environ.get("HQ") == "1"; _s = torch.linspace(0, 1, NS + 1, device=dev); LAG = torch.stack([(1 - _s) * (1 - 2 * _s), 4 * _s * (1 - _s), _s * (2 * _s - 1)])
+def hprof(h):
+    """height along the lash from root / mid / tip. Default: two straight pieces (kinks when seen from another lid angle!); HQ=1: one smooth quadratic"""
+    return h @ LAG if HQ else Fn.interpolate(h[:, None], size=NS + 1, mode="linear", align_corners=True)[:, 0]
 class Strands(torch.nn.Module):
     """canonical control points c (S, NC, 2) in closed-reference picture px; upper: + shell height h (S, 3) mm along s (0 = lid skin); widths / darkness / radiance along s"""
     def __init__(s, c, w, a, K, upper, g0=None):
@@ -54,7 +58,7 @@ class Strands(torch.nn.Module):
         q = BM @ s.c                                                                 # (S, NS+1, 2) canonical px
         if True:                                                                     # 3D for both fringes: eye frame, rig mm (lower: camera-fixed, no lid pose)
             if not s.upper: Rm, tv = getattr(s, 'off', None) or (torch.eye(3, device=dev), torch.zeros(3, device=dev))   # off: head-vs-goggle shift in another closure (cs_c4.py)
-            h = Fn.interpolate(s.h[:, None], size=NS + 1, mode="linear", align_corners=True)[:, 0]; dr = ray(q[..., 0], q[..., 1]); r = R_SK + h
+            h = hprof(s.h); dr = ray(q[..., 0], q[..., 1]); r = R_SK + h
             b = (dr * C0).sum(-1); cc = (C0 * C0).sum() - r ** 2; t = -b - torch.sqrt(torch.clamp(b * b - cc, min=1e-4)); X = (C0 + dr * t[..., None]) @ Rm.T + tv
             u, v, z = proj(X); x = torch.stack([u, v], -1); x0_ = x
         if K:
@@ -208,7 +212,7 @@ def export_mm(M, tag):
     from cl_tomo import OUT as CLO; T = json.load(open(CLO + "pose/C1_TCO.json"))["rot_deg"]; Rco = Rz(T32(T["rz"]) * D2R) @ Ry(T32(T["ry"]) * D2R) @ Rx(T32(T["rx"]) * D2R); d = {}
     with torch.no_grad():
         for nm, S in (("upper", M.up), ("lower", M.lo)):
-            q = BM @ S.c; h = Fn.interpolate(S.h[:, None], size=NS + 1, mode="linear", align_corners=True)[:, 0]; dr = ray(q[..., 0], q[..., 1]); b = (dr * C0).sum(-1); cc = (C0 * C0).sum() - (R_SK + h) ** 2
+            q = BM @ S.c; h = hprof(S.h); dr = ray(q[..., 0], q[..., 1]); b = (dr * C0).sum(-1); cc = (C0 * C0).sum() - (R_SK + h) ** 2
             X = C0 + dr * (-b - torch.sqrt(torch.clamp(b * b - cc, min=1e-4)))[..., None]; z = ((X - C0) * FW).sum(-1); w, a, r = S.attrs(); d[nm + "_pts_eye_mm"] = X.cpu().numpy(); d[nm + "_width_sigma_mm"] = (w * z[:, 1:] / FPX).cpu().numpy(); d[nm + "_absorb"] = a.cpu().numpy(); d[nm + "_radiance"] = r.cpu().numpy()
             if nm == "upper": d["upper_pts_lidO_mm"] = (X @ Rco).cpu().numpy()
     np.savez_compressed(OUT95 + f"strands3d_{tag}.npz", note=export_mm.__doc__, **d); L = np.linalg.norm(np.diff(d["upper_pts_eye_mm"], axis=1), axis=2).sum(1); print("exported mm; upper", len(L), "length mm p10/50/90", np.percentile(L, [10, 50, 90]).round(2), flush=True)
