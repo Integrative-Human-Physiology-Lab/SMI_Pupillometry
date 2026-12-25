@@ -49,7 +49,7 @@ class GainBG(torch.nn.Module):
 def main():
     scene = SC.Scene(); Rf = RD.Renderer(scene); Rc = RD.Renderer(scene, occluder_roles=())          # closed frames: no f531 occluders
     D = C1(tco_from="V19"); A = MG.anchors(); RL = MG.RootLine(A)
-    M = np.load(DA.LM + "closure/O_ref.npz")["M_f531_to_O"]; rx0 = math.radians(-float(M[1, 2]) / 15.5)
+    M = np.load(DA.LM + "closure/O_ref.npz")["M_f531_to_O"]; rx0 = math.radians(+float(M[1, 2]) / 15.5)   # SIGN FIXED 2026-12-24: +4.01 deg (the f531 root line lands on the O border at the same offset as on the f531 border only with +; with - it was 107 px off)
     Rm = torch.tensor([[1, 0, 0], [0, math.cos(rx0), -math.sin(rx0)], [0, math.sin(rx0), math.cos(rx0)]], dtype=torch.float32, device=dev)
     def pose(g):
         R, t = D.pose_closed(g); return R.to(dev).float(), t.to(dev).float()

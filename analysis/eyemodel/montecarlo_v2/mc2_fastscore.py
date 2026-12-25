@@ -26,7 +26,33 @@ def _lash_max_cov(seg2, p, zo):
     sg = torch.sqrt(sg * sg + 1.0 / 12.0) * math.sqrt(2.0)
     return (0.5 * (torch.erf((ww - dd) / sg) + torch.erf((ww + dd) / sg)) * vis).amax(0)
 
+def view_dict(cam, x0, y0, w, h, B_lin, obs, mask, zocc=None, name="view"):
+    """a camera-only sr_lash StaticView dict for any crop / pose (no LED shadow channels: one dummy channel, never used);
+    zocc None = no occluders (the closure convention for the closed frames)"""
+    return dict(x0=int(x0), y0=int(y0), w=int(w), h=int(h), Cd=1, sig_rcv=1.1, cam_pos=np.asarray(cam.pos, float), cam_fwd=np.asarray(cam.fwd, float),
+                cam_up=np.asarray(cam.up, float), cam_F=float(cam.F), name=name, orig=np.zeros((1, h, w, 4), np.float32), lite=np.zeros((1, 4), np.float32),
+                B=np.asarray(B_lin, np.float32), obs=np.asarray(obs, np.float32), mask=np.asarray(mask, np.float32),
+                zocc=None if zocc is None else np.asarray(zocc, np.float32))
+
 class FastScorer:
+    @classmethod
+    def from_dict(cls, d, l_lash_grey=8.0):
+        s = cls.__new__(cls); s.mask_lost = 0.0; s.v = SL.StaticView(d, "cuda"); s._init_r(l_lash_grey); return s
+    @classmethod
+    def from_static(cls, path, B_lin, obs, mask, l_lash_grey=8.0):
+        """a prebuilt sr_static view (e.g. the tall f531 view, rows 0-575, with the Unity occluder z-buffer); B / obs / mask replaced"""
+        z = np.load(path, allow_pickle=False); d = {k: z[k] for k in z.files}
+        for k in ("x0", "y0", "w", "h", "Cd"): d[k] = int(d[k])
+        d["sig_rcv"] = float(d["sig_rcv"]); d["cam_F"] = float(d["cam_F"]); d["name"] = str(d.get("name", ""))
+        d["B"] = np.asarray(B_lin, np.float32); d["obs"] = np.asarray(obs, np.float32); d["mask"] = np.asarray(mask, np.float32)
+        for k in ("E", "G", "role", "albedo"): d.pop(k, None)
+        d["orig"] = d["orig"][:1]; d["lite"] = d["lite"][:1]; d["Cd"] = 1            # camera only: one dummy channel
+        return cls.from_dict(d, l_lash_grey)
+    def set_B(s, B_lin):
+        s.v.B = torch.as_tensor(np.asarray(B_lin, np.float32) if not torch.is_tensor(B_lin) else B_lin, dtype=torch.float32, device=s.dev).contiguous()
+    def _init_r(s, l_lash_grey):
+        s.R = SL.LashRenderer(s.v, focus=FOCUS, aper=APER, sig0=SIG0, l_lash_grey=l_lash_grey, shadows=False, glint_bites=False, sigma_n=SIG_N, occlusion=True)
+        s.dev = s.v.dev
     def __init__(s, B_lin, obs, mask, y_off=0, view_path=VIEW, l_lash_grey=8.0):
         z = np.load(view_path, allow_pickle=False); d = {k: z[k] for k in z.files}
         for k in ("x0", "y0", "w", "h", "Cd"): d[k] = int(d[k])
@@ -36,8 +62,7 @@ class FastScorer:
         d["B"] = np.asarray(B_lin[r0:r1], np.float32); d["obs"] = np.asarray(obs[r0:r1], np.float32); d["mask"] = np.asarray(mask[r0:r1], np.float32)
         s.mask_lost = float(np.asarray(mask).sum() - d["mask"].sum())                       # mask pixels outside the sr band crop
         s.v = SL.StaticView(d, "cuda")
-        s.R = SL.LashRenderer(s.v, focus=FOCUS, aper=APER, sig0=SIG0, l_lash_grey=l_lash_grey, shadows=False, glint_bites=False, sigma_n=SIG_N, occlusion=True)
-        s.dev = s.v.dev
+        s._init_r(l_lash_grey)
     def set_state(s, P, wv, rho):
         if P.shape[0] == 0:                                                                 # sr_lash needs >= 1 lash: one of darkness 0
             P = torch.zeros(1, 21, 3, device=s.dev); P[..., 2] = 50.0; P[..., 0] = torch.linspace(0, 1, 21, device=s.dev); wv = torch.full((1, 21), 0.09, device=s.dev); rho = torch.zeros(1, device=s.dev)
@@ -50,6 +75,9 @@ class FastScorer:
         if not s.in_band(P): s.R._pending = None; return 0.0          # nothing of it inside the scored band: no data, gain 0
         return s.R.propose(None, dict(P=P.detach().float().contiguous(), wv=wv.detach().float().contiguous(), rho=rho.detach().float().contiguous()))
     def commit(s): s.R.accept()
+    def removal_gain(s, i):
+        """loss decrease if strand i of the current state is REMOVED (keep value = -this); call commit() to apply"""
+        return s.R.propose(i, None)
     def rect_of(s, P, pad=30):
         q, _ = s.v.cam.proj(P.detach()); q = q.reshape(-1, 2).cpu().numpy(); v = s.v
         x0 = int(max(v.x0, np.floor(q[:, 0].min()) - pad)); x1 = int(min(v.x0 + v.w, np.ceil(q[:, 0].max()) + pad))

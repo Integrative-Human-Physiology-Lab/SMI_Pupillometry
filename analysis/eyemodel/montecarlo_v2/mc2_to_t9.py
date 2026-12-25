@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import mc_geom as MG
 T9 = "D:/Komisaruk_Lab/Iris Study/BENCHMARK/T9_cuda_tools/"
 def main():
-    d = sys.argv[1].rstrip("/") + "/"; z = np.load(d + next(f for f in ("clump.npz", "closed.npz", "fit1.npz") if os.path.exists(d + f))); tmpl = np.load(T9 + "gh/det_frozen.npz", allow_pickle=True)
+    d = sys.argv[1].rstrip("/") + "/"; z = np.load(d + next(f for f in ("joint.npz", "clump.npz", "closed.npz", "fit1.npz") if os.path.exists(d + f))); tmpl = np.load(T9 + "gh/det_frozen.npz", allow_pickle=True)
     A = MG.anchors(); RL = MG.RootLine(A)
     if "P3" in z.files: P = z["P3"].astype(np.float64)                          # clump model: the strands themselves (singles + children)
     else:
@@ -23,19 +23,21 @@ def main():
         s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]; q = np.linspace(0, s[-1], 17)
         out.append(np.stack([np.interp(q, s, p[:, k]) for k in range(3)], -1))
     out = np.array(out)
-    M = np.load("D:/Komisaruk_Lab/Iris Study/LASH_MATCH/closure/O_ref.npz")["M_f531_to_O"]; rx0 = np.radians(-float(M[1, 2]) / 15.5)
+    M = np.load("D:/Komisaruk_Lab/Iris Study/LASH_MATCH/closure/O_ref.npz")["M_f531_to_O"]; rx0 = np.radians(+float(M[1, 2]) / 15.5)
     cs, sn = np.cos(rx0), np.sin(rx0); R = np.array([[1, 0, 0], [0, cs, -sn], [0, sn, cs]]); pts = (out @ R).astype(np.float32)
     keep = {k: tmpl[k] for k in tmpl.files if k not in ("pts", "thick", "opac", "ids", "extra", "l_lash", "note", "args", "log")}
     np.savez_compressed(d + "t9_mc2.npz", pts=pts, thick=((z["w"] if "w" in z.files else np.full(len(pts), 0.09)) / np.sqrt(12)).astype(np.float32), opac=np.clip(z["rho"], 1e-4, 0.999).astype(np.float32),
                         ids=np.array([f"M{i:04d}" for i in range(len(pts))]), extra=np.zeros(len(pts), bool), l_lash=float(z["l_m"]), log=np.zeros((1, 2)),
-                        note=np.array("montecarlo_v2 step (ii): 88 detector-started smooth 3D lashes fitted on f531 alone in the Unity-rig renderer"),
+                        note=np.array(f"montecarlo_v2 strands from {d} ({len(pts)} strands)"),
                         args=np.array(d), **keep)
     code = T9 + "code/"
     bat = f'''@echo off
 call "{code}cudaenv.bat"
 set GPY=D:\\Komisaruk_Lab\\IS_TOOLS\\GaussianHaircut\\venv\\Scripts\\python.exe
-%GPY% "{code}gh_eval.py" "{d}t9_mc2.npz" MC2 > "{d}t9_gh_eval.log" 2>&1
-%GPY% "{code}eval_reopen.py" "{d}t9_eval_reopen.json" "{d}t9_mc2.npz:MC2" "{T9}gh/nolash_control.npz:no_lash_control" > "{d}t9_eval_reopen.log" 2>&1
+set FIX=C:/Users/sider/Documents/GitHub/SMI_Pupillometry/analysis/eyemodel/montecarlo_v2/t9fix/
+REM t9fix copies: the T9 evaluators with the f531 pose SIGN fixed (+4.01 deg) and the shared-registry lock shim (2026-12-24)
+%GPY% "%FIX%gh_eval_rx.py" "{d}t9_mc2.npz" MC2 > "{d}t9_gh_eval.log" 2>&1
+%GPY% "%FIX%eval_reopen_rx.py" "{d}t9_eval_reopen.json" "{d}t9_mc2.npz:MC2" "{T9}gh/nolash_control.npz:no_lash_control" > "{d}t9_eval_reopen.log" 2>&1
 echo T9 EVAL DONE
 '''
     open(d + "run_t9_eval.bat", "w").write(bat.replace("/", "\\")); print("wrote", d + "t9_mc2.npz", pts.shape, "rx0 %.2f deg" % np.degrees(rx0))
