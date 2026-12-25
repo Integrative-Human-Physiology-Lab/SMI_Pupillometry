@@ -41,7 +41,8 @@ def items_of(args):
     def no(k): why[k] = why.get(k, 0) + 1
     for cls, kind in want:
         for _ in range(250 if cls == "shadow" else 80):
-            j = int(rng.integers(len(fr))); C = fr[j]; t = tang(smooth(C)); m = len(C) // 2; ori = np.arctan2(t[m, 1], t[m, 0]); nv = np.array([-t[m, 1], t[m, 0]]) * rng.choice([-1, 1]); dep, sg = LS[rng.integers(len(LS)), :2]; soft = 9; mult = cls in ("shadow", "surface"); over = kind in ("over_eye", "eye"); skin = kind == "skin"; near = cls == "near"
+            j = int(rng.integers(len(fr))); C = fr[j]; t = tang(smooth(C)); m = len(C) // 2; ori = np.arctan2(t[m, 1], t[m, 0]); nv = np.array([-t[m, 1], t[m, 0]]) * rng.choice([-1, 1]); dep, sg = LS[rng.integers(len(LS)), :2]; soft = 9; mult = cls in ("shadow", "surface"); match = kind.endswith("_m"); over = kind.replace("_m", "") in ("over_eye", "eye"); skin = kind == "skin"; near = cls == "near"
+            if match and cls != "shadow": dep, sg = ST[rng.integers(len(ST))]; soft = max(9, 2.4 * sg)          # width and depth of streaks for every type
             if cls == "shadow":
                 C = P.arc(C)
                 if C is None: no("no arc"); continue
@@ -72,6 +73,7 @@ def items_of(args):
             while i1 + 1 in k: i1 += 1
             K = range(i0, i1 + 1); root = Q[[0, -1]][np.abs(Q[[0, -1], 1] - yy(Q[[0, -1]])).argmin()]
             if len(K) < 13: no("tracks too short"); continue
+            if match: n_ = int(rng.integers(13, len(K) + 1)); b0 = int(rng.integers(max(i0, a - n_ + 1), min(a, i1 - n_ + 1) + 1)); K = range(b0, b0 + n_)          # the marked moment anywhere in the clip, as for real streaks
             if MO.rng2([lid[i] - eyeB[i] for i in K]) < MD.MINMOVE: no("too little motion"); continue
             G, pos = {}, {}
             for i in K:
@@ -89,7 +91,7 @@ def items_of(args):
             if near and (max(z) > 1.5 or near_share(mk, L, 4, 28) > .12): no("near on a line"); continue
             v1 = cn(G[a], mark, soft, rng); v2 = snr(im, G[a], mark, rng) if cls != "nothing" else 0.
             if cls != "nothing" and (min(P.thirds(G[a], mark, soft)) < 1.5 or v1 < CN or v2 < SNR[cls]): no("not visible enough"); continue
-            dv = lambda M: MO.rng2([pos[i] - M[i] for i in K]); ids = MO.moments({i: lid[i] for i in K}, eyeB, a)
+            dv = lambda M: MO.rng2([pos[i] - M[i] for i in K]); ids = MO.moments({i: lid[i] for i in K}, eyeB, a) if len(K) >= 5 else None
             return [dict(F=G, a=a, tr={a: mk}, ids=ids, lid={i: lid[i] for i in K}, eye={i: eyeB[i] for i in K}, cls=cls, bin=kind, meta=dict(clip=f"m{g}", frame=int(g), state=state, region=R1.region(mk), known=True, gated=kind != "skin", kind=kind, source="planted, motion clip", contrast=round(float(np.median(z)), 1), depth=round(float(dep), 1), sigma=round(float(sg), 2), cn=round(float(v1), 2), snr=round(float(v2), 2), lid_vs_eye=round(MO.rng2([lid[i] - eyeB[i] for i in K]), 1), vs_lid=round(dv(lid), 1), vs_eye=round(dv(eyeB), 1), frames=len(K), neighbours=int((np.linalg.norm(c - mk.mean(0), axis=1) < 75).sum())))]
     if "--why" in sys.argv: print(g, want, why, flush=True)
     return []

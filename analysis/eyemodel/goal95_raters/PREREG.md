@@ -132,3 +132,24 @@ and tested at 5 % / 3 (lower bound at 98.3 %) as a second line.
   the "lashes held still" row, as much as many shadows (median 23), because the turn and scale of a distant real lash had been applied to them. Real lashes stay
   within 6 px there (60 lashes, median lid travel 62 px). A planted lash now turns about its own root, and the sheet is steadied on the lashes within 80 px of the mark
   (4 px on real lashes). Shadow types are balanced over the two forms. Everything else in (j) stands, and 0c remains the last attempt.
+- 2026-12-25 (l), after round 0c was analysed once, before any model answer and before any item of the streak round existed.
+  - **Round 0c result, final (10 of 10 independent AI raters): every gate passes.** Shadow 118/120, surface 79/80, nothing 79/80, near 40/40, lash 96/120 (0.80, lower bound 0.675);
+    alpha 0.913. With the motion sheet, and inside the limits of (j), raters may judge shadow and surface calls. Rounds so far: 0 passed (too easy, set aside), 0b failed on
+    shadow and surface, 0c passed.
+  - **What a "shadow" call is worth.** 4 of 24 lashes got a "shadow" majority and hold 19 of the 22 wrong votes; 3 of them are among the 12 lashes over the eye. So the
+    false-shadow rate is 4/24 = 17 % of lashes (exact one-sided 95 % upper bound 34 %), over the eye 3/12 = 25 % (upper bound 53 %). The raters err together on the same item: five equal answers are
+    one piece of evidence, not five. "Shadow" practically excludes a line of the eye and an empty place (0 of 32 items), but favours shadow over a lash over the eye only
+    about 4 to 1. The four lashes were wider (sigma 4.4 against 3.5 px) and drifted more (12 against 6 px) than the others.
+  - **Streak round s1**, separate from round 1 and no evidence about the model. Real lines named by the project (closing-lid streaks Sa, Sc; f531 streaks B, C, D), hidden among 44
+    planted ones: 24 lashes over the eye, 10 shadows, 6 lines on the eye, 4 nothing. **All planted lines have the width and depth of real streaks**, so a wide, blurred lash is
+    the main rival and only motion can settle it. One form, 10 new raters who all see every line, 5 repeats, the 0c sheet, text and kind of examples.
+  - Limits, not relaxed for any streak: on the eye, lid not closed, >= 38 px long, lid against eye >= 30 px over >= 13 frames within +-12 frames, contrast / noise >= 2, off highlights, not one of
+    Valentin's sanity features. (The wide columns around those features are not used here, because the project names these lines itself.) A streak that misses a limit is
+    reported as "not testable by raters". If several frames are offered for a streak, the eligible one with most lid motion is used.
+  - Already known when this was written: at f531 the lid moves 5 px against the eye and B, C, D have contrast / noise 1.1 to 1.6. At f531 they are not testable.
+  - **Decision rule.** The round is valid if alpha >= 0.40 and at least 8 raters name the true type on >= 8 of 10 planted shadows, >= 5 of 6 eye lines and >= 3 of 4 empty places. A
+    streak gets a verdict only if at least 8 of 10 raters give the same answer; otherwise "undecided". The false-shadow rate is the share of the 24 planted lashes that 8 or more raters call shadow. **"A cast shadow, not
+    a lash" needs its one-sided 95 % upper bound <= 0.20, i.e. at most 1 of 24.** With 2 or more: "looks like a shadow to the raters, but a lash is not
+    excluded". "A lash, not a shadow" needs no planted shadow called lash. The rate is reported next to every verdict.
+  - The streaks share a scene and a light, so their verdicts are not independent and are not multiplied. The round does not say which lash or which light made a shadow.
+    Analysed once; no second try on the same streaks and frames.
