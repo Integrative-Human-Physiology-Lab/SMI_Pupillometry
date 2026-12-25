@@ -1,0 +1,84 @@
+# Pre-registration: do independent raters agree with the lash model? (2026-12-25)
+
+Written before any rater answered and before any model answer on a test frame was seen. Git commit + sha256 in every round's key.
+Any later change goes into section 9 with its date and reason; nothing above it is edited.
+
+## 1. Raters
+- **Independent AI raters**: fresh AI subagents with no conversation history, one per rater folder, told nothing about the hypothesis, the model or the source of an
+  item. They are always reported as "independent AI raters", never as people or subjects.
+- **What they cannot prove.** Raters of one model family share habits and blind spots. Their agreement with each other is not independent
+  evidence of truth. So the test rests on items with KNOWN truth: an item type the raters cannot solve there is not used to judge the model.
+- Blinding limit: a subagent may receive the project's general instructions and memory list from its host, so it may know that the project
+  concerns eyelashes. It does not know any item's label or source. To be stated in every report.
+
+## 2. Items
+One sheet per item: close-up plain and marked, five moments plain and marked, surroundings. The line is carried through time by one image
+tracker that is the same for all items and knows no label. All lines get the same smoothing and the same length range (38-110 px). Mirror
+and colour are balanced over raters. Order and numbering differ per rater. Six items per rater are shown twice (mirrored, other colour).
+
+| class | what it is | truth |
+|---|---|---|
+| known lash / shadow / surface / nothing / near | computer-made 3D scene (own renderer, no study data); near = a line 9-13 px beside a hair | known |
+| lash, shadow, undetermined | a random draw of the model's own calls, stratified by region, lid state and contrast; never picked by confidence | the model's claim |
+| miss | a dark line found by a plain ridge filter, inside the model's domain, where the model has no curve within 7 px / 35 deg | the model claims: no lash |
+| decoy shifted / foreign | a model lash moved and turned, or taken from another region, to a place where the model has nothing | model: nothing |
+
+Valentin's sanity features are not items (the columns around them are excluded).
+
+## 3. Test frames
+BN_070622, left eye, 30 fps. Only the odd 5-minute blocks (held out by the project since 2026-12-23), minus the task clip around f531
+(48095-50060) and closure C1 (62560-63640). Minutes go to rounds 1, 2, 3 in turn (minute number mod 3), so every round has new
+time blocks. Per round 48 frames, 16 per lid state (open / partly lowered / closed, from the pupil's visible area), at least 45 frames apart (a few fewer if a state is rare in those minutes),
+drawn by a fixed seed. The lists are frozen in the key folder and given to the modeller only AFTER the model is frozen (hash recorded).
+The answers file must declare every training frame; an item whose clip comes within 60 frames of one is refused.
+
+## 4. Size
+- **Round 0** (known truth only): 88 items (24 lash, 24 shadow, 16 surface, 16 nothing, 8 near), 2 forms, 10 raters, 5 raters per item, 50 sheets per rater (44 + 6 repeats).
+- **Round 1**: 200 items, 4 forms, 20 raters, 5 raters per item, 56 sheets per rater: 14 lash, 8 shadow, 8 miss, 4 undetermined, 4 + 4 decoys,
+  8 known (2 of each type), 6 repeats.
+- Why: simulation (`power.json`, 300 runs per case; rater alpha 0.4-0.6). A model that errs like one more rater passes in 91-98 %; one wrong on 10 %
+  of items unrelated to difficulty in 89-96 %; one wrong on 25 % in 0-15 %; one wrong on 30 % in 0-4 %. More raters per item gain
+  little; more items gain more.
+
+## 5. Round 0 gate (can the raters do the task?)
+Score 1 if `identity` is the true type (`near`: `nothing`, or `follows` = no). `cannot_tell` scores 0.
+**A type is usable if mean rater accuracy >= 0.75 and its one-sided 95 % lower bound (raters and clips resampled) >= 0.60.** If a type fails overall
+but passes on items with contrast >= 5 grey, only such items of that type are used in round 1. If `shadow` fails, model shadow calls are not
+judged. If `lash` or `nothing` fails, round 1 is not run with these raters.
+The round-1 known items are scored the same way and reported first.
+
+## 6. Round 1 endpoints, in this order
+1. **Known truth**: accuracy per type, confusion table, self-consistency on repeats.
+2. **Raters among themselves**: Krippendorff's alpha (nominal) over lash + shadow + miss items, and agreement per type. **Alpha < 0.40: the raters
+   cannot judge the model, whatever the other numbers say.** 0.40-0.667 is called moderate, above it good.
+3. **Primary P1**: answer = "a lash runs along this line" (lash AND follows yes / roughly) versus not. Delta = (share of raters agreeing with the
+   model) - (share of rater pairs agreeing with each other), per item, averaged within the classes lash, shadow, miss and then over
+   them with equal weight. **Pass: one-sided 95 % lower bound of Delta > -0.10** (raters within form and frames resampled, 4000 draws).
+   The margin is half of what separates raters at alpha 0.40 from a coin-flipping model. Decoys are NOT in Delta: easy items would pull it to zero.
+   `cannot_tell` counts as missing in P1; sensitivity analysis: it counts as "not a lash".
+4. **Decoy gate**: share of "lash" answers on model lashes minus share on decoys: one-sided 95 % lower bound > 0.20.
+5. **P2**, only if P1 passes: the same with three answers (lash / shadow / neither), same margin.
+6. Descriptive: every number by region, lid state and contrast; sensitivity and specificity of the model against the rater majority; endorsement
+   weighted back to all model calls; undetermined items; confidence; estimated share of ridge lines called lash that the model missed.
+
+**The sentence "independent AI raters agree with the model" needs: usable types (5), alpha >= 0.40, P1 and the decoy gate.** Otherwise: "failed" (upper
+90 % bound of Delta below -0.10), or "not shown".
+
+## 7. Exclusions
+A rater is replaced by a new one only for: missing or unreadable answers (> 10 %), opening files outside the kit, or fewer than 5 of the 8 known
+round-1 items correct. Never for disagreeing with the model or the other raters. Numbers with everybody included are reported too.
+
+## 8. Stopping and later rounds
+Each round is analysed once, when its fixed N is complete; no looks in between. If the model fails it may be improved, but the next round uses new
+items from its own time blocks and new raters. Rounds 2 and 3 are the last ones on this recording. **Every round is reported, with its number.**
+Testing until something passes inflates the chance of a false pass: up to 3 rounds at 5 % give up to 14 %. A pass in round k is therefore reported with k
+and tested at 5 % / 3 (lower bound at 98.3 %) as a second line.
+
+## What this test cannot show
+- Truth beyond what the known items support: real frames may be harder than the computer-made ones, in ways the raters all share.
+- 0.2 px accuracy: a rater can say that a line follows a hair, to 1-2 px at best.
+- Other eyes: all test frames come from one participant's left eye.
+- Anything about hairs or shadows too faint for the raters.
+
+## 9. Changes after this point
+(none)
