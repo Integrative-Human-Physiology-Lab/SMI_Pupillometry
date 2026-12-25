@@ -4,7 +4,7 @@ term in y, so it cannot imitate height parallax). Pose numbers are fitted on odd
 from gc_common import *; import mc2_scene as SC, sys
 from scipy.optimize import minimize
 z=np.load(OUT+(sys.argv[1] if len(sys.argv)>1 else "motion_real.npz")); V,OK=z["V"] if "V" in z.files else z["v"],z["ok"]; PT=z["PT"]; cam=SC.Scene().cam; P=PT[:,4:7]; n=PT[:,2:4]; li=PT[:,7].astype(int); u=PT[:,8]; ids=np.unique(li)
-if "info" in z.files: I=z["info"]; keep=np.array([(abs(i[2])<=110)&(i[0]>=12200)&(ok.mean()>.3)&(abs(i[2])>=10) for i,ok in zip(I,OK)]); held=I[:,1]>0; dy=I[:,2]
+if "info" in z.files: I=z["info"]; keep=np.array([(abs(i[2])<=110)&(i[0]>=12200)&(ok.mean()>.3)&(abs(i[2])>=10) for i,ok in zip(I,OK)]); dy=I[:,2]; blk=(I[:,0]//9000).astype(int); HB=int(os.environ["HELDBLK"]); keep&=(blk%2==0); held=blk==HB      # even 5-min blocks only (odd = reserved for the raters); one whole block held out
 else: keep=np.array([a.mean()>.15 for a in OK]); held=np.zeros(len(V),bool); dy=np.array([float(s.replace("rot","").replace("trans","")) for s in z["names"]])
 if len(sys.argv)>2: keep&=np.array([s.startswith(sys.argv[2]) for s in z["names"]]); held[::2]=True
 R=np.load(OUT+"linker1/strands3d_T.npz")["P3"].astype(float); root=R[:,0]; zr=((root-cam.pos)@cam.fwd)[li]; zp=(P-cam.pos)@cam.fwd; ray=(P-cam.pos)/zp[:,None]; x=PT[:,0]/700-1; N=np.stack([n[:,0],x*n[:,0],x*x*n[:,0],x*n[:,1],x*x*n[:,1]],1); par=np.array([list(ids).index(i)%2 for i in li])
@@ -52,4 +52,4 @@ for mode in ("prior","global","free"):
     for m in ("sheet","trans","globe","arc","canthal"):
         if m=="sheet" and mode!="prior": continue
         s,g=fit(m,mode); et,_=cv(m,g,s,tr); eh,al=cv(m,g,s,he); big=abs(dy[he])>=30; O[f"{m}|{mode}"]=dict(train=float(et.mean()),held=float(eh.mean()),held_big=float(eh[big].mean()) if big.any() else None,shared=np.round(s,3).tolist(),g=np.percentile(g,[10,50,90]).round(2).tolist() if np.ndim(g) else g,per_pose_held=eh.round(3).tolist()); print(f"{mode:7s}{m:8s} CV median residual px: train {et.mean():.2f} held-out {eh.mean():.2f} (|lid shift| >= 30: {O[f'{m}|{mode}']['held_big']}) shared (cm) {np.round(s,2)} height scale {O[f'{m}|{mode}']['g']} beats sheet on {int((eh<np.array(O['sheet|prior']['per_pose_held'])).sum())}/{len(he)} held poses",flush=True)
-json.dump(O,open(OUT+"motionfit_"+("_".join(sys.argv[1:]).replace(".npz","") or "real")+".json","w"),indent=1)
+json.dump(O,open(OUT+"motionfit_"+("_".join(sys.argv[1:]).replace(".npz","") or "real_even_held"+os.environ.get("HELDBLK",""))+".json","w"),indent=1)

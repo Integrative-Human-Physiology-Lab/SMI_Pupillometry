@@ -37,10 +37,11 @@ if __name__=="__main__":
         if r is None:                                          # neither end within 45 px of the root line: NO invented extension; kept as an observed piece, root unresolved
             rj["unrooted"]+=1; Q=c["P"]; d=[np.linalg.norm(R["px"]-Q[e],axis=1).min() for e in (0,-1)]; Q=Q if d[0]<=d[1] else Q[::-1]; r=(Q,0,99.,int(np.linalg.norm(R["px"]-Q[0],axis=1).argmin())); c["rooted"]=False
         keep.append((c,)+r)
-    P,z,L,tn,U=lift([k[1] for k in keep],[R["z"][k[4]] for k in keep],[k[2] for k in keep]); hid=np.array([k[2]/len(k[1]) for k in keep]); pr=lambda n,x:print(n,np.percentile(x,[10,50,90]).round(2))
+    ro=np.array([k[0].get("rooted",True) for k in keep]); zr0=np.array([R["z"][k[4]] for k in keep])-np.where(ro,0,1.5); L0=np.where(ro,7.3,4.4)      # an UNROOTED piece is part of a lash: its own length (~0.6 +- 0.2 of 7.3 mm) and start depth (0-3 mm in front of the root line) are unknown
+    P,z,L,tn,U=lift([k[1] for k in keep],zr0,[k[2] for k in keep],Lt=torch.tensor(L0)); hid=np.array([k[2]/len(k[1]) for k in keep]); pr=lambda n,x:print(n,np.percentile(x,[10,50,90]).round(2))
     print("traced",len(al),"3D strands",len(keep),"rejected",rj); pr("length mm",L); pr("turn rad",tn); pr("depth tip mm",z[:,-1]); pr("hidden root share",hid); pr("hidden px",[k[2] for k in keep])
     rs=np.random.default_rng(0); SM=[]                      # DEPTH UNCERTAINTY: prior ensemble (length 7.3 +- 1.0 mm, turn 0.36 +- 0.09 rad, root depth +- 0.3 mm); the image curve is the same in every sample
-    for _ in range(16): SM.append(lift([k[1] for k in keep],np.array([R["z"][k[4]] for k in keep])+rs.normal(0,.3,len(keep)),None,300,torch.tensor(rs.normal(7.3,1.,len(keep)).clip(4.5,10.5)),torch.tensor(rs.normal(.36,.09,len(keep)).clip(.1)))[0])
+    for _ in range(16): SM.append(lift([k[1] for k in keep],np.where(ro,zr0+rs.normal(0,.3,len(keep)),zr0+1.5-rs.uniform(0,3,len(keep))),None,300,torch.tensor(np.where(ro,rs.normal(7.3,1.,len(keep)),rs.normal(4.4,1.5,len(keep))).clip(1.5,10.5)),torch.tensor(rs.normal(.36,.09,len(keep)).clip(.1)))[0])
     SM=np.array(SM,np.float32); zs=((SM-CAM)@F.fwd).std(0); pr("depth sd at tip mm",zs[:,-1])
     q,_=F.proj(P); w=[np.interp(np.linspace(0,1,NP),np.linspace(k[2]/len(k[1]),1,k[0]["len"]) if (k[1][-1]==k[0]["P"][-1]).all() else np.linspace(k[2]/len(k[1]),1,k[0]["len"]),(k[0]["w"] if (k[1][-1]==k[0]["P"][-1]).all() else k[0]["w"][::-1])) for k in keep]
     aa=[f["a"][k[0]["id"]] for k in keep]; aa=[np.interp(np.linspace(0,1,NP),np.linspace(k[2]/len(k[1]),1,len(a)),(a if (k[1][-1]==k[0]["P"][-1]).all() else a[::-1])) for k,a in zip(keep,aa)]

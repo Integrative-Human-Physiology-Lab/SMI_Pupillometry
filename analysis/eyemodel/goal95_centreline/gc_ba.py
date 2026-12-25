@@ -77,7 +77,10 @@ def main():
         good=[x for x in q if x[0]>=.3]; dy=np.median([x[2] for x in good]) if good else 0
         if len(good)<2 or np.ptp([x[2] for x in good])>40: ex.append((r["g0"],"no consistent match of the lash band to f531")); continue
         cand.append((abs(dy),dy,i,r))
-    cand.sort(key=lambda c:c[0]); print("stacks",len(meta),"usable",len(cand),"excluded",len(ex),flush=True); tr=[c for c in cand if not c[3]["held"] and c[3]["g0"]>=12200]; he=[c for c in cand if c[3]["held"]]
+    cand.sort(key=lambda c:c[0]); print("stacks",len(meta),"usable",len(cand),"excluded",len(ex),flush=True); HB=[int(b) for b in os.environ.get("HELDBLK","").split(",") if b]      # 2026-12-25: ODD 5-min blocks are reserved for the blinded raters (raters/PREREG.md): never read here. Folds over EVEN blocks
+    cand=[c for c in cand if (c[3]["g0"]//9000)%2==0 and (c[3]["g0"]+60)//9000==(c[3]["g0"]//9000)]
+    for c in cand: c[3]["held"]=int(c[3]["g0"]//9000 in HB)
+    tr=[c for c in cand if not c[3]["held"] and c[3]["g0"]>=12200]; he=[c for c in cand if c[3]["held"]]
     if SMOKE: tr,he=tr[:2],he[:1]
     if ONLYT: tr=[]                                       # control: shape from the T pose alone, same evaluation
     mk=lambda c: View(str(c[3]["g0"]),S["S"][c[2]],c[3]["g0"],c[3]["held"],init_pose(sh[c[2]],geom3()[0],c[3]['g0']<12200),DA.sparkle(S["S"][c[2]],np.zeros(S["S"][c[2]].shape,bool)))
