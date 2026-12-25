@@ -105,3 +105,8 @@ and tested at 5 % / 3 (lower bound at 98.3 %) as a second line.
   Valentin's sanity features, which must not be test items. Now every planted shadow has at least two fringe lines within 75 px and may fall on the lid skin
   among the lashes as well as on the eye; sanity regions are excluded by the round 1 rule. Because lashes cross such a shadow, the untouched frame may
   hold up to 4 grey of contrast in one third of its line (median at most 1); the visibility rule on the final frame is unchanged.
+- 2026-12-25 (i), before any model answer exists and before round 0b was analysed: **round 3 is merged into round 1; there are two rounds, not three.** Reason: the
+  exclusions in (f) left round 1 only 4 closed frames. No frame was redrawn. Test frames now (open / partly lowered / closed): round 1: 18 / 32 / 14 (64),
+  round 2: 3 / 16 / 14 (33). Items, raters, margin and gates per round are unchanged; the items are spread over more frames. This replaces "up to 3 rounds" in
+  section 8: two rounds at 5 % give at most 10 % false passes. Round 2 is the last on this recording, and its open state (3 frames) is descriptive only.
+  3 round 2 frames lie within 72 frames of a round 1 frame (at minute borders). If round 1 material is used for fitting, those are dropped from round 2.

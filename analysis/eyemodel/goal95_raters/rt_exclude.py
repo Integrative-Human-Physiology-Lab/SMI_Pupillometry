@@ -47,4 +47,5 @@ def main(write):
             v = len(glob.glob(KEYDIR + f"superseded/frames_round{r}_v*.json")) + 1; os.makedirs(KEYDIR + "superseded", exist_ok=True); os.replace(p, KEYDIR + f"superseded/frames_round{r}_v{v}.json")
             json.dump(dict(round=r, version=v + 1, date=str(datetime.date.today()), physics_declared=have, note=J["note"], frames=[dict(frame=int(a), state=c) for a, c in F]), open(p, "w"), indent=1)
     if write: json.dump(dict(date=str(datetime.date.today()), pad=PAD, physics_declared=have, ranges=R, counts=rep), open(KEYDIR + "exclusions.json", "w"), indent=1)
-if __name__ == "__main__": main("--write" in sys.argv)
+if __name__ == "__main__":
+    if "--write" in __import__("sys").argv: raise SystemExit("lists are frozen since amendment i (rounds 1 and 3 merged)") main("--write" in sys.argv)
