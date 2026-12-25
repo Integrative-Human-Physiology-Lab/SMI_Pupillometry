@@ -6,7 +6,7 @@ from gc_metric import *
 import torch, mc2_scene as SC, gc_link as LK
 F=SC.Scene().cam; CAM=np.asarray(F.pos,float); NP=24
 def rays(q): sx=SC.W-1-q[...,0]; sy=SC.H-q[...,1]; return F.fwd+((sx-SC.W/2)/F.F)[...,None]*F.rt+((sy-SC.H/2)/F.F)[...,None]*F.up      # z-depth parameterised: P = C + ray*z
-def root(P,RLp,maxd=260.):
+def root(P,RLp,maxd=45.):
     """(root-first curve, hidden px, cost) with the cheaper end extended to the root line; None if neither end reaches it"""
     best=None
     for w in (0,1):
@@ -34,7 +34,8 @@ if __name__=="__main__":
         if c["med"]<2 or c["len"]<14: rj["weak"]+=1; continue
         if a<.15: rj["skin"]+=1; continue
         r=root(c["P"],R["px"])
-        if r is None: rj["unrooted"]+=1; continue
+        if r is None:                                          # neither end within 45 px of the root line: NO invented extension; kept as an observed piece, root unresolved
+            rj["unrooted"]+=1; Q=c["P"]; d=[np.linalg.norm(R["px"]-Q[e],axis=1).min() for e in (0,-1)]; Q=Q if d[0]<=d[1] else Q[::-1]; r=(Q,0,99.,int(np.linalg.norm(R["px"]-Q[0],axis=1).argmin())); c["rooted"]=False
         keep.append((c,)+r)
     P,z,L,tn,U=lift([k[1] for k in keep],[R["z"][k[4]] for k in keep],[k[2] for k in keep]); hid=np.array([k[2]/len(k[1]) for k in keep]); pr=lambda n,x:print(n,np.percentile(x,[10,50,90]).round(2))
     print("traced",len(al),"3D strands",len(keep),"rejected",rj); pr("length mm",L); pr("turn rad",tn); pr("depth tip mm",z[:,-1]); pr("hidden root share",hid); pr("hidden px",[k[2] for k in keep])
@@ -43,4 +44,4 @@ if __name__=="__main__":
     SM=np.array(SM,np.float32); zs=((SM-CAM)@F.fwd).std(0); pr("depth sd at tip mm",zs[:,-1])
     q,_=F.proj(P); w=[np.interp(np.linspace(0,1,NP),np.linspace(k[2]/len(k[1]),1,k[0]["len"]) if (k[1][-1]==k[0]["P"][-1]).all() else np.linspace(k[2]/len(k[1]),1,k[0]["len"]),(k[0]["w"] if (k[1][-1]==k[0]["P"][-1]).all() else k[0]["w"][::-1])) for k in keep]
     aa=[f["a"][k[0]["id"]] for k in keep]; aa=[np.interp(np.linspace(0,1,NP),np.linspace(k[2]/len(k[1]),1,len(a)),(a if (k[1][-1]==k[0]["P"][-1]).all() else a[::-1])) for k,a in zip(keep,aa)]
-    np.savez(OUT+o+".npz",P3=P.astype(np.float32),px=q.astype(np.float32),rho_pv=np.array(aa,np.float32),R=(np.array(w)*z/F.F/2).astype(np.float32),hidden_share=hid,trace_id=[k[0]["id"] for k in keep],pair=[k[0]["pair"] for k in keep],clump=[k[0]["clump"] for k in keep],length_mm=L,P3_samples=SM.transpose(1,0,2,3),depth_sd_mm=zs.astype(np.float32),contrast=[k[0]["med"] for k in keep],turn=tn,l_m=float(((8-14)/241)) if 0 else 1e-4,note="rig mm, eye frame = globe centre; root first; hidden_share = extended (untraced) root part; clump = unit wider than one lash; pair = possible lash + own shadow (partner trace id)")
+    np.savez(OUT+o+".npz",P3=P.astype(np.float32),px=q.astype(np.float32),rho_pv=np.array(aa,np.float32),R=(np.array(w)*z/F.F/2).astype(np.float32),hidden_share=hid,trace_id=[k[0]["id"] for k in keep],pair=[k[0]["pair"] for k in keep],clump=[k[0]["clump"] for k in keep],length_mm=L,P3_samples=SM.transpose(1,0,2,3),depth_sd_mm=zs.astype(np.float32),contrast=[k[0]["med"] for k in keep],rooted=[k[0].get("rooted",True) for k in keep],turn=tn,l_m=float(((8-14)/241)) if 0 else 1e-4,note="rig mm, eye frame = globe centre; root first; hidden_share = extended (untraced) root part; clump = unit wider than one lash; pair = possible lash + own shadow (partner trace id)")

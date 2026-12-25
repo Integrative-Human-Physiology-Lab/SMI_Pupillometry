@@ -39,6 +39,7 @@ def run(I,mask,tag,hi=3.,lo=1.2,rounds=3):
         if r==rounds: break
         keep=[]                                                                  # drop dead parts (contrast < 2 grey), keep runs >= 12 px
         for P,c in zip(f["P"],f["con"]):
+            if len(P)>20: P,c=LK.trim_ends(P,c)
             i=0; ok=c>2.
             while i<len(P):
                 if not ok[i]: i+=1; continue

@@ -25,7 +25,15 @@ def df(a,ta,b):
     s=l if abs(th)<1e-3 else th*l/np.sin(th); k=2*np.sin(th)/l; return float(np.exp(-(s*s+C_*k*k*S_)/S_**2)),th
 def hermite(a,ta,b,tb):
     l=np.linalg.norm(b-a); n=max(2,int(l)+1); u=np.linspace(0,1,n+1)[1:-1,None]; return (2*u**3-3*u**2+1)*a+(u**3-2*u**2+u)*l*ta+(-2*u**3+3*u**2)*b-(u**3-u**2)*l*tb
-def link(curves,lam,mask,maxgap=25,maxdir=35,minaff=.02,lo=1.0,rounds=4):
+def net_turn(a,h,b):
+    P=resample(np.concatenate([x for x in (a,h,b) if len(x)]),6.); t=np.diff(P,axis=0); g=np.unwrap(np.arctan2(t[:,1],t[:,0])); return np.ptp(g) if len(g)>1 else 0.
+def trim_ends(P,con,frac=.35,run=6):
+    """end detection: cut an end where the fitted contrast stays below frac x the curve's median for >= run px"""
+    m=np.median(con); lo=con<frac*m; i,j=0,len(P)
+    while i<j-run and lo[i:i+run].mean()>.6: i+=1
+    while j>i+run and lo[j-run:j].mean()>.6: j-=1
+    return P[i:j],con[i:j]
+def link(curves,lam,mask,maxgap=25,maxdir=35,minaff=.02,lo=1.0,rounds=4,spk_gap=8,maxlen=260,maxturn=2.2):
     H,W=lam.shape; cs=[np.asarray(c,float) for c in curves]; nj=0
     for _ in range(rounds):
         E=[(i,w,c[0] if w==0 else c[-1],end_t(c,w)) for i,c in enumerate(cs) for w in (0,1)]; X=np.array([e[2] for e in E]); cov=np.zeros((H,W),np.int32)
@@ -42,7 +50,11 @@ def link(curves,lam,mask,maxgap=25,maxdir=35,minaff=.02,lo=1.0,rounds=4):
                 h=hermite(a,ta,b,tb)
                 if len(h):
                     q=np.round(h).astype(int); q[:,0]=q[:,0].clip(0,W-1); q[:,1]=q[:,1].clip(0,H-1); own=cov[q[:,1],q[:,0]]; hid=(~mask[q[:,1],q[:,0]])|((own>0)&(own!=E[i][0]+1)&(own!=E[j][0]+1)); sup=hid|(lam[q[:,1],q[:,0]]>lo)
+                    if (~mask[q[:,1],q[:,0]]).sum()>spk_gap: continue            # over-linking guard: a bridge hidden by sparkle carries no evidence
                     if sup.mean()<.7: continue
+                ca,cb=cs[E[i][0]],cs[E[j][0]]                                      # joint plausibility: projected length and net turning of the joined curve
+                if len(ca)+len(cb)+len(h)>maxlen: continue
+                if abs(net_turn(ca if E[i][1]==1 else ca[::-1],h,cb if E[j][1]==0 else cb[::-1]))>maxturn: continue
                 cand.append((aff,i,j,h))
         cand.sort(key=lambda c:-c[0]); used=set(); par={}; joins={}
         for aff,i,j,h in cand:
