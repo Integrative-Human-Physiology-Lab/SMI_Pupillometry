@@ -55,6 +55,17 @@ if __name__=="__main__":
                 a,b,c=[],[],[]
                 for s in subsets(len(pool),N,rs): C=[q["P"] for q in consensus([pool[i] for i in s])]; a.append(summary(score(ref,C))); b.append(summary(score(dress(C),tr))); c.append(summary(score(TR,C)))
                 out[f"S{k} N{N}"]=dict(ref=line(f"N={N:2d} held-out trace vs consensus",a),claim=line("     consensus vs truth",b),miss=line("     truth vs consensus",c),curves=len(C))
+    elif mode=="clip":
+        L=json.load(open(OUT+"cstack.json")); L=[r for r in L if os.path.exists(OUT+f"trace_C{r['g0']}.pkl")]; al={r["g0"]:traces(f"C{r['g0']}") for r in L}; pool=[[c["P"] for c in al[r["g0"]][1] if not c["hug"]] for r in L]; ref=traces("T")[0]; print("clip stacks",len(L),"(same-pose runs, H1 / H2 / T frames not in them); reference = T trace",flush=True)
+        for r,p in zip(L,pool): s_=summary(score(ref,p)); print(f"   C{r['g0']} lid shift {r['shift'][1]:6.1f} px ncc {r['ncc']:.2f}: T trace vs it: median {s_['err_all_median']:.2f} cov {100*s_['COV3']:.0f} % | resolvable {s_['med_resolvable']:.2f} {100*s_['COV3_resolvable']:.0f} %",flush=True)
+        nearest=np.argsort([abs(r["shift"][1]) for r in L])
+        for N in NS+(len(pool),):
+            a=[]
+            for s in subsets(len(pool),N,rs): a.append(summary(score(ref,[q["P"] for q in consensus([pool[i] for i in s])])))
+            c=[summary(score(ref,[q["P"] for q in consensus([pool[i] for i in nearest[:N]])]))]; out[f"clip N{N}"]=dict(random=line(f"N={N:2d} T trace vs consensus, random runs",a),nearest=line("     nearest lid heights",c))
+        for k in ("2","4","8","all"):
+            if os.path.exists(OUT+f"trace_CB{k}.pkl"):
+                A,Bt=traces("CA"+k),traces("CB"+k); g=lambda x:[c["P"] for c in x[1] if not c["hug"]]; out[f"pixel {k}"]=dict(halves=line(f"PIXEL AVERAGE of {k} runs: half A vs half B",[summary(score(A[0],g(Bt))),summary(score(Bt[0],g(A)))]),T=line("     T trace vs each half",[summary(score(ref,g(A))),summary(score(ref,g(Bt)))]))
     else:
         pool=real_pool(); ref=[c for c in traces("T")[0]]; le=[c for c in ref if c["alpha"]>=.15]; print("even-block poses",[(p[0],round(p[2],2)) for p in pool])
         for N in NS+(len(pool),):

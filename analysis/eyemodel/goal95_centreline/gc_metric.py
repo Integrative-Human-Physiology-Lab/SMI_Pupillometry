@@ -12,7 +12,7 @@ def seg_dist(P,Q):
     a,b=Q[:-1],Q[1:]; ab=b-a; L2=(ab**2).sum(1)+1e-12; u=np.clip(((P[:,None]-a[None])*ab[None]).sum(2)/L2,0,1); c=a[None]+u[...,None]*ab[None]; d=np.linalg.norm(P[:,None]-c,axis=2); k=d.argmin(1); return d[np.arange(len(P)),k],k
 def traces(tag):
     """traceable curves of a stack + per-point resolvable flag + lash/shadow pair flag"""
-    f=pickle.load(open(OUT+f"trace_{tag}.pkl","rb")); C=[dict(P=P.astype(float),con=c,w=w,s=s) for P,c,w,s in zip(f["P"],f["con"],f["w"],f["sig"])]; real=tag[0] in "THM"
+    f=pickle.load(open(OUT+f"trace_{tag}.pkl","rb")); C=[dict(P=P.astype(float),con=c,w=w,s=s) for P,c,w,s in zip(f["P"],f["con"],f["w"],f["sig"])]; real=tag[0] in "THMC"
     if tag[0]=="M": _m=[r["g0"] for r in json.loads(str(np.load(OUT+"mstack.npz")["meta"]))].index(int(tag[1:])); _s=json.load(open(OUT+"mreg0.json"))[_m]
     back=(lambda P:P-np.stack([np.interp(P[:,0],[210,610,965,1225],[x[k] for x in _s]) for k in (1,2)],1)) if tag[0]=="M" else (lambda P:P)
     for c in C: c["len"]=len(c["P"]); c["t"]=tang(c["P"]); c["fwhm"]=np.sqrt(c["w"]**2+(1.9*c["s"])**2)          # ~FWHM of a bar w blurred by s

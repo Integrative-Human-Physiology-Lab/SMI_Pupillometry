@@ -45,11 +45,12 @@ def pairs(q):
 def rend(P,z,pr,gain,xb=0.):
     jj,pix,xy=pr; t=P[nx]-P[pv]; t=t/t.norm(dim=1,keepdim=True).clamp(min=1e-6); r=xy-P[jj]; tj=t[jj]; d=-r[:,0]*tj[:,1]+r[:,1]*tj[:,0]; u=(r*tj).sum(1); ws=torch.exp((.35*lw[cid]*torch.stack([1-tt,tt],1)).sum(1)).clamp(.2,2.); w=(ws*.09*F_/z)[jj]; s=torch.sqrt(PSF**2+defoc(z)**2+xb**2)[jj]; a=torch.sigmoid(torch.sparse.mm(Sa,la)[:,0]+gain)[jj]; pf=Phi((d+w/2)/s)-Phi((d-w/2)/s); cap=torch.where(last[jj],Phi(-u/s),torch.where(first[jj],Phi(u/s),torch.ones_like(u))); return torch.exp(torch.zeros(HH*W,device=dev).index_add(0,pix,torch.log1p(-(a*pf*cap).clamp(max=.98)))).reshape(HH,W)
 def PB(q): x,y=q[:,0]/700-1,q[:,1]/300-1; return torch.stack([torch.ones_like(x),x,y,x*x,x*y,y*y,x**3,x*x*y],1)
+DV=None      # override of the per-lash sideways term, px per 50 px of lid shift (control arms: shuffled across lashes / zero)
 class View:
     def __init__(s,nm,I,g0,held,c0,sp): s.nm,s.g0,s.held=nm,g0,held; s.I=T_(np.pad(I,((0,HH-I.shape[0]),(0,0)),mode="edge") if I.shape[0]<HH else I[:HH]); s.ok=T_(np.pad(~sp,((0,HH-sp.shape[0]),(0,0))) if sp.shape[0]<HH else ~sp[:HH]); s.c0=T_(c0); s.c=p(8,2); s.g=p(1); s.bg=None
     def P2(s,X):
         q,z=proj(X); w=(s.c0+10*s.c); out=q+PB(q)@w
-        if DYN and s.nm!="T": out=out+Nn*(torch.sparse.mm(So,o1)*(w[0,1]/50.))        # per-lash normal motion LINEAR in lid height (shared by all poses; learned on train poses only)
+        if DYN and s.nm!="T": out=out+Nn*((torch.sparse.mm(So,o1) if DV is None else DV)*(w[0,1]/50.))        # per-lash normal motion LINEAR in lid height (shared by all poses; learned on train poses only)
         return out,z
     def setup(s,X):
         with torch.no_grad(): q,_=s.P2(X)
@@ -103,9 +104,17 @@ def main():
             v=mk(c); pose_fit(v,geom3()[0]); act.append(v); print("  +",c[3]["g0"],"dy",c[1],"warp const",(v.c0+10*v.c)[0].detach().cpu().numpy().round(1),"rms",round(v.rms(geom3()[0].detach()),2),flush=True)
         if new: joint(ITS)
         mc2_gpu.between()
-    joint(2*ITS,.4); X=geom3()[0].detach(); hv=[]
-    for c in he: v=mk(c); pose_fit(v,X); v.setup(X); hv.append(v); print("  HELD",c[3]["g0"],"dy",c[1],"rms",round(v.rms(X),2),flush=True)
-    sp=lambda a:[a[off[i]:off[i+1]].cpu().numpy() for i in range(N)]; X24=np.array([np.stack([np.interp(np.linspace(0,1,24),np.linspace(0,1,len(x)),x[:,k]) for k in range(3)],1) for x in sp(X)],np.float32); a=torch.sigmoid(torch.sparse.mm(Sa,la)[:,0]).detach(); a24=np.array([np.interp(np.linspace(0,1,24),np.linspace(0,1,len(x)),x) for x in sp(a)],np.float32); ws=torch.exp((.35*lw[cid]*torch.stack([1-tt,tt],1)).sum(1)).clamp(.2,2.).detach(); w24=np.array([np.interp(np.linspace(0,1,24),np.linspace(0,1,len(x)),x) for x in sp(ws)],np.float32)*.045
-    d=np.diff(X24,axis=1); l=np.linalg.norm(d,axis=2); e=d/l[...,None]; tu=np.arccos(np.clip((e[:,1:]*e[:,:-1]).sum(2),-1,1)).sum(1); print("length p10/50/90",np.percentile(l.sum(1),[10,50,90]).round(2),"turn",np.percentile(tu,[10,50,90]).round(2),"depth change vs prior mm",np.percentile((4*dz.detach().sum(1).abs()).cpu().numpy(),[10,50,90]).round(2))
-    pickle.dump(dict(P3=X24,rho_pv=a24,R=w24,hidden_share=hid,o1=[x for x in (torch.sparse.mm(So,o1)[:,0].detach().split(n))] and [x.cpu().numpy() for x in torch.sparse.mm(So,o1)[:,0].detach().split(n)],trace_id=[k[0]["id"] for k in keep],views=[dict(nm=v.nm,g0=v.g0,held=v.held,c=(v.c0+10*v.c).detach().cpu().numpy(),px=[x for x in sp(v.P2(X)[0].detach())],rms=v.rms(X),mask=v.M.cpu().numpy()>0) for v in act+hv],excluded=ex,length=l.sum(1),turn=tu),open(OUT+f"ba_{TAG}.pkl","wb")); np.savez(OUT+f"strands3d_{TAG}.npz",P3=X24,px=G3.F.proj(X24)[0].astype(np.float32),rho_pv=a24,R=w24,hidden_share=hid); print("saved",f"{time.time()-t0:.0f}s")
+    global DV
+    joint(2*ITS,.4); X=geom3()[0].detach(); arms=[("",None)]
+    if DYN and os.environ.get("ARMS")=="1":                     # same shared strands, held poses refitted: term shuffled across lashes (2 draws) and switched off
+        d=torch.sparse.mm(So,o1)[:,0].detach().cpu().numpy(); pr_=[d[off[i]:off[i+1]] for i in range(N)]
+        for q in (1,2): pm=np.random.default_rng(900+q).permutation(N); arms.append((f"_shuf{q}",T_(np.concatenate([np.interp(np.linspace(0,1,n[i]),np.linspace(0,1,n[pm[i]]),pr_[pm[i]]) for i in range(N)]))[:,None]))
+        arms.append(("_off",torch.zeros(M_,1,device=dev)))
+    if os.environ.get("NOHELD")=="1": he=[]
+    for sfx,DV in arms:
+        hv=[]
+        for c in he: v=mk(c); pose_fit(v,X); v.setup(X); hv.append(v); print("  HELD"+sfx,c[3]["g0"],"dy",c[1],"rms",round(v.rms(X),2),flush=True)
+        sp=lambda a:[a[off[i]:off[i+1]].cpu().numpy() for i in range(N)]; X24=np.array([np.stack([np.interp(np.linspace(0,1,24),np.linspace(0,1,len(x)),x[:,k]) for k in range(3)],1) for x in sp(X)],np.float32); a=torch.sigmoid(torch.sparse.mm(Sa,la)[:,0]).detach(); a24=np.array([np.interp(np.linspace(0,1,24),np.linspace(0,1,len(x)),x) for x in sp(a)],np.float32); ws=torch.exp((.35*lw[cid]*torch.stack([1-tt,tt],1)).sum(1)).clamp(.2,2.).detach(); w24=np.array([np.interp(np.linspace(0,1,24),np.linspace(0,1,len(x)),x) for x in sp(ws)],np.float32)*.045
+        d=np.diff(X24,axis=1); l=np.linalg.norm(d,axis=2); e=d/l[...,None]; tu=np.arccos(np.clip((e[:,1:]*e[:,:-1]).sum(2),-1,1)).sum(1); print("length p10/50/90",np.percentile(l.sum(1),[10,50,90]).round(2),"turn",np.percentile(tu,[10,50,90]).round(2),"depth change vs prior mm",np.percentile((4*dz.detach().sum(1).abs()).cpu().numpy(),[10,50,90]).round(2))
+        pickle.dump(dict(P3=X24,rho_pv=a24,R=w24,hidden_share=hid,o1=[x for x in (torch.sparse.mm(So,o1)[:,0].detach().split(n))] and [x.cpu().numpy() for x in torch.sparse.mm(So,o1)[:,0].detach().split(n)],trace_id=[k[0]["id"] for k in keep],views=[dict(nm=v.nm,g0=v.g0,held=v.held,c=(v.c0+10*v.c).detach().cpu().numpy(),px=[x for x in sp(v.P2(X)[0].detach())],rms=v.rms(X),mask=v.M.cpu().numpy()>0) for v in act+hv],excluded=ex,length=l.sum(1),turn=tu),open(OUT+f"ba_{TAG}{sfx}.pkl","wb")); np.savez(OUT+f"strands3d_{TAG}{sfx}.npz",P3=X24,px=G3.F.proj(X24)[0].astype(np.float32),rho_pv=a24,R=w24,hidden_share=hid); print("saved",f"{time.time()-t0:.0f}s")
 main()
