@@ -32,6 +32,14 @@ RD.FOCUS, RD.APER, RD.SIG0 = 81.7, 0.5, 1.06
 TAG = os.environ.get("MC2_TAG", "fit3"); OUT = DA.OUT + f"step3/{TAG}/"; os.makedirs(OUT, exist_ok=True)
 dev = RD.dev; torch.manual_seed(0); SIG_N = 4.0; CL = 0.25; W_FIX = 0.09; NMAX = 20
 TAU = float(os.environ.get("MC2_TAU", "20")); GATE = 8.0; REF_IT = 60; TALL = DA.OUT + "views/f531_tall_static.npz"
+# fit5 (HANDOFF_fit5.md, 2026-12-25): MC2_ROOTBAND_MM > 0 restricts EVERY closed-view likelihood (joint refit, background, per-frame pose,
+# births / deaths scorers, reported closed rms) to a band of that many mm (in px at the closed root depth) around the projected ROOT CURVE:
+# closed-lid lash tips are contact-deflected (Valentin's squeeze; mc2_contact_test), so closed views constrain only the roots + near-root
+# segment; the free shape comes from f531. The closed views are also cropped to the band's rows (speed; nothing scored is lost).
+# MC2_SMOKE=1: a ~5 min path test (4 + 2 closed frames, 2 closed scoring views, iterations / 10, every birth accepted, the lower half of
+# the keep values killed, one strand moved fully out of every view) -- exercises birth, death, out-of-view, save; numbers meaningless.
+ROOTBAND = float(os.environ.get("MC2_ROOTBAND_MM", "0")); SMOKE = os.environ.get("MC2_SMOKE", "0") == "1"; ITS = 0.1 if SMOKE else 1.0
+def IT(n): return max(3, int(round(n * ITS)))
 DIAG = os.environ.get("MC2_DIAG", "0") == "1"; SHAPE = os.environ.get("MC2_SHAPE", "0") == "1"; BEND = os.environ.get("MC2_BEND", "0") == "1"; NA = int(os.environ.get("MC2_ROUNDS_A", "3")); NC = int(os.environ.get("MC2_ROUNDS_C", "2")); MAXP = int(os.environ.get("MC2_MAXP", "160"))
 def log(*a): print(time.strftime("%X"), *a, flush=True)
 def huber(r): return torch.sqrt(1 + r * r) - 1
@@ -47,7 +55,22 @@ class GainBG(torch.nn.Module):
     def penalty(s):
         g = s.gain[0, 0]; return 50 * (((g[:, 2:] - 2 * g[:, 1:-1] + g[:, :-2]) ** 2).sum() + ((g[2:] - 2 * g[1:-1] + g[:-2]) ** 2).sum())
 
+def log_inputs():
+    """input provenance (LESSONS L25): path + md5 of every input file, compared with HANDOFF_fit5's table"""
+    import hashlib
+    ld = os.environ.get("MC2_LASHNET_DIR", DA.OUT + "lashnet/v3da_20261224_2108/")
+    exp = {DA.OUT + "views/lidbend.json": "a889e170f46c1ddc9c9452627657287d", TALL: "d45f5c44ece76b9ce274eea3452c1b54",
+           DA.OUT + "bg/bg_motion.npz": "063c6e609c9e9c8414494a3b3675c8a3", DA.LM + "closure/tomo/V19.npz": "3cc22381794ec573bfd4f0a985fc7940",
+           DA.LM + "closure/O_ref.npz": "88a610b6f191d91985d9db49393e3b0f", DA.LM + "closure/closed_lashes_C1.json": "de6e56514fbf4ea05d57e3a7afd3ce6b",
+           DA.OUT + "guide_strokes.json": "f84c978a27567d7a70ff575f4060921f", ld + "MD5SUMS.txt": "adfa4cff45caafc1cbe588e3a6efba38",
+           ld + "g48686_lash.npz": None, ld + "init_strokes_g48686.json": None}
+    for p, e in exp.items():
+        h = hashlib.md5(open(p, "rb").read()).hexdigest() if os.path.exists(p) else "MISSING"
+        log(f"input {p} md5 {h}" + ("" if e is None else (" OK" if h == e else f" MISMATCH (handoff {e})")))
+    log(f"flags TAG {TAG} TAU {TAU} SHAPE {SHAPE} BEND {BEND} ROUNDS_A {NA} ROUNDS_C {NC} MAXP {MAXP} ROOTBAND_MM {ROOTBAND} SMOKE {SMOKE} LASHNET {ld}")
+
 def main():
+    log_inputs()
     scene = SC.Scene(); Rf = RD.Renderer(scene); Rc = RD.Renderer(scene, occluder_roles=())          # closed frames: no f531 occluders
     D = C1(tco_from="V19"); A = MG.anchors(); RL = MG.RootLine(A)
     M = np.load(DA.LM + "closure/O_ref.npz")["M_f531_to_O"]; rx0 = math.radians(+float(M[1, 2]) / 15.5)   # SIGN FIXED 2026-12-24: +4.01 deg (the f531 root line lands on the O border at the same offset as on the f531 border only with +; with - it was 107 px off)
@@ -60,6 +83,8 @@ def main():
     YC0 = D.YC0; HC = SC.H - YC0; xt = [(0, 520), (480, 1000), (960, 1451)]
     vc = [RD.View(scene.cam, a, YC0, b - a, HC, ss=2) for a, b in xt]
     tr = D.sets["closed_train"]; ho = D.sets["closed_held"][::3] + D.sets["creep_held"][::3]
+    if SMOKE:
+        _r63 = min(tr, key=lambda g: abs(g - 63000)); tr = sorted(set(list(tr[::16][:3]) + [_r63])); ho = ho[:2]
     def cframe(g):
         im = D.frame(g).astype(np.float32); m = D.mask_closed(im)
         return dict(g=g, obs=[torch.as_tensor(im[YC0:, a:b], device=dev) for a, b in xt], mask=[torch.as_tensor(m[:, a:b], device=dev, dtype=torch.float32) for a, b in xt])
@@ -95,7 +120,7 @@ def main():
         for fr in frs:
             ps = [p_ for b in cbg[fr["g"]] for p_ in b.parameters()]; opt = torch.optim.Adam(ps, lr=0.03)
             with torch.no_grad(): Ts = [Rc.lash_layers(vc[k], to_closed(P, fr["g"]), Rr, r)[0] for k in range(3)]
-            for it in range(iters):
+            for it in range(IT(iters)):
                 opt.zero_grad(); L = sum((huber((RD.enc(cbg[fr["g"]][k]() * Ts[k] + l_lash * (1 - Ts[k])) - fr["obs"][k]) / SIG_N) * fr["mask"][k]).sum() for k in range(3)) + sum(b.penalty() for b in cbg[fr["g"]]); L.backward(); opt.step()
     # ---------------------------------------------------------------- f531 views (as mc2_clump: motion background trusted where lashes moved)
     tiles = DA.tiles(); band = DA.band_mask(); vf = [RD.View(scene.cam, x0, y0, w, h, ss=3) for (nm, x0, y0, w, h, _) in tiles]
@@ -121,7 +146,7 @@ def main():
     def fit_fbg(fr, P, Rr, r, iters=150):
         ps = [p_ for b in fbg[fr["g"]] for p_ in b.parameters()]; opt = torch.optim.Adam(ps, lr=0.03)
         with torch.no_grad(): Ts = [Rf.lash_layers(vf[k], P, Rr, r)[0] for k in range(3)]
-        for it in range(iters):
+        for it in range(IT(iters)):
             opt.zero_grad(); L = sum((huber((RD.enc(fbg[fr["g"]][k]() * Ts[k] + l_lash * (1 - Ts[k])) - fr["obs"][k]) / SIG_N) * fr["mask"][k]).sum() for k in range(3)) + 0.5 * sum(b.penalty() for b in fbg[fr["g"]]); L.backward(); opt.step()
     # ---------------------------------------------------------------- lash state: clumps only (a single lash = a clump of N 1)
     C = []
@@ -131,7 +156,8 @@ def main():
         Mx = torch.stack([Mx[:, 0] + ss * nz[:, 0], Mx[:, 1] + 0.3 * ss * nz[:, 5], (Mx[:, 2] * torch.exp(sL * nz[:, 2])).clamp(min=0.8), Mx[:, 3] + sa * nz[:, 1], Mx[:, 4] + 0.5 * sa * nz[:, 4],
                           Mx[:, 5] + sa * nz[:, 3], Mx[:, 6], Mx[:, 7], Mx[:, 8] + 0.5 * sa * nz[:, 4], Mx[:, 9], Mx[:, 10], Mx[:, 11], Mx[:, 12]], 1)
         P, _ = MG.lash_curves(RL, Mx); Pg, _ = MG.lash_curves(RL, Mg[None]); t = torch.linspace(0, 1, P.shape[1], device=dev)[None, :, None]
-        return P + cl * t ** 2 * (Pg - P), torch.full(P.shape[:2], W_FIX / 2, device=dev) * torch.linspace(1, 0.35, P.shape[1], device=dev)[None], torch.sigmoid(c["p"][4]).expand(N)
+        sh = c["shift"] if "shift" in c else 0.0                              # smoke test only: a strand moved out of every view
+        return P + cl * t ** 2 * (Pg - P) + sh, torch.full(P.shape[:2], W_FIX / 2, device=dev) * torch.linspace(1, 0.35, P.shape[1], device=dev)[None], torch.sigmoid(c["p"][4]).expand(N)
     def strands(skip=None, extra=None):
         Ps, Rs, rs = [], [], []
         for j, c in enumerate(C + ([extra] if extra else [])):
@@ -168,7 +194,7 @@ def main():
         for p_ in params: p_.requires_grad_(True)
         bp = ([p_ for fr in CT for b in cbg[fr["g"]] for p_ in b.parameters()] if use_closed else []) + ([p_ for b in fbg[F["g"]] for p_ in b.parameters()] if use_f531 else [])
         opt = torch.optim.Adam([{"params": [c["Mg"] for c in C], "lr": 0.01}, {"params": [c["p"] for c in C], "lr": 0.02}, {"params": bp, "lr": 0.02}])
-        for it in range(iters):
+        for it in range(IT(iters)):
             opt.zero_grad()
             if use_closed:
                 for fr in [CT[i] for i in np.random.choice(len(CT), ncl, replace=False)]:
@@ -236,7 +262,7 @@ def main():
         if not len(P): return
         for fr in frs:
             g = fr["g"]; DP[g] = DP.get(g, torch.zeros(6, device=dev)).clone().requires_grad_(True); opt = torch.optim.Adam([DP[g]], lr=0.002)
-            for it in range(iters):
+            for it in range(IT(iters)):
                 opt.zero_grad(); L = 0.0
                 for k in range(3):
                     p, _ = closed_pred(fr, P.detach(), Rr.detach(), r.detach(), k); L = L + (huber((p - fr["obs"][k]) / SIG_N) * fr["mask"][k]).sum()
@@ -245,6 +271,34 @@ def main():
             DP[g] = DP[g].detach()
         log("dpose: rot deg " + " ".join(f"{math.degrees(float(DP[f['g']][:3].norm())):.2f}" for f in frs) + " | trans mm " + " ".join(f"{float(DP[f['g']][3:].norm()):.2f}" for f in frs))
     cam = scene.cam
+    band_info = {}
+    if ROOTBAND > 0:
+        # ROOT BAND (fit5): per closed frame, the root curve posed exactly as the lashes are (closed pose o lid bend at each root point;
+        # the per-frame correction DP is not fitted yet: it moves the roots <= ~0.5 mm, inside the band), dilated by ROOTBAND mm
+        sv_ = torch.linspace(0, RL.length, 900, device=dev); Xr = RL.torch_xyz(sv_)[0]
+        Cc = torch.tensor(np.asarray(cam.pos, float), dtype=torch.float32, device=dev); Fw = torch.tensor(np.asarray(cam.fwd, float), dtype=torch.float32, device=dev)
+        rows_lo, rows_hi, pxmm_all, frac_all = [], [], [], []
+        for fr in CT + CH:
+            with torch.no_grad():
+                X = to_closed(Xr[:, None, :], fr["g"])[:, 0]; q = vc[0].proj(X)[0].cpu().numpy(); zc = ((X - Cc) @ Fw).cpu().numpy()
+            pxmm = float(cam.F) / np.median(zc); rad = int(round(ROOTBAND * pxmm)); pxmm_all.append(pxmm)
+            bm = np.zeros((HC, SC.W), np.uint8); qq = np.round(q - [0, YC0]).astype(np.int32)
+            ok = (qq[:, 0] > -400) & (qq[:, 0] < SC.W + 400) & (qq[:, 1] > -400) & (qq[:, 1] < HC + 400)
+            cv2.polylines(bm, [qq[ok]], False, 1, 2 * rad + 1)
+            m0 = sum(float(fr["mask"][k].sum()) for k in range(3))
+            for k, (a, b) in enumerate(xt): fr["mask"][k] = fr["mask"][k] * torch.as_tensor(bm[:, a:b], device=dev, dtype=torch.float32)
+            m1 = sum(float(fr["mask"][k].sum()) for k in range(3)); frac_all.append(m1 / max(m0, 1))
+            rr = np.nonzero(bm.any(1))[0]
+            if len(rr): rows_lo.append(rr.min()); rows_hi.append(rr.max())
+        # crop the closed views to the band's rows (+24 px for the blur), height a multiple of 16 (sr_lash tiles: nothing scored is trimmed)
+        r0 = max(0, min(rows_lo) - 24); r1 = min(HC, max(rows_hi) + 25); h16 = int(math.ceil((r1 - r0) / 16) * 16); r0 = max(0, min(r0, HC - h16)); r1 = min(HC, r0 + h16)
+        band_info = dict(mm=ROOTBAND, px_per_mm_median=float(np.median(pxmm_all)), band_px=int(round(ROOTBAND * np.median(pxmm_all))), frac_of_closed_mask_kept=float(np.median(frac_all)),
+                         rows_full=[int(YC0 + r0), int(YC0 + r1)], YC0_before=int(YC0))
+        for fr in CT + CH:
+            fr["obs"] = [o[r0:r1].contiguous() for o in fr["obs"]]; fr["mask"] = [m[r0:r1].contiguous() for m in fr["mask"]]
+        YC0 = YC0 + r0; HC = r1 - r0; vc = [RD.View(scene.cam, a, YC0, b - a, HC, ss=2) for a, b in xt]
+        BcT = [B_[r0:r1].contiguous() for B_ in BcT]; cbg = {fr["g"]: [GainBG(BcT[k], HC, b - a) for k, (a, b) in enumerate(xt)] for fr in CT + CH}
+        log(f"ROOT BAND {ROOTBAND} mm = {band_info['band_px']} px (closed root depth: {band_info['px_per_mm_median']:.1f} px/mm); median {100 * band_info['frac_of_closed_mask_kept']:.0f} % of the closed mask kept; closed views cropped to rows {YC0}..{YC0 + HC}")
     def full_c(lst): return np.concatenate([lst[0][:, :500], lst[1][:, 20:500], lst[2][:, 20:]], 1)
     def canvas_f(lst, fill=0.0):
         c_ = np.full((tiles[0][4], SC.W), fill, np.float32)
@@ -277,7 +331,7 @@ def main():
         rr = [(FS, tf, FS.rect_of(tf(P0))) for FS, tf, nm in rviews]; rr = [(FS, tf, rc) for FS, tf, rc in rr if rc is not None and FS.in_band(tf(P0))]
         if not rr: return c
         opt = torch.optim.Adam([{"params": [dM], "lr": 0.01}, {"params": [p], "lr": 0.02}])
-        for it in range(iters):
+        for it in range(IT(iters)):
             opt.zero_grad(); cc = dict(c, Mg=Mg0.index_add(0, idx, dM), p=p); P, Rr, r = clump_strands(cc)
             L = sum(FS.crop_loss(tf(P), 2 * Rr, r, rc) for FS, tf, rc in rr)
             prior = ((dM / tether) ** 2).sum() * 0.5 + ((torch.sigmoid(p[4]) - 0.4) / 0.12) ** 2 * 0.5
@@ -317,7 +371,7 @@ def main():
             others = [-g for j, g in enumerate(gs) if j != oi and abs(g) > 1e-3]
             keep = -gs[oi] if sum(others) >= 0 else -1e9                       # the birth rule, symmetric: own view > TAU, others not against
             C[i]["keep"] = keep
-            if keep < TAU:
+            if keep < TAU or (SMOKE and i % 2 == 0):
                 for (FS, tf, nm), g in zip(views, gs):
                     FS.R._pending = None
                 moves.append(dict(stage=stage, decision="death", src=C[i]["src"], keep=round(keep, 2))); C.pop(i); clump_of.pop(i); killed += 1
@@ -333,7 +387,7 @@ def main():
                 mg0, gs0 = birth_gain(c, views, own_idx); rn = [nm for FS, tf, nm in rviews]
                 log(f"DIAG {i} lift {err:.1f}px raw mean {mg0:.0f} refined mean {mg:.0f} | refined per view " + " ".join(f"{'*' if nm in rn else ''}{g:.0f}" for (FS, tf, nm), g in zip(views, gs)) + " | raw per view " + " ".join(f"{g:.0f}" for g in gs0))
                 if i >= 11: log("DIAG done"); sys.exit(0)
-            if mg > TAU:
+            if mg > (-1e8 if SMOKE else TAU):
                 commit_where(views, gs); cR["own"] = views[own_idx][2]; C.append(cR); clump_of.append(assign_clump(cR, refview_tf)); rec.update(decision="accept", clump=clump_of[-1]); acc += 1
             else: rec.update(decision="reject", reason="data")
             moves.append(rec)
@@ -349,6 +403,8 @@ def main():
         c, err = lift(P2, 1, f"closed anchor {L_['id']}", tfr, vc[0]); moves.append(dict(stage="A", decision="anchor", id=L_["id"], lift_err_px=round(err, 2)))
         if err < GATE: c["own"] = "f531" if ONLYF else f"closed {ref}"; C.append(c); clump_of.append(len(clump_of))
     log(f"A: {len(C)} closed-stack anchors lifted (gate {GATE} px)")
+    if SMOKE and C:
+        cx_ = dict(C[0]); cx_["shift"] = torch.tensor([60.0, 0.0, 0.0], device=dev); cx_["src"] = "SMOKE out-of-view copy"; C.append(cx_); clump_of.append(len(clump_of)); log("SMOKE: out-of-view strand injected")
     Pn = torch.zeros(0, MG.NSEG + 1, 3, device=dev)
     if DIAG: CT_, CH_ = CT, CH; CT, CH = SF, CH[:2]
     if ONLYF: NA_ = 0
@@ -461,7 +517,7 @@ def main():
                                                accepted=sum(1 for m in moves if m.get("stage") == s_ and m["decision"] == "accept"),
                                                rejected_lift=sum(1 for m in moves if m.get("stage") == s_ and m.get("reason") == "lift")) for s_ in ("A", "C")},
                        deaths=sum(1 for m in moves if m["decision"] == "death"), anchors=sum(1 for m in moves if m["decision"] == "anchor"), closed_train=len(CT), closed_held=len(CH),
-                       scoring_views=[nm for FS, tf, nm in VALL], ref=int(ref), tco_src=D.tco_src, optics=dict(focus=RD.FOCUS, aperture=RD.APER, psf=RD.SIG0), minutes=round((time.time() - t_start) / 60, 1)),
+                       scoring_views=[nm for FS, tf, nm in VALL], ref=int(ref), tco_src=D.tco_src, optics=dict(focus=RD.FOCUS, aperture=RD.APER, psf=RD.SIG0), rootband=band_info, smoke=SMOKE, flags=dict(shape=SHAPE, bend=BEND, rounds_a=NA, rounds_c=NC, maxp=MAXP, lashnet=os.environ.get("MC2_LASHNET_DIR", DA.OUT + "lashnet/v3da_20261224_2108/")), minutes=round((time.time() - t_start) / 60, 1)),
                   open(out + "closed.json", "w"), indent=1)
         json.dump(moves, open(out + "moves.json", "w"), indent=0)
     save(list(range(len(C))), OUT); save([i for i in range(len(C)) if C[i].get("keep", 0) > 40.0], OUT.rstrip("/") + "_tau40/")
