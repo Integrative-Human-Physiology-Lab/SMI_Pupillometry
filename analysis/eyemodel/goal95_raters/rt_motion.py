@@ -19,8 +19,8 @@ def flow(F, a, mask, part, n=300, need=10):
     return out
 def dull(im): return cv2.dilate(im, np.ones((21, 21), np.uint8)) < 200
 def lid_motion(F, a, y, x, part=1):
-    """the lashes and lid edge within 260 px of the mark's column"""
-    m = (YY > y[None] - 170) & (YY < y[None] + 6) & (np.abs(XX - x) < 260) & dull(F[a]); return flow(F, a, m.astype(np.uint8), part)
+    """the lashes and lid edge within 80 px of the mark's column"""
+    m = (YY > y[None] - 90) & (YY < y[None] + 6) & (np.abs(XX - x) < 80) & dull(F[a]); return flow(F, a, m.astype(np.uint8), part, need=8)
 def eye_motion(F, a, y, part=1):
     """the eye well below the lid edge in every frame it is visible: pupil edge, iris, vessels"""
     m = (YY > y[None] + 45) & (YY < 900) & (XX > 150) & (XX < W - 200) & dull(F[a]); return flow(F, a, m.astype(np.uint8), part)

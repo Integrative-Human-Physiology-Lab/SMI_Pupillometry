@@ -22,7 +22,7 @@ What to expect:
 - a hair of the lid stays between the ticks in C and upright in E, and moves in D and F;
 - a line that belongs to the eye stays in D and F, and moves in C and E;
 - a shadow that a lash casts on the eye goes roughly with the lashes but drifts against them, and it slides over the eye: it is quite still in neither.
-  Shadows are usually softer and broader than hairs. A shadow on the skin of the lid moves almost like the lashes.
+  Shadows are usually softer and broader than hairs. A shadow on the skin of the lid also goes with the lashes and may drift against them.
 
 ## Four answers per item
 1. **identity**: what is along the coloured line?
@@ -44,10 +44,10 @@ EX = {("lash", "fringe"): 1, ("lash", "over_eye"): 1, ("shadow", "eye"): 2, ("su
 if __name__ == "__main__":
     c = ROOT + "_work/items0c.pkl"
     if not os.path.exists(c):
-        ex, l2 = PM.known(EX, 741000, cap=1, passes=6); used = {i["meta"]["frame"] for i in ex}; items, left = PM.known(PM.QUOTA, 740000, skip=used); pickle.dump((items, left, ex, l2), open(c, "wb"), protocol=4)
+        ex, l2 = PM.known(EX, 741000, cap=1, passes=12); used = {i["meta"]["frame"] for i in ex}; items, left = PM.known(PM.QUOTA, 740000, skip=used); pickle.dump((items, left, ex, l2), open(c, "wb"), protocol=4)
     items, left, ex, l2 = pickle.load(open(c, "rb")); print("missing", left, l2)
     if sum(left.values()) or sum(l2.values()): raise SystemExit("quota not filled: nothing built")
     for i in items + ex: i.pop("bin")
-    items = I.deal(items, 2, np.random.default_rng(20261227)); E, n = {}, {}
+    items = I.deal(items, 2, np.random.default_rng(20261227), cls_key=lambda it: (it["cls"] + it["meta"]["kind"], None, it["meta"]["contrast"])); E, n = {}, {}
     for i in ex: n[i["cls"]] = n.get(i["cls"], 0) + 1; E[f"{i['cls']}_{n[i['cls']]}"] = i
     K.build("round0c", items, 2, 5, 6, E, 20261227, dict(note=__doc__), kit="D:/rk0c/", text=TEXT, head=HEAD, draw=lambda fp, it, col, m: MO.sheet(fp, it, col, m)); print("KIT DONE")

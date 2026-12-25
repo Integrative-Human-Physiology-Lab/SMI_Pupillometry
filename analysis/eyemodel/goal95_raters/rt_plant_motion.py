@@ -1,5 +1,5 @@
 """Known-truth items for round 0c (PREREG section 9 j), planted into real clips in which the lid moves against the eye.
- lash/fringe, lash/over_eye   follows the tracked path (shift, turn, scale) of a real lash; among the lashes, or hanging over the eye
+ lash/fringe, lash/over_eye   follows the tracked shift and turn of a real lash, turning about its own root; among the lashes, or hanging over the eye
  shadow/eye      cast by a tracked real lash from a compact off-axis light onto the globe, recomputed in every frame; GATED
  shadow/skin     the same on the lid skin, where it moves with the lashes: descriptive only
  surface/eye     a vessel / iris line that moves with the eye (creases are gone: they looked and moved like lashes)
@@ -70,12 +70,12 @@ def items_of(args):
             lid = MO.lid_motion(F, a, y, mk[:, 0].mean(), 1); ln = lane(j) if cls != "surface" else eyeA; k = sorted(set(lid) & set(eyeA) & set(eyeB) & set(ln)); i0 = i1 = a
             while i0 - 1 in k: i0 -= 1
             while i1 + 1 in k: i1 += 1
-            K = range(i0, i1 + 1)
+            K = range(i0, i1 + 1); root = Q[[0, -1]][np.abs(Q[[0, -1], 1] - yy(Q[[0, -1]])).argmin()]
             if len(K) < 13: no("tracks too short"); continue
             if MO.rng2([lid[i] - eyeB[i] for i in K]) < MD.MINMOVE: no("too little motion"); continue
             G, pos = {}, {}
             for i in K:
-                J = F[i].astype(np.float32); Pi = P.cast(ln[i], hgt, src, rad) if cls == "shadow" else Q0(Q, C, ln, i, a) if cls != "surface" else Q + eyeA[i]
+                J = F[i].astype(np.float32); Pi = P.cast(ln[i], hgt, src, rad) if cls == "shadow" else Q0(Q, root, ln, i, a) if cls != "surface" else Q + eyeA[i]
                 if cls == "shadow": pos[i] = np.nanmean(Pi[i0s:i1s], 0)
                 else: pos[i] = Pi.mean(0)
                 if cls != "nothing":
@@ -94,11 +94,12 @@ def items_of(args):
     if "--why" in sys.argv: print(g, want, why, flush=True)
     return []
 YY = np.arange(H, dtype=np.float32)[:, None]
-def Q0(Q, C, ln, i, a):
-    """Q carried by the shift, turn and scale of the tracked real lash"""
-    A, B = ln[a], ln[i]; za, zb = (A - A.mean(0)) @ [1, 1j], (B - B.mean(0)) @ [1, 1j]; m = (np.conj(za) @ zb) / (np.conj(za) @ za); q = ((Q - A.mean(0)) @ [1, 1j]) * m; return np.c_[q.real, q.imag] + B.mean(0)
+def Q0(Q, root, ln, i, a):
+    """the hair Q moves with the nearest point of the tracked real lash and turns with it about its OWN root (no stretching: a turn or scale
+    applied about the distant host would throw the hair sideways)"""
+    A, B = ln[a], ln[i]; za, zb = (A - A.mean(0)) @ [1, 1j], (B - B.mean(0)) @ [1, 1j]; m = np.conj(za) @ zb; m /= abs(m); p = np.linalg.norm(A - root, axis=1).argmin(); q = ((Q - root) @ [1, 1j]) * m; return np.c_[q.real, q.imag] + root + B[p] - A[p]
 QUOTA = {("lash", "fringe"): 12, ("lash", "over_eye"): 12, ("shadow", "eye"): 24, ("shadow", "skin"): 8, ("surface", "eye"): 16, ("nothing", "fringe"): 8, ("nothing", "over_eye"): 8, ("near", "fringe"): 4, ("near", "over_eye"): 4}
-def known(quota, seed, skip=(), cap=2, workers=2, passes=10):
+def known(quota, seed, skip=(), cap=2, workers=2, passes=16):
     B = [b for b in data()["bg"] if b[0] not in skip]; left = dict(quota); out = []; rng = np.random.default_rng(seed)
     with ProcessPoolExecutor(workers) as ex:
         for r in range(passes):
@@ -106,7 +107,7 @@ def known(quota, seed, skip=(), cap=2, workers=2, passes=10):
             for j in rng.permutation(len(B)):
                 ks = [k for k in left if left[k] > 0]
                 if ks and sum(o["meta"]["frame"] == B[j][0] for o in out) < cap: p = np.array([left[k] for k in ks], float); js.append((*B[j], [ks[i] for i in rng.choice(len(ks), len(ks), replace=False, p=p / p.sum())], int(rng.integers(1 << 30))))
-            for R in ex.map(items_of, js):
+            for R in ex.map(items_of, js[:3 * sum(left.values()) + 4]):
                 for it in R:
                     k = (it["cls"], it["bin"]); pa = it["tr"][it["a"]].mean(0)
                     if left[k] > 0 and not any(o["meta"]["clip"] == it["meta"]["clip"] and np.linalg.norm(o["tr"][o["a"]].mean(0) - pa) < 60 for o in out): left[k] -= 1; out.append(it)

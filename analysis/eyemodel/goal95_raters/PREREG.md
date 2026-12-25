@@ -128,3 +128,7 @@ and tested at 5 % / 3 (lower bound at 98.3 %) as a second line.
   - **If shadow fails, no rater judges shadow calls.** They are then tested only by held-out prediction and by known truth, and every report says: "independent AI raters
     could not tell lash shadows from lashes or from nothing". 0, 0b and 0c are all reported.
   - Round 1's known items on the still sheet are now 4 lash + 4 nothing per form: with failed types among them, section 7 would exclude good raters.
+- 2026-12-25 (k), before any rater saw a round 0c sheet: **the first build of round 0c was discarded unused.** Planted lashes over the eye drifted by a median 17 px (up to 41) in
+  the "lashes held still" row, as much as many shadows (median 23), because the turn and scale of a distant real lash had been applied to them. Real lashes stay
+  within 6 px there (60 lashes, median lid travel 62 px). A planted lash now turns about its own root, and the sheet is steadied on the lashes within 80 px of the mark
+  (4 px on real lashes). Shadow types are balanced over the two forms. Everything else in (j) stands, and 0c remains the last attempt.
