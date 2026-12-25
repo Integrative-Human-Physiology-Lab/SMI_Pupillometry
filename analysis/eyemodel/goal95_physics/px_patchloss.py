@@ -21,7 +21,7 @@ class PatchShadowLoss(torch.nn.Module):
     def heldout(s, P, w, rho): return np.array([float(s.corr(P, w, rho, int(i))) for i in s.held])
 def export():
     """pairs = lid openings at which the patch is measured; FIT even 5-minute blocks, HELD-OUT odd blocks"""
-    from px_casters import R, tr, obs, ML, TJ, RJ, P531, CAM, proj, S, gx, gy, grid, Ro, XR
+    from px_casters import R, tr, obs, ML, TJ, RJ, P531, CAM, proj, S, gx, gy, grid, XR; from scipy.spatial.transform import Rotation as Ro
     r = np.random.default_rng(5); I = []
     for t, n in ((True, 6), (False, 6)):
         for lo in np.arange(-7, 13, 2.5): k = np.where((tr == t) & (R[:, 1] >= lo) & (R[:, 1] < lo + 2.5))[0]; I += list(r.choice(k, min(n, len(k)), replace=False))

@@ -3,6 +3,7 @@ X moves with the lid (tilt or slide) and its shadow must stay on a dark streak i
 averaged over samples. s per streak chosen on FIT blocks (even), score on HELD-OUT blocks (odd). NULL: 200 displaced sets (every streak moved by its own 8-22 px
 across, -10..10 along), same search. Second part: which traced lash lies on each streak's shadow ray, per light, against displaced streaks. -> inverse_streaks.json"""
 from px_casters import *
+from scipy.spatial.transform import Rotation as Ro
 torch.set_num_threads(1); J0 = json.load(open(OUT + "streaks_f531.json")); ST_ = {k: np.array(v["points"])[::3] - [235, 0] for k, v in J0["streaks"].items()}; NAMES = [k for k in "BCD"]; DIR = unit(np.array([-.36, 1.])); NRM = np.array([DIR[1], -DIR[0]]); rg = np.random.default_rng(8); g_ = np.load(DAT + "hour_meta.npz")["g"]
 sel = []
 for t in (True, False):

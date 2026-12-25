@@ -37,7 +37,7 @@ def material(m, f, Rb, L, s, P):
     for _ in range(12): t = -b + np.sqrt(np.maximum(b * b - SCL_R ** 2 + (SCL_R + h) ** 2, 0)); Y = (S + t[:, None] * e) @ Mb; h = .5 * h + .5 * hmap(Y, s)
     return Y, np.abs(np.linalg.norm(Y, axis=1) - SCL_R - hmap(Y, s)) < .15
 def view(m, f, Ra, Y): q = proj(Y @ Ro.from_rotvec(Ra).as_matrix().T + TG[m]); r = q - tipof(m, f); return q, (r[:, 0] > -60) & (r[:, 0] < 330) & (r[:, 1] > -75) & (r[:, 1] < .55 * r[:, 0] + 5)
-def samp(D, q): return cv2.remap(D, q[:, 0].astype(np.float32), q[:, 1].astype(np.float32), 1).ravel()
+def samp(D, q): return np.concatenate([cv2.remap(D, k[:, 0].astype(np.float32), k[:, 1].astype(np.float32), 1).ravel() for k in np.array_split(q, len(q) // 30000 + 1)])
 def ncc(a, b, ok): a, b = a[ok] - a[ok].mean(), b[ok] - b[ok].mean(); return float((a * b).sum() / np.sqrt((a * a).sum() * (b * b).sum() + 1e-12))
 HS = [(a, b, c) for a in (0., .4, .8, 1.3, 2.) for b in (-.15, 0., .2) for c in (-.3, 0., .3)]; LG = {**PHY, **{f"az{a}_el{e}": dirv(a, e, 60.) for a in range(-20, 81, 10) for e in range(-20, 71, 10)}}
 def dirs(): 
