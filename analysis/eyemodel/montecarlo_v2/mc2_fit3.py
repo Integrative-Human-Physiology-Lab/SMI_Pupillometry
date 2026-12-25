@@ -27,7 +27,7 @@ import importlib.util as _iu
 _spec = _iu.spec_from_file_location("gpu_lock", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "closure", "gpu_lock.py"))
 _gl = _iu.module_from_spec(_spec); _spec.loader.exec_module(_gl); _gl._held = True; sys.modules["gpu_lock"] = _gl
 from c1data import C1
-import mc2_fastscore as MF, mc2_streaks as MS, mc2_defocus_mf as MDF, mc2_render_batch as MRB
+import mc2_fastscore as MF, mc2_streaks as MS, mc2_defocus_mf as MDF, mc2_render_batch as MRB, mc2_lidband as LB
 if os.environ.get("MC2_FAST", "0") == "1":
     def _crop_T_nockpt(s, P, wv, rho, rect):
         """FAST: MF.FastScorer.crop_T without gradient checkpointing for <= 4 strands (the per-proposal refinement of ONE strand: the
@@ -71,6 +71,11 @@ STREAKS = os.environ.get("MC2_STREAKS", "0") == "1"; MAXP_S = int(os.environ.get
 # back-propagates the summed loss of all tiles in one backward; the priors and the background penalties vectorised; lifts batched across
 # proposals (lift_batch: the grid search and the 150 Adam steps for many proposals in one tensor; Adam is element-wise, so a summed loss
 # of independent proposals gives each the same update as alone). Same model and objective; equivalence test: mc2_fast_equiv.py.
+# MC2_LIDBAND=1 (Valentin 2026-12-25, corrected): lashes and lash shadows DO live in the lid-margin / lid-shadow zones (not masked); a strand
+# must not run ALONG a lid contour (margin, lid-lip shadow edges; mc2_lidband): f531 proposals hugging a contour (within 3 px and 20 deg over
+# > 30 % of the length) are rejected before the lift, and every refit / refinement adds mc2_lidband.hug_penalty_torch (~100+ for a strand
+# hugging over half its length ~ a median accepted gain); crossing the zones at other angles is free
+LIDBAND = os.environ.get("MC2_LIDBAND", "0") == "1"
 FAST = os.environ.get("MC2_FAST", "0") == "1"; REALRULE = os.environ.get("MC2_SMOKE_REALRULE", "0") == "1"   # smoke data, the real decision rule (equivalence tests)
 ROOTBAND = float(os.environ.get("MC2_ROOTBAND_MM", "0")); SMOKE = os.environ.get("MC2_SMOKE", "0") == "1"; ITS = 0.1 if (SMOKE and os.environ.get("MC2_SMOKE_FULLITS", "0") != "1") else 1.0
 def IT(n): return max(3, int(round(n * ITS)))
@@ -101,7 +106,7 @@ def log_inputs():
     for p, e in exp.items():
         h = hashlib.md5(open(p, "rb").read()).hexdigest() if os.path.exists(p) else "MISSING"
         log(f"input {p} md5 {h}" + ("" if e is None else (" OK" if h == e else f" MISMATCH (handoff {e})")))
-    log(f"flags FAST {FAST} REALRULE {REALRULE} STREAKS {STREAKS} MAXP_STREAK {MAXP_S} BLURDEPTH {BLURDEPTH} TETHER_PX {TETHER} SHAPE2 {SHAPE2} K_TURN {K_TURN:.1f} TAG {TAG} TAU {TAU} SHAPE {SHAPE} BEND {BEND} ROUNDS_A {NA} ROUNDS_C {NC} MAXP {MAXP} ROOTBAND_MM {ROOTBAND} SMOKE {SMOKE} LASHNET {ld}")
+    log(f"flags LIDBAND {LIDBAND} FAST {FAST} REALRULE {REALRULE} STREAKS {STREAKS} MAXP_STREAK {MAXP_S} BLURDEPTH {BLURDEPTH} TETHER_PX {TETHER} SHAPE2 {SHAPE2} K_TURN {K_TURN:.1f} TAG {TAG} TAU {TAU} SHAPE {SHAPE} BEND {BEND} ROUNDS_A {NA} ROUNDS_C {NC} MAXP {MAXP} ROOTBAND_MM {ROOTBAND} SMOKE {SMOKE} LASHNET {ld}")
 
 def main():
     log_inputs()
@@ -346,6 +351,7 @@ def main():
                     prior = prior + ((W_ * d2).sum(1) / (W_.sum(1) + 1.0)).sum() * 0.5
                 if q0s is not None:
                     qt = vf[0].proj(P[tq_i].reshape(-1, 3))[0].reshape(len(tq_i), -1, 2); prior = prior + 0.5 * (((qt - q0s) / TETHER) ** 2).sum()
+                if LIDBAND: prior = prior + LB.hug_penalty_torch(vf[0].proj(P.reshape(-1, 3))[0].reshape(P.shape[0], P.shape[1], 2)).sum()
                 reg = prior + (bg_pen() if use_closed else 0.0) + 0.5 * sum(b.penalty() for b in fbg[F["g"]]) * float(use_f531)
                 (L + reg).backward(); opt.step()
                 if it % 50 == 0: mc2_gpu.guard("refit")
@@ -375,6 +381,8 @@ def main():
                 if tq:
                     Pt = torch.stack([clump_strands(c)[0][0] for c in tq]); qt = vf[0].proj(Pt.reshape(-1, 3))[0].reshape(len(tq), -1, 2)
                     prior = prior + 0.5 * (((qt - torch.stack([c["q0"] for c in tq])) / TETHER) ** 2).sum()
+            if LIDBAND and C:
+                Pl_ = strands()[0]; prior = prior + LB.hug_penalty_torch(vf[0].proj(Pl_.reshape(-1, 3))[0].reshape(Pl_.shape[0], Pl_.shape[1], 2)).sum()
             reg = prior + sum(b.penalty() for fr in CT for b in cbg[fr["g"]]) * float(use_closed) + 0.5 * sum(b.penalty() for b in fbg[F["g"]]) * float(use_f531)
             reg.backward(); opt.step()
             if it % 50 == 0: mc2_gpu.guard("refit")
@@ -527,6 +535,7 @@ def main():
                 Mg_ = cc["Mg"]; turn = 0.5 * (Mg_[4] + Mg_[8]) * Mg_[2]
                 if SHAPE2: prior = prior + K_TURN * torch.relu(poly_turn(P[0]) - 0.36) ** 2 + 0.5 * ((Mg_[2] - 7.3) / 1.0) ** 2 + torch.relu(-Mg_[4] * Mg_[8]) * 0.02
                 else: prior = prior + (torch.relu(turn.abs() - 20.6) / 10.0) ** 2 * 0.5 + torch.relu(-Mg_[4] * Mg_[8]) * 0.02
+            if LIDBAND: prior = prior + LB.hug_penalty_torch(vf[0].proj(P.reshape(-1, 3))[0].reshape(P.shape[0], P.shape[1], 2)).sum()
             (L + prior).backward(); opt.step()
         return dict(c, Mg=Mg0.index_add(0, idx, dM.detach()), M0g=Mg0.index_add(0, idx, dM.detach()), p=p.detach())
     def refine_batch(cs, rviews, iters=REF_IT):
@@ -551,6 +560,7 @@ def main():
                     turn = 0.5 * (Mg[:, 4] + Mg[:, 8]) * Mg[:, 2]
                     if SHAPE2: prior = prior + (m * (K_TURN * torch.relu(poly_turn(P) - 0.36) ** 2 + 0.5 * ((Mg[:, 2] - 7.3) / 1.0) ** 2 + torch.relu(-Mg[:, 4] * Mg[:, 8]) * 0.02)).sum()
                     else: prior = prior + (m * ((torch.relu(turn.abs() - 20.6) / 10.0) ** 2 * 0.5 + torch.relu(-Mg[:, 4] * Mg[:, 8]) * 0.02)).sum()
+                if LIDBAND: prior = prior + (m * LB.hug_penalty_torch(vf[0].proj(P.reshape(-1, 3))[0].reshape(B, P.shape[1], 2))).sum()
                 (L + prior).backward(); opt.step()
         out = []
         for b, c in enumerate(cs):
@@ -601,6 +611,11 @@ def main():
             with torch.no_grad(): c["q0"] = vf[0].proj(clump_strands(c)[0][0])[0].detach().clone()
     def births(props, views, rviews, stage, refview_tf, view_for_lift, rnd, own_idx=0, cap=None, depth_img=None):
         acc = 0; t0 = time.time(); cap = MAXP if cap is None else cap; pre = []
+        if LIDBAND and stage == "C":
+            keep_ = [it_ for it_ in props if not LB.huggers([np.asarray(it_[0], float)])[0]["hugger"]]
+            for it_ in props:
+                if LB.huggers([np.asarray(it_[0], float)])[0]["hugger"]: moves.append(dict(stage=stage, round=rnd, source=it_[1], decision="reject", reason="lid contour hugger", polyline=np.round(np.asarray(it_[0]), 1).tolist()))
+            log(f"{stage} round {rnd}: {len(props) - len(keep_)} proposals hugging a lid contour rejected (margin / lid-lip shadow edges)"); props = keep_
         for item in props[:cap]:
             P2, srcname = item[0], item[1]; zp = item[2] if len(item) > 2 else None; bd = None      # (polyline, source[, (z, sd) depth prior])
             if zp is not None: bd = dict(ok=True, z=zp[0], sd=zp[1], sigma=float(MS.sigma_of_z(zp[0])))

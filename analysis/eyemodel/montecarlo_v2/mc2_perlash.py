@@ -21,7 +21,7 @@ import mc2_gpu; mc2_gpu.acquire("per-lash refinement")
 import numpy as np, torch, cv2, torch.nn.functional as Fn
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "montecarlo"))
 import mc_geom as MG
-import mc2_scene as SC, mc2_render as RD, mc2_data as DA, mc2_background as BG
+import mc2_scene as SC, mc2_render as RD, mc2_data as DA, mc2_background as BG, mc2_lidband as LB
 RD.FOCUS, RD.APER, RD.SIG0 = 81.7, 0.5, 1.06; dev = RD.dev; torch.manual_seed(0); SIG_N = 4.0
 IN = os.environ.get("PL_IN", sys.argv[1] if len(sys.argv) > 1 else DA.OUT + "step4/ens2_s2/joint.npz"); TAG = os.environ.get("PL_TAG", sys.argv[2] if len(sys.argv) > 2 else "ens2_s2_perlash")
 OUT = DA.OUT + f"step4/{TAG}/"; os.makedirs(OUT, exist_ok=True)
@@ -64,7 +64,8 @@ def poly_turn(P):
 def prior(C, WS, RLg, P):
     w0, fk, wt, Tc = bio(WS)
     return (((C / 0.25) ** 2).sum((1, 2)) * 0.5 + ((torch.log(w0 / 0.078)) / 0.2) ** 2 * 0.5 + ((fk - 0.65) / 0.10) ** 2 * 0.5 + ((wt - 0.010) / 0.004) ** 2 * 0.5
-            + ((Tc - 0.39) / 0.06) ** 2 * 0.5 + K_TURN * torch.relu(poly_turn(P) - 0.36) ** 2)
+            + ((Tc - 0.39) / 0.06) ** 2 * 0.5 + K_TURN * torch.relu(poly_turn(P) - 0.36) ** 2
+            + LB.hug_penalty_torch(vf[0].proj(P.reshape(-1, 3))[0].reshape(P.shape[0], P.shape[1], 2)))     # lid margin / lid-lip shadow are never lashes (Valentin)
 def lash_pv(R, view, P, Rad, rho_pv, sides=6):
     """mc2_render.Renderer.lash_layers with a PER-VERTEX darkness rho_pv (N, K) (Beer-Lambert along the taper); otherwise identical"""
     focus, aper = RD.FOCUS, RD.APER

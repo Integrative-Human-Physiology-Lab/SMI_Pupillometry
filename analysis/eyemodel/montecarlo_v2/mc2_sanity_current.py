@@ -24,6 +24,10 @@ for nm, p in models:
     Tc = np.clip(np.nan_to_num(T, nan=1.0), 1e-3, 1); Bown = enc((dec(np.nan_to_num(pred)) - l * (1 - Tc)) / Tc)
     M[nm] = dict(pred=np.nan_to_num(pred), own=Bown, T=Tc, n=int(len(z["P3"])), obs_check=dobs, path=p)
 J = json.load(open(SANITY)); rows, res = [], []
+SIDE = DA.OUT + "SANITY_review_sidecar.json"                                          # Valentin's rejections (lid margin / lid shadow), 2026-12-25
+if os.path.exists(SIDE):
+    rej = {r["id"]: r["status"] for r in json.load(open(SIDE))["rejected"]}; J["features"] = [f for f in J["features"] if f["id"] not in rej]
+    if os.environ.get("SANITY_CANDS"): J["features"] += json.load(open(os.environ["SANITY_CANDS"]))["candidates"]
 for F in J["features"]:
     if F.get("frame") != DA.F531: continue
     P = np.array(F["polyline_picture_px"]); dn = along(p_none, P) - along(obs, P); must = bool(F.get("must_be_reproduced"))

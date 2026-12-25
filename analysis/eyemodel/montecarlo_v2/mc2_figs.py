@@ -148,9 +148,11 @@ def sanity_candidates(z, tag, min_len=40, keep=8):
     def near_conf(c):                                                  # review-side de-duplication only (the fit never sees these)
         P = np.array(c["polyline_picture_px"]); return any(np.median(np.min(np.linalg.norm(P[:, None] - Q[None], axis=-1), 1)) < 8 for Q in conf)
     cands = [c for c in cands if not near_conf(c)]
+    import mc2_lidband as LB                                            # 2026-12-25 (Valentin): a curve hugging the lid margin / lid-lip shadow edge is the lid, not a lash
+    cands = [c for c in cands if not LB.huggers([np.array(c["polyline_picture_px"], float)])[0]["hugger"]]
     cands = sorted(cands, key=lambda c: -c["residual_grey"] * c["extent_px"])[:keep]
     for i, c in enumerate(cands): c["id"] = f"C{i + 1:02d}_{tag}"
-    J = json.load(open(SANITY)); J["features"] = [f for f in J["features"] if not str(f["id"]).startswith("C")] + cands; json.dump(J, open(SANITY, "w"), indent=1)
+    json.dump(dict(note="automatic candidates (NOT in Valentin's sanity_features.json: never written there since 2026-12-25)", candidates=cands), open(DA.OUT + f"SANITY_candidates_{tag}.json", "w"), indent=1)
     ov = bgr(u8(z["obs"])).copy()
     for c in cands:
         q = np.round(np.array(c["polyline_picture_px"])).astype(np.int32); cv2.polylines(ov, [q], False, (0, 200, 255), 2); cv2.putText(ov, c["id"][:3], tuple(int(v) for v in q[0]), FONT, 0.5, (0, 200, 255), 1)
