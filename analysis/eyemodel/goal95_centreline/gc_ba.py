@@ -83,6 +83,7 @@ def main():
     for c in cand: c[3]["held"]=int(c[3]["g0"]//9000 in HB)
     tr=[c for c in cand if not c[3]["held"] and c[3]["g0"]>=12200]; he=[c for c in cand if c[3]["held"]]
     if SMOKE: tr,he=tr[:2],he[:1]
+    if os.environ.get('SIDE'): sd=int(os.environ['SIDE']); tr=[c for c in tr if c[1]*sd>25]; print('only lid shifts of sign',sd,[(c[3]['g0'],float(c[1])) for c in tr],flush=True)      # slopes from one side of f531 only
     if ONLYT: tr=[]                                       # control: shape from the T pose alone, same evaluation
     mk=lambda c: View(str(c[3]["g0"]),S["S"][c[2]],c[3]["g0"],c[3]["held"],init_pose(sh[c[2]],geom3()[0],c[3]['g0']<12200),DA.sparkle(S["S"][c[2]],np.zeros(S["S"][c[2]].shape,bool)))
     act=[T0]; T0.setup(X)
