@@ -45,9 +45,10 @@ for F in J["features"]:
                                          + " | ".join(f"{nm} {r['models'][nm]['gate']} {r['models'][nm]['reproduced_fraction'] * 100:.0f} %" for nm in M)], col=(255, 255, 255)))
 head = ["SANITY GATE on the CURRENT models (Valentin's held-out features, LASH_MATCH/SANITY/sanity_features.json, never used in any fit): per feature RAW | RAW + feature | per model: render, raw - render",
         "% = fraction of the feature's darkening (vs the common step-2c no-lash fit, along the curve +-1 px) the model reproduces; PASS >= 50 % for features Valentin CONFIRMED; 'own bg' = the same against the model's own background with its lashes removed",
-        "models: " + "; ".join(f"{nm} = {m['path']}" for nm, m in M.items()) + ("" if "fit6" in M else "; fit6: no saved state yet (saves at the end of its run)")]
-cv2.imwrite(REV + "SANITY_gate_current.png", label(vstack_pad(rows), head))
+        "models: " + "; ".join(f"{nm} = {m['path']}" for nm, m in M.items()) + ("" if ("fit6" in M or sys.argv[1:]) else "; fit6: no saved state yet (saves at the end of its run)")]
+OUTN = os.environ.get("SANITY_OUT", "SANITY_gate_current")
+cv2.imwrite(REV + OUTN + ".png", label(vstack_pad(rows), head))
 json.dump(dict(features=res, reference="step2c/main/clump.npz p_none (common no-lash fit)", models={nm: m["path"] for nm, m in M.items()},
-               obs_identity_check_max_abs_grey={nm: m["obs_check"] for nm, m in M.items()}), open(REV + "SANITY_gate_current.json", "w"), indent=1)
+               obs_identity_check_max_abs_grey={nm: m["obs_check"] for nm, m in M.items()}), open(REV + OUTN + ".json", "w"), indent=1)
 for r in res: print(r["id"], r["must_be_reproduced"], r["darkening_vs_common_nolash_grey"], {nm: (v["gate"], v["reproduced_fraction"], v["reproduced_fraction_vs_own_background"], v["lash_cover_along_feature"]) for nm, v in r["models"].items()})
 print({nm: m["obs_check"] for nm, m in M.items()})
