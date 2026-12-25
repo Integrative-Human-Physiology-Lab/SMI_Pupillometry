@@ -12,7 +12,7 @@ import os, sys, json, math, time, argparse, numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 OUT = os.environ.get("LS_OUT", "D:/Komisaruk_Lab/Iris Study/LASH_SYNTH/")
 ap = argparse.ArgumentParser(); ap.add_argument("--n", type=int, default=120); ap.add_argument("--ninj", type=int, default=40); ap.add_argument("--nfree", type=int, default=20)
-ap.add_argument("--size", type=int, default=576); ap.add_argument("--weights", default="latest"); ap.add_argument("--figs", type=int, default=6)
+ap.add_argument("--size", type=int, default=576); ap.add_argument("--inj_delta", default="-1.5,6", help="injection eyes: upper margin elevation above the pupil top, deg (lo,hi)"); ap.add_argument("--tag", default=""); ap.add_argument("--weights", default="latest"); ap.add_argument("--figs", type=int, default=6)
 a = ap.parse_args()
 import ls_gpu; ls_gpu.acquire("eval")
 import torch, torch.nn.functional as F, matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
@@ -25,11 +25,11 @@ B = N.LashFree().to(dev).eval(); B.load_state_dict(torch.load(OUT + f"weights/la
 A0 = N.LashNet(pretrained=True).to(dev).eval()                                                # EyelashNet zero-shot (alpha channel only)
 TH = np.deg2rad(np.arange(0, 360, 2.0))
 
-def val_params(seed, lashes=True):
+def val_params(seed, lashes=True, delta=(-1.5, 6)):
     rng = np.random.default_rng(seed); p = LS.sample_params(rng)
     # put the upper margin just above the pupil top so that lashes cross the pupil edge (the case under study)
     Rl = p["Rs"] + p["skin_t"]; top = p["pitch"] + math.degrees(math.asin(min(0.99, (p["rp"] + 0.5) / Rl)))
-    p["U0"] = top - 0.6 * p["pitch"] + rng.uniform(-1.5, 6); p["lid_v"] = float(rng.normal(0, 30))
+    p["U0"] = top - 0.6 * p["pitch"] + rng.uniform(*delta); p["lid_v"] = float(rng.normal(0, 30))
     p["rp"] = min(p["rp"], 3.2)
     if not lashes: p["lash"] = dict(strands=[], clumps=[], strays=[])
     return p, rng
@@ -165,7 +165,7 @@ res["lash_free_sequences"] = {k: float(np.mean([h[k] for h in hall])) for k in h
 # actual image position is measured, not assumed), render again with identical lashes / noise; 1 pair in 4 is a cos 2theta (+2 %).
 inj = []; n_skip = 0
 for i in range(a.ninj):
-    p, rng = val_params(9_700_000 + i); x0, y0 = window_on_pupil(p, a.size); p["sector"] = [0.0, math.pi / 2, 0.35]; p["harm"][0] = [0.0, 0.0]
+    p, rng = val_params(9_700_000 + i, delta=tuple(float(v) for v in a.inj_delta.split(","))); x0, y0 = window_on_pupil(p, a.size); p["sector"] = [0.0, math.pi / 2, 0.35]; p["harm"][0] = [0.0, 0.0]
     o0 = LS.render_seq(p, x0, y0, a.size, a.size, dev=dev, noise_seed=9_700_000 + i)
     pos = (o0["sdf"] > 0).float()
     if pos.sum() < 50: n_skip += 1; continue
@@ -209,7 +209,7 @@ for kind in ("cos2", "sector"):
                                                         bias_px_median=float(np.median(biases)) if biases else None, bias_ci95=boot(biases),
                                                         outlier_frac_mean=float(np.mean([x["outlier_frac"] for x in v])))
 res["injection_meta"] = dict(attempted=a.ninj, pairs=len(inj), skipped_no_lash_on_edge=n_skip)
-json.dump(inj, open(VD + "injection_pairs.json", "w"))
+json.dump(inj, open(VD + f"injection_pairs{a.tag}.json", "w"))
 res["meta"] = dict(n_val=a.n, n_points=len(rows), size=a.size, weights=a.weights, seconds=time.time() - t0)
-json.dump(res, open(VD + "validation.json", "w"), indent=1); json.dump(rows, open(VD + "edge_points.json", "w"))
+json.dump(res, open(VD + f"validation{a.tag}.json", "w"), indent=1); json.dump(rows, open(VD + "edge_points.json", "w"))
 print(json.dumps(res, indent=1)[:6000], flush=True)
