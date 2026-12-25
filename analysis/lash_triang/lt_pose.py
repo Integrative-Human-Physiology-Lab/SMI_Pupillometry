@@ -131,7 +131,9 @@ def segment_offsets(E, q, nseg=8, half=25):
         sel = np.arange(a, b + 1); prof = []
         for d in ds:
             v, okk = sample(E, q[sel] + d * nr[sel]); prof.append(v[okk].mean() if okk.sum() > 5 else np.nan)
-        prof = np.array(prof); k = int(np.nanargmax(prof)); off = float(ds[k])
+        prof = np.array(prof)
+        if not np.isfinite(prof).any(): continue
+        k = int(np.nanargmax(prof)); off = float(ds[k])
         if 0 < k < len(ds) - 1 and np.all(np.isfinite(prof[k - 1:k + 2])):
             y0, y1, y2 = prof[k - 1:k + 2]; den = y0 - 2 * y1 + y2; off += 0.5 * (y0 - y2) / den if den < 0 else 0
         out.append(dict(i0=int(a), i1=int(b), x_mid=float(q[(a + b) // 2, 0]), offset_px=round(off, 2), contrast=round(float(prof[k] - np.nanmedian(prof)), 2), profile=np.round(prof, 2).tolist()))
