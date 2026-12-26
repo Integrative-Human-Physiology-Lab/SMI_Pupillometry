@@ -1,0 +1,53 @@
+# Local marking page. This computer only (127.0.0.1). Marks: marks.json; every change: history.jsonl; what is on screen: live.json; my message: claude.json
+import json,os,time,threading,mimetypes
+from http.server import ThreadingHTTPServer,BaseHTTPRequestHandler
+D=os.path.dirname(os.path.abspath(__file__));PORT=8765;LK=threading.Lock();HOSTS={f"127.0.0.1:{PORT}",f"localhost:{PORT}"}
+def rd(n,d):
+    try:return json.load(open(os.path.join(D,n),encoding="utf8"))
+    except FileNotFoundError:return d
+def wr(n,o):
+    p=os.path.join(D,n);t=p+".tmp"
+    with open(t,"w",encoding="utf8") as h:json.dump(o,h);h.flush();os.fsync(h.fileno())
+    for i in range(20):
+        try:os.replace(t,p);return
+        except PermissionError:time.sleep(.05)      # a reader has it open (Windows)
+    raise OSError("could not write "+n)
+class H(BaseHTTPRequestHandler):
+    def out(s,b,t="application/json",c=200,cache="no-store"):
+        s.send_response(c);s.send_header("Content-Type",t);s.send_header("Content-Length",str(len(b)));s.send_header("Cache-Control",cache);s.end_headers();s.wfile.write(b)
+    def ok(s):
+        if s.headers.get("Host") in HOSTS:return True
+        s.out(b"{}",c=403)
+    def do_GET(s):
+        if not s.ok():return
+        p=s.path.split("?")[0]
+        if p=="/":return s.out(open(os.path.join(D,"page.html"),"rb").read(),"text/html; charset=utf-8")
+        if p=="/marks":
+            with LK:return s.out(json.dumps(rd("marks.json",{})).encode())
+        if p=="/claude":return s.out(json.dumps(rd("claude.json",{})).encode())
+        if p in("/frames.json","/motion.json"):
+            f=os.path.join(D,p[1:]) if p=="/frames.json" else os.path.join(D,"..","phone_trace","site","motion.json");return s.out(open(f,"rb").read())
+        q=p[3:-4]
+        if p.startswith("/f/") and p.endswith(".png") and q.isdigit() and os.path.exists(os.path.join(D,"f",q+".png")):return s.out(open(os.path.join(D,"f",q+".png"),"rb").read(),"image/png",cache="max-age=86400")
+        s.out(b"{}",c=404)
+    def do_POST(s):
+        if not s.ok():return
+        n=int(s.headers.get("Content-Length") or 0)
+        if s.headers.get("X-Mark")!="1" or n>4_000_000:return s.out(b"{}",c=403)
+        try:
+            o=json.loads(s.rfile.read(n))
+            if s.path=="/live":o["at"]=time.time();wr("live.json",o)
+            elif s.path=="/mark":
+                i=str(o["id"])
+                with LK:
+                    m=rd("marks.json",{})
+                    with open(os.path.join(D,"history.jsonl"),"a",encoding="utf8") as h:h.write(json.dumps({"at":time.time(),**o})+"\n")
+                    if o.get("item") is None:m.pop(i,None)
+                    else:m[i]=o["item"]
+                    wr("marks.json",m)
+            else:return s.out(b"{}",c=404)
+            s.out(b'{"ok":1}')
+        except Exception as e:s.out(json.dumps({"error":str(e)}).encode(),c=500)
+    def log_message(s,*a):pass
+class S(ThreadingHTTPServer):allow_reuse_address=False;daemon_threads=True
+print("http://127.0.0.1:%d"%PORT,flush=True);S(("127.0.0.1",PORT),H).serve_forever()
