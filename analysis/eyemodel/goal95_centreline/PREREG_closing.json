@@ -1,0 +1,33 @@
+{
+ "date": "2026-12-25",
+ "written": "before any score on the closing clips and before the bending limit was tried on anything; gate 1 of 2026-12-25 stays FAILED and is not rescored",
+ "A_synthetic": {
+  "change": "bending of a lash limited by a prior whose width is the rms bending of the KNOWN lashes of the development layouts (not tuned by score); nothing else changes except the number of sweeps (11 or 33), chosen on development layouts S1 S2 S18 S19 by the frozen_for_gate1 rule",
+  "test": "NEW layouts S30 S31 S32, scored ONCE with gc_gate1.py, same criteria as gate 1",
+  "table": "current linker | joint tracer with bending limit | cutting only with the same bending limit (0 sweeps) | cutting only as before"
+ },
+ "B_real": {
+  "data": "clips 1, 2, 3, 5; stretches clip1_before 49995-50016, clip1_after 50030-50049, clip2 42612-42620, clip3 42950-42957, clip5 42702-42730. Clip 63449-63530 held out, not opened before the freeze",
+  "method": "one set of lashes shared by all stretches (same identity), each stretch with its own small deviation; moves judged on the summed image energy of all stretches; positions then measured again in the single RAW frames, starting from the shared solution",
+  "curves": "ALL traceable lashes (>= 20 px, median contrast >= 4 grey, inside the clump window), none dropped for a bad score; coverage always shown; 'dark clear' (contrast >= 16 grey and nearest neighbour farther than one lash width) shown on its own row, never as the headline",
+  "tests": {
+   "T1_halves": "HEADLINE. FIRST half of the frames of every stretch against the SECOND half (stricter than odd / even: neighbouring frames share video compression). Each half traced on its own from its own start, identity included. mean, median, coverage in both directions",
+   "T2_blink": "clip1 before against clip1 after the blink, each traced on its own",
+   "T3_left_out": "shared fit on 4 stretches predicts the 5th, for each of the 5; compared with (a) the independent trace of the 5th, (b) its image: rms with predicted lashes against no lashes and against the same lashes shifted 6-10 px sideways"
+  },
+  "arms": [
+   "current linker on each stretch alone",
+   "joint tracer on each stretch alone",
+   "shared identity"
+  ],
+  "controls": "chance = the same curves shifted 8-20 px",
+  "built_in": [
+   "the clump maps were estimated from these same frames by matching the image pattern, so a smooth agreement (> ~50 px) between stretches is BUILT IN; it is not evidence of position",
+   "the maps' local part was matched in windows of 24-60 px half width: a well separated lash can be pulled onto its twin, so T2 and T3 are also run with the 6-number affine map only",
+   "both halves in T1 share the map family and, for the shared arm, the same prior: agreement is precision, not accuracy. A bias common to both halves (skin shading, a shadow taken for a lash) stays invisible",
+   "T3 (b) uses the left-out stretch's own map"
+  ],
+  "target": "0.2 px mean over all traceable lashes in T1 (precision only); shared identity counts as better only if T1 mean AND median fall and coverage does not drop, against the joint tracer alone",
+  "freeze": "after T1-T3 the tracer is frozen; then the held-out clip is opened once: same T1 on its own halves, and T3 with the shared set from clips 1 2 3 5 predicting it"
+ }
+}
