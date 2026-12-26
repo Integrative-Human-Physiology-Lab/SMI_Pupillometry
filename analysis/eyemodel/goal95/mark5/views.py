@@ -104,7 +104,11 @@ def make(k,f):
     m=np.median(h,0).astype(np.float32)
     return m.astype(np.uint8) if k=="lidmed" else red_blue(B(a-m,1),40) if k=="lidres" else grey(np.median(np.abs(h-m),0).astype(np.float32),0)
 if os.path.exists(os.path.join(D,'v','lashnet',f'{L[-1][1]}.png')):LIST.append(('lashnet','Lash network','EyelashNet, trained on photos of lashes: white where it sees a lash'))
-LIST.sort(key=lambda q:({'raw':0,'lashnet':1,'who':2,'dark':3,'lidres':4,'ridgew':5,'loggrad':6}).get(q[0],9))      # most useful for lash or shadow first
+# results of networks, drawn on the picture; saved per frame by nets/*.py, listed once every frame is there
+NETS=[("lashnet",),("irisnet","Iris network (OpenIRIS)","What the network calls each part: lashes green, iris blue, pupil red"),("ourlash","Our lash network","Our own network: lashes green, shadow blue"),("lashfree","Lashes removed (our network)","Our network's guess of the eye without lashes or their shadows. Invented where lashes covered it"),
+("ucs","Curve network (UCS)","Thin curves of any kind, brighter = surer"),("sam","SAM pieces","The picture cut into pieces by SAM; colours only tell pieces apart"),("trails","Point trails (CoTracker)","Dots followed through the video: blue is where each came from, orange where it goes next, 6 frames each way"),("shadownet","Shadow detector (SSIS)","Trained on photos: shadow blue, object green, with its confidence. Weak on our video")]
+LIST+=[q for q in NETS[1:] if all(os.path.exists(os.path.join(D,"v",q[0],f"{f}.png")) for c,f in L)]
+LIST.sort(key=lambda q:(['raw']+[n[0] for n in NETS]+['who','dark','lidres','ridgew','loggrad']+[q[0]]).index(q[0]))      # networks first, then most useful for lash or shadow
 KEYS={q[0] for q in LIST};BUSY=threading.Semaphore(3)
 def png(k,f):
     p=os.path.join(D,"v",k);q=os.path.join(p,f"{f}.png")
