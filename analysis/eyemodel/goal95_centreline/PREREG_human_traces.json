@@ -8,5 +8,11 @@
  "frames": "anchors only from even 5-minute blocks or the exempt frames (raters/PREREG.md); a trace in an odd block is held out whatever its number. 48640-48740 is not used for anchors",
  "use_of_anchors": "identity and position of that lash in the multi-position fit and choice of settings. Not for the gate 1 or synthetic gates",
  "scoring": "held-out lines scored ONCE, after the tracer is frozen: identity (does ONE traced curve follow the lash from end to end) and distance (mean, median, coverage, all lines). Shown separately for held-out lashes within 8 px of an anchor (they get indirect help) and the rest, and next to the same tracer run WITHOUT anchors",
- "limit": "5 points per lash and a hand-drawn line cannot certify 0.2 px: used for identity first; distance is reported with his own repeat error if he traces any lash twice"
+ "limit": "5 points per lash and a hand-drawn line cannot certify 0.2 px: used for identity first; distance is reported with his own repeat error if he traces any lash twice",
+ "clarification_1": {
+  "when": "2026-12-25, traces.json still does not exist",
+  "clips": "49993-50049 exempt (f531 clip); 42609-42650, 42943-43008, 42700-42738 block 4 (even); 63449-63530 block 7 (odd) but inside closure C1 (62560-63640), which raters/PREREG.md line 30 exempts: anchors allowed in all five clips by the frame rule",
+  "how_field": "drawn = human. moved = human if some point is > 1 px from the line shown to him (auto, or the carried line of his previous key frame). ok = accepted without editing: NOT an anchor and NOT in the held-out headline, whether it shows the tracker's line or his carried correction; reported on a separate row 'accepted'",
+  "gone": "frames marked gone are used only to check that no tracer output claims that lash there; never as a position"
+ }
 }
