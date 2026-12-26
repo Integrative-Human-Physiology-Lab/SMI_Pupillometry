@@ -12,6 +12,6 @@ for k in range(NDR):
     r = J_.fit(0, slip, hs=hs, use=torch.tensor([kp[o[1]] for o in ALLO]), LINE=TOG[tg][0], SKIN=TOG[tg][1]); a, e = prof(r["h"], A_), prof(r["h"], E_)
     d = r["d"][ALLO.index(("L12", 42966))].median().item() if ("L12", 42966) in ALLO else float("nan")
     R.append(dict(terms=tg, slip=slip, start=hs, first=first, A=a.numpy(), L12=e.numpy(), loss=r["loss"], px8high=d, X=r["X"].numpy(), pxall=float(r["d"].median()))); print(k, tg, "slip", slip, "start %.1f" % hs, "A mid/tip %.1f %.1f | lash 8 mid/tip %.1f %.1f | A-8 mid/tip %.1f %.1f | px lash 8 high %.1f all %.1f" % (a[10], a[-1], e[10], e[-1], a[10] - e[10], a[-1] - e[-1], d, R[-1]["pxall"]), flush=True)
-    pickle.dump(R, open(O + f"lash8id_cand{CD}{"_tie" if os.environ.get("TIE") == "1" else ""}.pkl", "wb"))
+    pickle.dump(R, open(O + f"lash8id_cand{CD}" + ("_tie" if os.environ.get("TIE") == "1" else "") + ".pkl", "wb"))
 q = lambda v: "%.1f (%.1f to %.1f)" % tuple(np.percentile(v, [50, 5, 95])); B = R[1:]
 if B: print("CAND", CD, "SUMMARY median (5-95 %) mm: A tip", q([b["A"][-1] for b in B]), "| 8 tip", q([b["L12"][-1] for b in B]), "| A-8 tip", q([b["A"][-1] - b["L12"][-1] for b in B]), "| A-8 mid", q([b["A"][10] - b["L12"][10] for b in B]), "| corr of A-8 tip with start", round(float(np.corrcoef([b["start"] for b in B], [b["A"][-1] - b["L12"][-1] for b in B])[0, 1]), 2))

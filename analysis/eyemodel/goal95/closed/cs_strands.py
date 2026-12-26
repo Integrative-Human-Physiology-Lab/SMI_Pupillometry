@@ -299,7 +299,7 @@ def save(M, tag, res):
     if M.tex is not None: d["tex"] = torch.stack([t.detach() for t in M.tex]).cpu().numpy()
     np.savez_compressed(OUT95 + f"str_{tag}.npz", TR=TR, HE=HE, K=M.K, **d); json.dump(dict(tag=tag, K=M.K, dev=DEV, res=res, args=sys.argv[1:], env={k: os.environ.get(k) for k in ("INIT_T", "NOLASH", "TEXN", "DEV", "ALL", "PHYS", "CROP", "THR", "BRIGHT", "HALF", "WARM", "SHADOW", "LIGHTS", "HPRIOR")}), open(OUT95 + f"str_{tag}.json", "w"), indent=1)
 def main():
-    TAG, K, RO, ITS = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]); SEED = int(os.environ.get("SEED", "0")); torch.manual_seed(SEED); np.random.seed(SEED); tz = np.load(OUT95 + os.environ["INIT_T"]); assert ALL or HALF or list(tz["TR"]) == TR
+    TAG, K, RO, ITS = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]); SEED = int(os.environ.get("SEED", "0")); torch.manual_seed(SEED); np.random.seed(SEED); tz = np.load(OUT95 + os.environ["INIT_T"]); assert ALL or HALF or os.environ.get("TRSET") or list(tz["TR"]) == TR
     M = Model(tz, K); res = {}; WARM = os.environ.get("WARM")
     if WARM:   # start from an already fitted strand set (its motion, background and strands)
         zw = np.load(OUT95 + f"str_{WARM}.npz"); M = Model({k: zw[k] for k in ("p", "z", "PU", "PB", "b", "TR")}, K); M.bg.a.data = T32(zw["bga"]); M.bg.m.data = T32(zw["bgm"])

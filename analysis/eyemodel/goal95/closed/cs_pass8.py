@@ -20,7 +20,7 @@ if MODE_ == "boot":
     print(json.dumps(out, indent=1)); json.dump(out, open(O + "pass8_boot.json", "w"), indent=1); pickle.dump(R, open(O + "pass8_boot.pkl", "wb"))
 if MODE_ == "held":
     os.environ["CAND"] = "0"; sv = sys.argv; sys.argv = ["x", "none"]; import cs_joint as J_; sys.argv = sv; LS = J_.LS; iA, i8 = LS.index("A"), LS.index("L12"); print("lashes", LS)
-    QA = torch.cat([Q[j1].flip(1) if False else Q[j1], Q[j2]], 1); Q8 = Q[j8]; out = {}
+    NMC = {'0': 'not used', '1': 'used'}; QA = torch.cat([Q[j1].flip(1) if False else Q[j1], Q[j2]], 1); Q8 = Q[j8]; out = {}
     def hgt(X): return X.norm(dim=-1) - 13.36
     def seth(X, h): return X / X.norm(dim=-1, keepdim=True) * (13.36 + h)[..., None]
     def seen_from(X, ph):  # same picture in the reference view, other height: move along the camera ray of the 42957 view
@@ -39,6 +39,6 @@ if MODE_ == "held":
             X = T32(r["X"]); XA, X8 = X[iA], X[i8]; hA, h8 = hgt(XA), hgt(X8); g = float(hA.mean() - h8.mean())
             for k, x8 in {"3D as fitted": X8, "lash 8 as high as arc A": seen_from(X8, h8 + g), "difference reversed": seen_from(X8, h8 + 2 * g), "both on the skin": None}.items():
                 a, e = run(XA, x8) if x8 is not None else run(seen_from(XA, hA * 0 + .1), seen_from(X8, h8 * 0 + .1)); T.setdefault(k, []).append((np.median(e), a, *e))
-        out[f"identity at high lid {{'0': 'not used', '1': 'used'}.get(cd, cd)}"] = {k: dict(lash8_px=round(float(np.median([v[0] for v in V])), 1), p5_95=np.percentile([v[0] for v in V], [5, 95]).round(1).tolist(), arcA_px=round(float(np.median([v[1] for v in V])), 1), per_frame=np.median([v[2:] for v in V], 0).round(1).tolist()) for k, V in T.items()}; print(cd, json.dumps(out[f"identity at high lid {{'0': 'not used', '1': 'used'}.get(cd, cd)}"], indent=1), flush=True)
+        out[f"identity at high lid {NMC.get(cd, cd)}"] = {k: dict(lash8_px=round(float(np.median([v[0] for v in V])), 1), p5_95=np.percentile([v[0] for v in V], [5, 95]).round(1).tolist(), arcA_px=round(float(np.median([v[1] for v in V])), 1), per_frame=np.median([v[2:] for v in V], 0).round(1).tolist()) for k, V in T.items()}; print(cd, json.dumps(out[f"identity at high lid {NMC.get(cd, cd)}"], indent=1), flush=True)
     # flat: pictures of arc A and lash 8 in one clip frame, affine fitted on arc A only
     json.dump(out, open(O + f"pass8_held{ARG[2] if len(ARG) > 2 else str()}.json", "w"), indent=1)

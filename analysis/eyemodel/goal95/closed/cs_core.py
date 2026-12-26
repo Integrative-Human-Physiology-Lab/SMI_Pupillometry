@@ -15,6 +15,9 @@ OUT95 = "D:/Komisaruk_Lab/Iris Study/LASH_MATCH/goal95/closed/"; FOC, AP, PSF = 
 Z = np.load(OUT95 + "frames.npz"); GA = [int(x) for x in Z["g"]]; IA, MA, Y0 = Z["I"], Z["M"], int(Z["Y"]); TR = [int(x) for x in Z["tr"]]; HE = [int(x) for x in Z["he"]]
 DEV = os.environ.get("DEV", "0") == "1"
 if DEV: HE = TR[2::5]; TR = [g for g in TR if g not in HE]
+if os.environ.get("TRSET"):     # gap test (cs_gapset.py): own list of training frames taken from frames_all.npz and own scored training-side frames; the official evaluation frames can never be in it
+    _t = json.load(open(os.environ["TRSET"])); _z = np.load(OUT95 + "frames_all.npz"); _x = {int(g): i for i, g in enumerate(_z["g"])}; assert not set(_t["he"]) & set(HE) or DEV; assert not set(_t["tr"] + _t["he"]) & set(int(x) for x in Z["he"])
+    _i = [_x[g] for g in _t["tr"]]; _k = [GA.index(g) for g in _t["he"]]; _n = IA.shape[1] * IA.shape[2]; IA = np.concatenate([_z["I"][_i].astype(IA.dtype), IA[_k]]); MA = np.concatenate([np.unpackbits(_z["M"][_i], axis=1)[:, :_n].reshape(-1, *IA.shape[1:]).astype(MA.dtype), MA[_k]]); TR, HE = list(_t["tr"]), list(_t["he"]); GA = TR + HE
 Hh, Ww = IA.shape[1:]; PAD = 48; ix = {g: i for i, g in enumerate(GA)}
 CROP = [int(x) for x in os.environ["CROP"].split(",")] if os.environ.get("CROP") else None        # x0,x1,y0,y1 (y rel. Y0): small-crop gate, same crop for every model
 if CROP: c_ = np.zeros((Hh, Ww), bool); c_[CROP[2]:CROP[3], CROP[0]:CROP[1]] = True; MA = MA & c_
@@ -22,7 +25,7 @@ yt_, xt_ = np.mgrid[0:Hh, 0:Ww]; TILE = (((yt_ // 40) + (xt_ // 40)) % 2).astype
 obsT = {g: T32(IA[ix[g]]) for g in TR + HE}; mskT = {g: T32(MA[ix[g]]) for g in TR + HE}
 HALF = os.environ.get("HALF")
 if HALF: TR = TR[int(HALF)::2]                                                # split halves of the train frames: do independent data give the same lashes?
-TR49 = list(TR); WT = {g: 1.0 for g in TR}; DP = {}; ALL = os.environ.get("ALL") == "1"
+TR49 = list(TR); WT = {g: 1.0 for g in TR} if not (os.environ.get("TRSET") and _t.get("weighted")) else {g: float(_z["w"][_x[g]] / _z["w"].max()) for g in TR}; DP = {}; ALL = os.environ.get("ALL") == "1"
 class Lazy(dict):
     def __init__(s, base, fn): super().__init__(base); s.fn = fn
     def __missing__(s, g): return s.fn(g)
