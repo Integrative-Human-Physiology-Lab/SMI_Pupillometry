@@ -5,9 +5,12 @@ def _call(j): return j[0](*j[1])
 def pmap(f, J):
     if len(J) < 6: return [f(*j) for j in J]
     with Pool(2) as p: return p.map(_call, [(f, j) for j in J], chunksize=2)
-DEV = os.environ.get("DEV") == "1"; UG = np.arange(-650, 651, 50.); DG = np.array([0, 10, 20, 30, 42, 56, 74, 98, 128, 165, 210, 260, 310, 420, 700.]); NU, ND = len(UG), len(DG); NG = NU * ND; NIR = len(TI) * len(OFF); LAMS = (.3, 3., 30., 300.); NR = 3
+DEV = os.environ.get("DEV") == "1"; REC = os.environ.get("REC", ""); TAG = "_dev" if DEV else ("_" + REC if REC else ""); FROZEN = bool(REC); UG = np.arange(-650, 651, 50.); DG = np.array([0, 10, 20, 30, 42, 56, 74, 98, 128, 165, 210, 260, 310, 420, 700.]); NU, ND = len(UG), len(DG); NG = NU * ND; NIR = len(TI) * len(OFF); LAMS = (.3, 3., 30., 300.); NR = 3
+def pic_of(Z, k):
+    if REC in ("", "port"): return np.asarray(hour()[0][Z["i"][k]]).astype(np.float32) / 128
+    return np.asarray(np.memmap(DAT + f"ride_hour_{REC}.dat", np.uint16, "r").reshape(-1, H, W)[Z["i"][k]]).astype(np.float32) / 128
 def load():
-    z = np.load(DAT + ("ride_prep_dev.npz" if DEV else "ride_prep.npz")); Z = {k: z[k] for k in z.files}; k = Z["gap"] >= 15; Z = {n: v[k] for n, v in Z.items()}; st = stretches(Z["i"], Z["g"], Z["P"], Z["R"]); st = [s for s in st if np.ptp(np.percentile(Z["a"][s], [10, 90])) >= (1.5 if not DEV else .3)]
+    z = np.load(DAT + f"ride_prep{TAG}.npz"); Z = {k: z[k] for k in z.files}; k = Z["gap"] >= 15; Z = {n: v[k] for n, v in Z.items()}; st = stretches(Z["i"], Z["g"], Z["P"], Z["R"]); st = [s for s in st if np.ptp(np.percentile(Z["a"][s], [10, 90])) >= (1.5 if not DEV else .3)]
     if DEV: st = [q for s in st for q in np.array_split(s, 3) if len(q) >= 8]
     return Z, st
 def basis(u, d):
@@ -54,6 +57,7 @@ def gain(q, b): return (2 * q[1] @ b - b @ (q[0] @ b)) / q[2]
 def pick(ST, tr, fold):
     """rank and smoothness on the training stretches only (two inner halves by fold)"""
     fs = sorted(set(fold[t] for t in tr)); H = [[t for t in tr if fold[t] in fs[k::2]] for k in range(2)]; best = None
+    if FROZEN: return (3, .3), H
     for rank in (1, 2, 3):
         for lam in LAMS:
             s = 0
@@ -74,12 +78,15 @@ def test1():
         y, D, p, m, a, c = rows(Z, s); _, res = projector(p, m, a, c); r0, r1 = res(y)[0], res(y - D @ b)[0]; th = np.degrees(TI)[np.minimum(p, NIR - 1) // len(OFF)]; o = OFF[np.minimum(p, NIR - 1) % len(OFF)]; ir = p < NIR; up = (th > 210) & (th < 330)
         for n, k in dict(sclera=~ir, iris=ir, edge=ir & (o < 25), edge_up=ir & (o < 25) & up).items(): r["sse_" + n] = [float((r0[k] ** 2).sum()), float((r1[k] ** 2).sum()), int(k.sum())]
         k = ir & (o < 25) & up; Sv = np.zeros(len(y)); [Sv.__setitem__(m == q_, Srel(Z, s[q_], b, Z['X'][s[q_]][p[m == q_]].astype(float), Z['Y'][s[q_]][p[m == q_]].astype(float))) for q_ in range(len(s))]; g = to_grey(np.exp(y)); r["edge_rows"] = [[float(Z["gap"][s[q]]), float(np.mean(Sv[k & (m == q)])), float(np.mean((g[k & (m == q)] - 14) * (1 - np.exp(-.45 * Sv[k & (m == q)]))))] for q in range(len(s)) if (k & (m == q)).sum() > 20]; r.update(g0=int(Z["g"][s[0]]), n=len(s), rangea=float(np.ptp(np.percentile(Z["a"][s], [10, 90])))); return r
-    R = [one(t) for t in range(len(st))]; np.savez(DAT + f"ride_fit{'_dev' if DEV else ''}.npz", fold=fold, B=np.array([B[f] for f in sorted(B)]), BH=np.array([BH[f] for f in sorted(B)])); A = {n: np.array([r[n] for r in R]) for n in ("skill", "shift", "mirror", "other")}; bl = np.array([r["g0"] // 9000 for r in R]); d = A["skill"] - A["shift"]
+    R = [one(t) for t in range(len(st))]; np.savez(DAT + f"ride_fit{TAG}.npz", fold=fold, B=np.array([B[f] for f in sorted(B)]), BH=np.array([BH[f] for f in sorted(B)])); A = {n: np.array([r[n] for r in R]) for n in ("skill", "shift", "mirror", "other")}; bl = np.array([r["g0"] // 9000 for r in R]); d = A["skill"] - A["shift"]
     out = dict(mean={n: float(v.mean()) for n, v in A.items()}, median={n: float(np.median(v)) for n, v in A.items()}, p_vs_none=flip(A["skill"]), p_vs_shift=flip(d), p_vs_mirror=flip(A["skill"] - A["mirror"]), p_vs_other=flip(A["skill"] - A["other"]), by_block={int(b): [float(A["skill"][bl == b].mean()), float(d[bl == b].mean()), int((bl == b).sum())] for b in np.unique(bl)}, region={n: float(1 - sum(r["sse_" + n][1] for r in R) / sum(r["sse_" + n][0] for r in R)) for n in ("sclera", "iris", "edge", "edge_up")}, rms_log={n: [float(np.sqrt(sum(r["sse_" + n][j] for r in R) / sum(r["sse_" + n][2] for r in R))) for j in (0, 1)] for n in ("sclera", "iris", "edge", "edge_up")}, chosen={int(k): v for k, v in ch.items()})
     E = np.array([e for r in R for e in r["edge_rows"]]); out["edge_by_gap"] = {f"{a}-{b}": [int(((E[:, 0] >= a) & (E[:, 0] < b)).sum()), *np.round(np.mean(E[(E[:, 0] >= a) & (E[:, 0] < b), 1:], 0), 3).tolist()] for a, b in ((15, 30), (30, 45), (45, 60), (60, 80), (80, 120), (120, 400)) if ((E[:, 0] >= a) & (E[:, 0] < b)).any()}
-    out["PASS"] = bool(A["skill"].mean() > 0 and d.mean() > 0 and flip(d) < .05 and sum(v[0] > 0 and v[1] > 0 for v in out["by_block"].values()) >= 2); json.dump(dict(out, rows=R), open(OUT + f"ride_test1{'_dev' if DEV else ''}.json", "w")); print(json.dumps(out, indent=1)); print("%.0fs" % (time.time() - t0))
+    out["PASS"] = bool(A["skill"].mean() > 0 and d.mean() > 0 and flip(d) < .05 and sum(v[0] > 0 and v[1] > 0 for v in out["by_block"].values()) >= max(2, np.ceil(2 / 3 * len(out["by_block"])))); json.dump(dict(out, rows=R), open(OUT + f"ride_test1{TAG}.json", "w")); print(json.dumps(out, indent=1)); print("%.0fs" % (time.time() - t0))
 # ---------------------------------------------------------------- outlines
-def sigma_th(t): return np.interp(np.degrees(t) % 360, [0, 30, 90, 160, 210, 270, 330], [3.8, 3.8, 1.6, 1.25, 2., 3., 3.8], period=360)
+_SG = json.load(open(DAT + f"ride_sigma_{REC}.json")) if REC and os.path.exists(DAT + f"ride_sigma_{REC}.json") else None
+def sigma_th(t):
+    if _SG: return np.interp(np.degrees(t) % 360, _SG["deg"], _SG["sigma"], period=360)
+    return np.interp(np.degrees(t) % 360, [0, 30, 90, 160, 210, 270, 330], [3.8, 3.8, 1.6, 1.25, 2., 3., 3.8], period=360)
 def Srel(Z, k, b, x, y, lidk=None):
     """identified part of the iris shading: S with the lid of sample k (or lidk) minus S at the same eye point with the reference lid (sample at the 95th percentile of the lid gap)"""
     lidk = k if lidk is None else lidk; ref = int(np.argmin(np.abs(Z["gap"] - np.percentile(Z["gap"], 95)))); u = (x - Z["ox"][k]).ravel(); f = lambda j, dx: Sfield(b, u, (y - np.interp(x + dx, np.arange(Z["lid"].shape[1]) * 4., Z["lid"][j])).ravel(), zs(Z, np.array([j]))[0]).reshape(x.shape); return f(lidk, 0.) - f(ref, Z["ox"][ref] - Z["ox"][k])
@@ -92,7 +99,7 @@ def lidfree(Z, k):
 def harm(r, w, n):
     """r(theta) -> mean, harmonics 1..4 (cos, sin) by least squares over the valid angles"""
     t = TH + np.pi / 360; ok = np.isfinite(r) & w; A = np.stack([np.ones(360)] + [f(j * t) for j in range(1, 5) for f in (np.cos, np.sin)], 1); c = np.linalg.lstsq(A[ok], r[ok], rcond=None)[0]; e = r - A @ c; ok &= np.abs(np.nan_to_num(e, nan=99)) < 4; return np.linalg.lstsq(A[ok], r[ok], rcond=None)[0]
-def plant_one(Z, s, q, bs, seed):
+def plant_one(Z, s, q, bs, seed, pics=False):
     """one real sample k = s[q]: picture with a known outline; bs = (planted field, correcting field)"""
     k = s[q]; rg = np.random.default_rng(seed); y, D, p, m, a, c_ = rows(Z, s); _, res = projector(p, m, a, c_); b0, b1 = bs; e, g, tx = res(y - D @ b0); up, inv = np.unique(p, return_inverse=True); T = np.full(NIR, np.nan); T[up[up < NIR]] = tx[up < NIR]; le = np.full(NIR, np.nan); w = (m == q) & (p < NIR); le[p[w]] = e[w]
     X_i, Y_i = Z["X"][k][:NIR].astype(float), Z["Y"][k][:NIR].astype(float); n_ = m.max() + 1; Sa = Sfield(b0, X_i - Z["ox"][k], Y_i - np.interp(X_i, np.arange(Z["lid"].shape[1]) * 4., Z["lid"][k]), zs(Z, np.array([k]))[0]); Lt = (T + g[q] + g[q + n_] * (X_i / 500 - 1.3) + g[q + 2 * n_] * (Y_i / 300 - 1.7) + Sa - Srel(Z, k, b0, X_i, Y_i)).reshape(len(TI), -1); le = np.nan_to_num(le).reshape(len(TI), -1)   # the sample as it would look with the reference lid
@@ -104,11 +111,13 @@ def plant_one(Z, s, q, bs, seed):
     def pic(sx):
         I = np.exp(lt + sx) * (o >= 0); I = np.fft.irfft(np.fft.rfft(np.pad(I, ((0, 0), (60, 60)), mode="edge"), axis=1) * np.fft.rfft(np.roll(np.pad(K, ((0, 0), (0, len(o) + 120 - 121))), -60, 1), axis=1), n=len(o) + 120, axis=1)[:, 60:-60]; I = np.vstack([I, I[:1]]).astype(np.float32); return to_grey(Lf + cv2.remap(I, mx, my, cv2.INTER_LINEAR))
     Q0 = pic(0); P0, P1, P2 = Q0 + noise, pic(sh) + noise, pic(sh + lel) + noise; S1 = smap(Z, k, b1); V = dict(none=P0, renoise=Q0 + noise[::-1, ::-1], field=P1, real=P2, field_corr=correct(P1, S1, fl), real_corr=correct(P2, S1, fl), overcorr=correct(P0, S1, fl)); st0 = ((cx + rg.normal(), cy + rg.normal()), (R * (1 + h[0]), R * (1 - h[0])), 0.)
+    if pics: return dict(V, truth=truth)
     for n, P in V.items(): out[n] = detect(u8(np.round(P)), *st0)
     # outlines are measured about the jittered start centre: bring back to the true centre through points
     for n in out:
         for d in out[n]: r = out[n][d]; tc = TH + np.pi / 360; q_ = np.c_[st0[0][0] + r * np.cos(tc), st0[0][1] + r * np.sin(tc)]; ok = np.isfinite(r); out[n][d] = polar(q_[ok], np.array([cx, cy])) - truth
     return dict(k=int(k), gap=float(Z["gap"][k]), free=free, Sup=float(np.mean(sh[(np.degrees(t) > 240) & (np.degrees(t) < 300)][:, 240])), pics={n: u8(V[n]) for n in V} if seed == 0 else None, **{f"{n}|{d}": out[n][d] for n in out for d in out[n]})
+def plant_pics(Z, s, q, bs, seed): return plant_one(Z, s, q, bs, seed, True)
 def summ(R):
     """error relative to the same detector on the unshaded picture"""
     o = {}; up = (np.degrees(TH) >= 240) & (np.degrees(TH) < 300)
@@ -123,23 +132,23 @@ def summ(R):
             q = np.array(q); o[d][n] = dict(rms_rtheta=float(np.nanmedian(q[:, 0])), upper=float(np.nanmedian(q[:, 1])), mean_radius=float(np.nanmedian(q[:, 2])), ellipticity=float(np.nanmedian(q[:, 3])), c2=float(np.nanmedian(q[:, 4])), s2=float(np.nanmedian(q[:, 5])), harm3=float(np.nanmedian(q[:, 6])), p90_rms=float(np.nanpercentile(q[:, 0], 90)), n=len(q))
     return o
 def test2():
-    Z, st = load(); F = np.load(DAT + f"ride_fit{'_dev' if DEV else ''}.npz"); J = []
+    Z, st = load(); F = np.load(DAT + f"ride_fit{TAG}.npz"); J = []
     for t, s in enumerate(st):
         o = np.argsort(Z["gap"][s]); pk = np.unique(o[np.linspace(0, len(s) - 1, 5).round().astype(int)]); BH = F["BH"][F["fold"][t]]
         for q in pk[:2] if DEV else pk: J += [(s, int(q), (BH[e], BH[1 - e]), len(J) + e) for e in (0, 1)]
-    t0 = time.time(); R = pmap(plant_one, [(Z, *j) for j in J]); print("planted", len(R), "%.0fs" % (time.time() - t0)); g = np.array([r["gap"] for r in R]); out = dict(all=summ(R), by_gap={f"{a}-{b}": dict(n=int(((g >= a) & (g < b)).sum()), S_upper_edge=float(np.mean([r["Sup"] for r in R if a <= r["gap"] < b])), **summ([r for r in R if a <= r["gap"] < b])) for a, b in ((15, 30), (30, 45), (45, 60), (60, 80), (80, 120), (120, 400)) if ((g >= a) & (g < b)).sum() >= 5}); json.dump(out, open(OUT + f"ride_test2{'_dev' if DEV else ''}.json", "w"), indent=1); np.savez(DAT + f"ride_plant{'_dev' if DEV else ''}.npz", R=np.array([{k: v for k, v in r.items() if k != "pics"} for r in R], object)); P = R[0]["pics"]; im = np.asarray(hour()[0][Z["i"][R[0]["k"]]]) / 128
-    cv2.imwrite(OUT + f"tmp/ride_plant{'_dev' if DEV else ''}.png", np.hstack([u8(a * 1.8)[::2, 100:1100:2] for a in (im, P["none"], P["field"], P["real"], P["real_corr"])]))
+    t0 = time.time(); R = pmap(plant_one, [(Z, *j) for j in J]); print("planted", len(R), "%.0fs" % (time.time() - t0)); g = np.array([r["gap"] for r in R]); out = dict(all=summ(R), by_gap={f"{a}-{b}": dict(n=int(((g >= a) & (g < b)).sum()), S_upper_edge=float(np.mean([r["Sup"] for r in R if a <= r["gap"] < b])), **summ([r for r in R if a <= r["gap"] < b])) for a, b in ((15, 30), (30, 45), (45, 60), (60, 80), (80, 120), (120, 400)) if ((g >= a) & (g < b)).sum() >= 5}); json.dump(out, open(OUT + f"ride_test2{TAG}.json", "w"), indent=1); np.savez(DAT + f"ride_plant{TAG}.npz", R=np.array([{k: v for k, v in r.items() if k != "pics"} for r in R], object)); P = R[0]["pics"]; im = pic_of(Z, R[0]["k"])
+    cv2.imwrite(OUT + f"tmp/ride_plant{TAG}.png", np.hstack([u8(a * 1.8)[::2, 100:1100:2] for a in (im, P["none"], P["field"], P["real"], P["real_corr"])]))
     show = lambda o: [print("  %-9s %-10s" % (d, n), " ".join("%s %.2f" % (k, v) for k, v in o[d][n].items())) for d in ("gradient", "intensity") for n in ("renoise", "field", "field_corr", "real", "real_corr", "overcorr")]
     print("own", {d: (round(out["all"][d]["own_rms"], 2), round(out["all"][d]["own_mean"], 2)) for d in ("gradient", "intensity")}); show(out["all"])
     for k, v in out["by_gap"].items(): print("gap", k, "n", v["n"], "S at upper edge %.2f" % v["S_upper_edge"]); show(v)
 def real_one(Z, s, q, b):
-    k = s[q]; n = len(s); im = np.asarray(hour()[0][Z["i"][k]]).astype(np.float32) / 128; fl = float(np.mean(Z["inner"][k])); k2 = s[(q + n // 2) % n]; S = smap(Z, k, b); St = smap(Z, k, b, k2); M = cv2.warpAffine(S, np.float32([[1, 0, 0], [0, -1, 2 * Z["c"][k][1]]]), (W, H), borderMode=cv2.BORDER_REPLICATE); a = (tuple(Z["c"][k]), tuple(Z["ab"][k]), float(Z["ang"][k])); o = {}
+    k = s[q]; n = len(s); im = pic_of(Z, k); fl = float(np.mean(Z["inner"][k])); k2 = s[(q + n // 2) % n]; S = smap(Z, k, b); St = smap(Z, k, b, k2); M = cv2.warpAffine(S, np.float32([[1, 0, 0], [0, -1, 2 * Z["c"][k][1]]]), (W, H), borderMode=cv2.BORDER_REPLICATE); a = (tuple(Z["c"][k]), tuple(Z["ab"][k]), float(Z["ang"][k])); o = {}
     for nm, P in dict(raw=im, corr=correct(im, S, fl), shift=correct(im, St, fl), upside=correct(im, M, fl)).items():
         d = detect(u8(np.round(P)), *a)
         for x in d: o[f"{nm}|{x}"] = d[x]
     return dict(k=int(k), free=lidfree(Z, k), **o)
 def test3():
-    Z, st = load(); F = np.load(DAT + f"ride_fit{'_dev' if DEV else ''}.npz"); t0 = time.time(); J = [(s, q, F["B"][F["fold"][t]]) for t, s in enumerate(st) for q in range(len(s))]; R = pmap(real_one, [(Z, *j) for j in J]); print("frames", len(R), "%.0fs" % (time.time() - t0)); np.savez(DAT + f"ride_real{'_dev' if DEV else ''}.npz", R=np.array(R, object)); score3(Z, st, R)
+    Z, st = load(); F = np.load(DAT + f"ride_fit{TAG}.npz"); t0 = time.time(); J = [(s, q, F["B"][F["fold"][t]]) for t, s in enumerate(st) for q in range(len(s))]; R = pmap(real_one, [(Z, *j) for j in J]); print("frames", len(R), "%.0fs" % (time.time() - t0)); np.savez(DAT + f"ride_real{TAG}.npz", R=np.array(R, object)); score3(Z, st, R)
 def score3(Z, st, R):
     by = {r["k"]: r for r in R}; t = TH + np.pi / 360; A1 = np.stack([np.ones(360), np.cos(t), np.sin(t)], 1); out = {}
     def slopes(s, key):
@@ -155,5 +164,5 @@ def score3(Z, st, R):
     for d in ("gradient", "intensity"):
         Q = {n: [slopes(s, f"{n}|{d}") for s in st] for n in ("raw", "corr", "shift", "upside")}; ok = [np.isfinite([Q[n][i][h] for n in Q for h in (0, 1)]).all(0) for i in range(len(st))]; cp = {n: np.array([np.mean((Q[n][i][0] * Q[n][i][1])[ok[i]]) if ok[i].sum() > 8 else np.nan for i in range(len(st))]) for n in Q}; g = np.isfinite(cp["raw"]); cp = {n: v[g] for n, v in cp.items()}; drop = cp["raw"] - cp["corr"]; ds = cp["raw"] - cp["shift"]; du = cp["raw"] - cp["upside"]; ms = {n: np.nanmean([q[2] for q in Q[n]], 0) for n in Q}
         out[d] = dict(stretches=int(g.sum()), slope_rms_px_per_4deg={n: float(np.sign(v.mean()) * np.sqrt(abs(v.mean()))) for n, v in cp.items()}, cross={n: float(v.mean()) for n, v in cp.items()}, p_drop=flip(drop), p_vs_shift=flip(drop - ds), p_vs_upside=flip(drop - du), better_than_shift=int((drop > ds).sum()), mean_slope_by_angle={n: np.round(v, 2).tolist() for n, v in ms.items()}, PASS=bool(flip(drop - ds) < .05 and drop.mean() > 0))
-    json.dump(out, open(OUT + f"ride_test3{'_dev' if DEV else ''}.json", "w"), indent=1); print(json.dumps(out))
+    json.dump(out, open(OUT + f"ride_test3{TAG}.json", "w"), indent=1); print(json.dumps(out))
 if __name__ == "__main__": globals()[sys.argv[1]]()
