@@ -3,7 +3,7 @@ import px_fine_test as T; from px_fine_test import *
 from px_fine import *
 from scipy.ndimage import map_coordinates as mc
 ZN = dict(open_nasal=(920, 1200, 15, 130, -150, -5), open_temporal=(0, 180, 15, 130, -150, -5), close_nasal=(900, 1180, 15, 150, -130, -3))
-BD = np.array([[-120, 120], [-1.2, 1.2], [-.3, .3], [-120, -8], [-1.4, 0], [-.4, .4]])   # x' = x + a + b d + c (x - xc); d' = e + f d + g (x - xc), px
+BD = np.array([[-260, 260], [-1.2, 1.2], [-.3, .3], [-120, -8], [-1.4, 0], [-.4, .4]])   # x' = x + a + b d + c (x - xc); d' = e + f d + g (x - xc), px
 def prep():
     """lash darkness pictures in lash-fixed coordinates: rows d = -170..0 px"""
     x, y = np.meshgrid(np.arange(1451.), np.arange(-170, 1.)); hpd = lambda a: cv2.GaussianBlur(a, (0, 0), 3) - cv2.GaussianBlur(a, (0, 0), 18); z = np.load(DAT + "fine_prep.npz"); Z = {k: z[k] for k in z.files}; mm, _ = hour(); s = 0
@@ -17,7 +17,7 @@ def target(zone, F):
 def rowdem(j, v): n = np.bincount(j, minlength=NDD); s = np.apply_along_axis(lambda q: np.bincount(j, q, NDD), -1, v); return v - (s / np.maximum(n, 1))[..., j]
 def warp(L, q, x, d, xc, roll=0, flip=False):
     q = np.atleast_2d(q); X = x + q[:, :1] + q[:, 1:2] * d + q[:, 2:3] * (x - xc); Y = q[:, 3:4] + q[:, 4:5] * d + q[:, 5:6] * (x - xc); X = (2 * xc - X if flip else X) + roll; X = np.mod(X, 1450) if roll else X; return mc(L, [Y + 170, X], order=1, cval=0.)
-def search(L, F, zone, roll=0, flip=False, n=12000, seed=0):
+def search(L, F, zone, roll=0, flip=False, n=24000, seed=0):
     """best correlation of -darkness(L warped) with the map; lash points above the band count as empty"""
     r = np.random.default_rng(seed); i, j, x, d = target(zone, F); xc = np.mean(ZN[zone][:2]); y = rowdem(j, F[i, j]); y = y / np.linalg.norm(y)
     def sc(q): v = -warp(L, q, x, d, xc, roll, flip); v = rowdem(j, v); return (v @ y) / np.maximum(np.linalg.norm(v, axis=1), 1e-6)
@@ -25,7 +25,7 @@ def search(L, F, zone, roll=0, flip=False, n=12000, seed=0):
     for _ in range(14):
         c = np.clip(q[:, None] + r.normal(size=(len(q), 25, 6)) * w, BD[:, 0], BD[:, 1]).reshape(-1, 6); t = sc(c).reshape(len(q), 25); b = t.argmax(1); up = t[np.arange(len(q)), b] > s; q[up] = c.reshape(len(q), 25, 6)[np.arange(len(q)), b][up]; s = np.maximum(s, t.max(1)); w = w * .82
     k = s.argmax(); return float(s[k]), q[k]
-def nulls(L, F, zone): R = np.r_[np.linspace(150, 1300, 20)]; return [search(L, F, zone, roll=float(k))[0] for k in R] + [search(L, F, zone, flip=True)[0]]
+def nulls(L, F, zone): R = np.r_[np.linspace(420, 1030, 20)]; return [search(L, F, zone, roll=float(k))[0] for k in R] + [search(L, F, zone, flip=True)[0]]
 def maps():
     return dict(open=np.load(DAT + "fine_halves.npz")["rigid_real"], close=np.load(DAT + "fine_halves_close.npz")["best_real"])
 def plant():

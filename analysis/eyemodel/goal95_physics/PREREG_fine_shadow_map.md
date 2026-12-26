@@ -22,3 +22,4 @@ C3. Anchored on Valentin's marks at 49997, closing map: anchor = translation las
    The hole pair 50017 -> 50045: map brightness at the marked patch, described only, as Valentin was unsure of the patch.
 C4. Light direction only if C2 passes in the primary zone.
 Extra for the open map: eye-motion leak check (as amendment 1.3) with the rigid law, 10 + 10 nulls.
+C2 change before any score: the shift along the lid is allowed +-260 px, not 120, because Valentin's pair K3 -> mark implies about -190 px; the shifted lash bands are then 420-1030 px (cyclic, picture width 1450), so no null can reach the true position.
