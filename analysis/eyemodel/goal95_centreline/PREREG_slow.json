@@ -1,0 +1,10 @@
+{"what":"numbering the clump lashes across the lid range 42957 -> 42960/42966 through other passages of the recording; written after the tie scores, before any line was carried",
+"seen_before":"tie scores of the whole lash band (tie.log), a quarter-resolution contact sheet. My reading that line 38 (h74) leaves the junction under arc A like lash 8",
+"routes":{"R1":"62398-62403","R2":"56624-56632","R3":"43398-43413 (backwards)","R4":"18162-18172"},
+"carry":"low frame 42957 -> best-tied frame of the passage -> frame by frame -> best-tied frame on the high side -> 42966; every hop = one 6-number motion of the band (full search) plus a smooth residual flow; the hop is dropped where there-and-back is > 2 px",
+"lines":"low = own traces of 42953-42957 (trace_KL_l) and the numbered lines of clip3; high = the 31 lines of the high view kept in PREREG_high (K) and the 3D fit's hook R",
+"rule":"low line = high line if in at least 3 of the usable routes (at least 2 routes must be usable; with only 2 both must agree) the carried line lies <= 3 px (median across) beside the same high line with >= 50 % overlap, and closer than half the distance to the next high line",
+"decoy":"the same rule after moving the low lines 8, 14, 20 px in 8 directions; the rule counts as informative only if the pass rate of real lines is at least 3 times that of the moved ones. If not, no number is exported except by the route-spread rule below",
+"route_spread":"independent of any traced line: spread of the 4 landing places at 42966 (largest distance between routes, median over the line). A number needs spread < half the distance to the nearest other line running beside it",
+"hypotheses":{"H1":"lash 8 (line 12, Valentin's X) lands on h74 = line 38","H2":"lash 10 (line 15) lands on the hook R of the 3D fit"},
+"verdict":"supported / not supported / not decidable; per hypothesis the distance to the claimed line in every route and the distance to the best other line are reported"}
