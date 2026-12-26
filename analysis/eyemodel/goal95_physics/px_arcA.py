@@ -22,8 +22,8 @@ def render(pts, X, L, shift):
         if g.sum() < 4: vis.append(0.); continue
         n = np.where((q[:, 0] > u[g, 0].min() - 60) & (q[:, 0] < u[g, 0].max() + 60) & (q[:, 1] > u[g, 1].min() - 60) & (q[:, 1] < u[g, 1].max() + 60))[0]
         if len(n) == 0: vis.append(0.); continue
-        a, b = shadow(Y, L, q[n] - np.float32([shift, 0]), wt=wt); vis.append(float((((u[g, None] - q[n][None]) ** 2).sum(-1).min(1) < 36).mean() * g.mean())); I.append(off + n); Vv.append(b); pk.append(a.max()); k = s / np.linalg.norm(Y - L, axis=1) - 1; sd = np.sqrt(4 + (.375 * k * PXMM) ** 2 + (.07 * (1 + k) * PXMM) ** 2 / 12); ph.append(np.nanmedian(.07 * (1 + k) * PXMM / np.sqrt(2 * np.pi) / sd))
-    return (np.concatenate(I) if I else np.zeros(0, int)), (np.concatenate(Vv) if Vv else np.zeros(0)), (max(pk) if pk else 0), float(np.mean(vis)), (float(np.median(ph)) if ph else 0)
+        a, b = shadow(Y, L, q[n] - np.float32([shift, 0]), wt=wt); vis.append(float((((u[g, None] - q[n][None]) ** 2).sum(-1).min(1) < 36).mean() * g.mean())); I.append(off + n); Vv.append(b); pk.append(np.percentile(shadow(Y, L, u[g] - [shift, 0], wt=wt)[0], 95)); k = s / np.linalg.norm(Y - L, axis=1) - 1; sd = np.sqrt(4 + (.375 * k * PXMM) ** 2 + (.07 * (1 + k) * PXMM) ** 2 / 12); ph.append(np.nanmedian(.07 * (1 + k) * PXMM / np.sqrt(2 * np.pi) / sd))
+    return (np.concatenate(I) if I else np.zeros(0, int)), (np.concatenate(Vv) if Vv else np.zeros(0)), (float(np.median(pk)) if pk else 0), float(np.mean(vis)), (float(np.median(ph)) if ph else 0)
 def one(seed):
     pts, y, t = points(seed); n = np.bincount(t).astype(float); r = np.random.default_rng(3); SH = np.r_[0, np.r_[np.linspace(25, 200, 20), -np.linspace(25, 200, 20)]]; rows, info = [], []; t0 = time.time()
     for sh in SH:
