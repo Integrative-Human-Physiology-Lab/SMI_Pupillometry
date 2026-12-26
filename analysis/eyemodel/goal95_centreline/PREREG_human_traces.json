@@ -1,0 +1,12 @@
+{
+ "written": "2026-12-25, before any human trace was seen (centreline/phone_trace/traces.json does not exist yet; the tracing page was not opened)",
+ "source": "Valentin's root-to-tip traces in the 5 closing clips, 5 points per lash, key frames every ~4 frames, raw px",
+ "counts_as_human": "only lines he drew himself or moved. Lashes 1-5 start from the tracker: a key frame of these counts only if at least one of its points was moved by > 1 px from the tracker's start. Frames filled in by interpolation never count. Unmoved tracker lines are reported as a number and used for nothing (they may mean agreement or not looked at)",
+ "split": "by LASH NUMBER, over all its frames and clips: ODD = anchor (may be used as input), EVEN = held out (scoring only). Never split by frame: neighbouring frames of one lash are the same evidence",
+ "same_lash_twice": "if an anchor line and a held-out line are the same physical lash (mean distance <= 3 px over >= 50 % of the shorter one in a shared frame), or the same lash is drawn under two numbers in two clips, all its lines become HELD OUT",
+ "V01": "any line that is Valentin's earlier sanity hair V01 is held out whatever its number",
+ "frames": "anchors only from even 5-minute blocks or the exempt frames (raters/PREREG.md); a trace in an odd block is held out whatever its number. 48640-48740 is not used for anchors",
+ "use_of_anchors": "identity and position of that lash in the multi-position fit and choice of settings. Not for the gate 1 or synthetic gates",
+ "scoring": "held-out lines scored ONCE, after the tracer is frozen: identity (does ONE traced curve follow the lash from end to end) and distance (mean, median, coverage, all lines). Shown separately for held-out lashes within 8 px of an anchor (they get indirect help) and the rest, and next to the same tracer run WITHOUT anchors",
+ "limit": "5 points per lash and a hand-drawn line cannot certify 0.2 px: used for identity first; distance is reported with his own repeat error if he traces any lash twice"
+}
