@@ -27,7 +27,10 @@ def dic(j_):
     tag, img, h, ok = j_; i, j, C = cells(ok); R = lidrot(0, DY); out = np.zeros((len(CF), len(i)), np.float32); mt = h[:, -1].mean(); n = 0; sub = slice(1, None, 2); C = C.astype(np.float32)
     for c in CH:
         X = make(img, h, c - mt, R); wt = seglen(X)[:, sub].ravel(); P = X[:, sub].reshape(-1, 3)
-        for L in LP: out[n] = shadow(P, L, C, wt=wt)[1]; n += 1
+        for L in LP:
+            e = unit(P - L); q = sph(np.broadcast_to(L, P.shape), e, TC, SCL_R)[0]; q = proj(L + np.nan_to_num(q)[:, None] * e)[np.isfinite(q)]
+            if len(q) and ((q[:, 0] > 840) & (q[:, 0] < 1360) & (q[:, 1] > 560) & (q[:, 1] < 880)).sum() >= .1 * len(P): out[n] = shadow(P, L, C, wt=wt)[1]
+            n += 1
     out = -rdem(j, np.nan_to_num(out)); nr = np.linalg.norm(out, axis=1); out[nr > 1e-9] /= nr[nr > 1e-9][:, None]; out[nr < .02 * nr.max()] = 0; return tag, out
 def lobo(D, F, j):
     """F (3, cells) -> held-out score, chosen configurations"""
@@ -52,7 +55,7 @@ def dicts(ok):
 def zone(F): return np.isfinite(F).all(0) & np.outer((GX >= 870) & (GX < 1330), (GD >= 8) & (GD < 150))
 def plant_job(j_):
     """wrong-lid pictures + a true 3D shadow that moves with the (wrong) lid; -> 3 block maps per strength"""
-    s, seed = j_; c = ctx(); Z, G = c["Z"], c["G"]; r = np.random.default_rng(900 + seed); ch = chmap(Z, 500 + seed % 20); ml = r.uniform(3, 9); H = H0 + r.normal(0, .3, (11, 1)); H[REST] += r.normal(0, 1., (4, 1)); X = lift(IMG, H + ml - H[USE, -1].mean(), SK); X = X[USE + REST]; sd = r.choice([-1, 1]); L = dirv(sd * r.uniform(15, 75), r.uniform(-5, 45), 60.); wt = seglen(X)[:, 1::2].ravel(); P = X[:, 1::2].reshape(-1, 3); V = Z["V"].astype(np.float32).copy(); D = {}; pk = []
+    s, seed = j_; c = ctx(); Z, G = c["Z"], c["G"]; r = np.random.default_rng(900 + seed); ch = chmap(Z, 500 + seed % 20); ml = r.uniform(3, 9); H = H0 + r.normal(0, .3, (11, 1)); H[REST] += r.normal(0, 1., (4, 1)); X = lift(IMG, H + ml - H[USE, -1].mean(), SK); X = X[USE + REST]; L = dirv(r.uniform(20, 60), r.uniform(-5, 45), 60.); wt = seglen(X)[:, 1::2].ravel(); P = X[:, 1::2].reshape(-1, 3); V = Z["V"].astype(np.float32).copy(); D = {}; pk = []
     for k in range(len(V)):
         p = np.where(Z["M"][k])[0]; q = Z["XY"][k][p].astype(np.float32); C = Z["C"][ch[k]]; R = lidrot(C[1], C[4]); a, b = shadow((P - TC) @ R.T + TC, L, q, wt=wt); D[k] = (p, np.nan_to_num(b)); pk.append(a[a > .1 * a.max()] if a.max() > 0 else np.zeros(1))
     A = s / max(np.percentile(np.concatenate(pk), 95), 1e-9)
