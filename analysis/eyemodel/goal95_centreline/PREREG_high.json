@@ -1,0 +1,7 @@
+{"what":"numbering rule for the high-lid view clip3_high (42963-42969, middle 42966), written before it was applied; the arc A and lash 8 had already been looked at in pictures",
+"lines":"traced on the high stack alone (trace_KH_h), kept if contrast >= 4 grey, >= 50 % on a dark line, < 25 % of points at glints, inside the lash band (carried BAND + 25 px), and found again within 2 px (median) in the traces of BOTH halves (H1, H2). Others are not exported",
+"identity":"clip-low lines traced on 42953-42957 alone (trace_KL_l) are carried over by 4 routes across the jump 42958-42959. A number is given only if in at least 3 of 4 routes the carried line is <= 4 px (median, across) from the same high line and that is < half its distance to the next high line running beside it (overlap >= 50 %); else null",
+"low_number":"low line -> clump line number by distance <= 2 px (median) at 42955 to a line with a number in clip3",
+"human":"arc A and lash 8 in 42955 are Valentin's identities (chosen from candidates), marked human_identified; not counted as agreement of the tracer. Carrying them to 42966 is mine",
+"sd":"sqrt(random^2 + systematic^2): random = raw-frame halves / scatter as in clump_lines; systematic = distance to the half-stack traces, at least 0.3 px",
+"tip":"end = tip only if the 3-12 px beyond it have < 25 % of the line's contrast, no glint, no other line within 4 px and no picture edge; else lost, with the reason"}
