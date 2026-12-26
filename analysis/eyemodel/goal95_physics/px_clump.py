@@ -5,7 +5,7 @@ from px_common import *
 from px_partly import T as TGL, dirv, PHY
 from scipy.spatial.transform import Rotation as Ro
 Z0 = np.load("D:/Komisaruk_Lab/Iris Study/LASH_MATCH/goal95/closed/clump3d_idlock.npz"); TC = TGL[50009]; X0 = Z0["X"].astype(float); H0 = Z0["h"].astype(float); IMG = Z0["image50009"].astype(float); SK = np.linalg.norm(X0 - TC, axis=-1) - SCL_R - H0
-USE = [2, 3, 5, 6, 9, 10]; REST = [0, 1, 4, 7]; PXMM = CAM.F / 71.5; DY = -82.4
+USE = [2, 3, 5, 6, 9, 10]; REST = [0, 1, 4, 7]; PXMM = CAM.F / 71.5; HN, WITHREST = .3, True; DY = -82.4
 def lift(img, h, sk): d = rays(img[..., 0], img[..., 1]); s = sph(np.broadcast_to(CAM.pos, d.shape), d, TC, SCL_R + sk + np.maximum(h, .1))[0]; return CAM.pos + s[..., None] * d
 def lidrot(dx, dy):
     """rotation about the globe centre that moves the clump by (dx, dy) px in the picture"""
@@ -19,14 +19,17 @@ def shadow(P, L, cells, w=.07, rl=.75, cam=2., wt=None):
     r2 = ((cells[:, None] - q[None]) ** 2).sum(-1); g = lambda v: np.exp(-r2 / 2 / v) / v; a = np.where(ok, (wt if wt is not None else 1.) * (1 + k) ** 2, 0); return g(sg2) @ a, (g(sg2 + 2.5 ** 2) - g(sg2 + 400.)) @ a
 def seglen(P): l = np.linalg.norm(np.gradient(P, axis=1), axis=-1); return l
 def make(img, h, c, R): X = lift(img, h + c, SK[:len(h)] if len(h) == 11 else SKU); return (X - TC) @ R.T + TC
+def dense(X, n=40): t = np.linspace(0, X.shape[1] - 1, n); a = np.minimum(t.astype(int), X.shape[1] - 2); f = (t - a)[None, :, None]; Y = X[:, a] * (1 - f) + X[:, a + 1] * f; return Y.reshape(-1, 3), seglen(Y).ravel()
 SKU = SK[USE]; AZ, EL, CH = np.arange(-85, 86, 5.), np.arange(-45, 86, 5.), np.arange(1, 10.); LG = [(a, e) for a in AZ for e in EL]; LP = np.array([dirv(a, e, 60.) for a, e in LG]); CF = [(c, a, e) for c in CH for a, e in LG]
 def cells(ok): i, j = np.where(ok); rl = np.interp(GX[i], np.arange(363) * 4., np.load(DAT + "fine_prep_close.npz")["ref_lid"]); return i, j, np.stack([GX[i], GD[j] + rl + DY], 1)
-def rdem(j, v): n = np.maximum(np.bincount(j, minlength=NDD), 1); B = sp.csr_matrix((np.ones(len(j)), (j, np.arange(len(j)))), shape=(NDD, len(j))); return v - ((B @ v.T) / n[:, None]).T[..., j]
+def rdem(j, v):
+    if np.ndim(v) == 1: return rdem(j, v[None])[0]
+    n = np.maximum(np.bincount(j, minlength=NDD), 1); B = sp.csr_matrix((np.ones(len(j)), (j, np.arange(len(j)))), shape=(NDD, len(j))); return v - ((B @ v.T) / n[:, None]).T[..., j]
 def dic(j_):
     """all predictions of one clump variant: (configurations, cells), rows demeaned, unit length"""
-    tag, img, h, ok = j_; i, j, C = cells(ok); R = lidrot(0, DY); out = np.zeros((len(CF), len(i)), np.float32); mt = h[:, -1].mean(); n = 0; sub = slice(1, None, 2); C = C.astype(np.float32)
+    tag, img, h, ok = j_; i, j, C = cells(ok); R = lidrot(0, DY); out = np.zeros((len(CF), len(i)), np.float32); mt = h[:, -1].mean(); n = 0; C = C.astype(np.float32)
     for c in CH:
-        X = make(img, h, c - mt, R); wt = seglen(X)[:, sub].ravel(); P = X[:, sub].reshape(-1, 3)
+        X = make(img, h, c - mt, R); P, wt = dense(X)
         for L in LP:
             e = unit(P - L); q = sph(np.broadcast_to(L, P.shape), e, TC, SCL_R)[0]; q = proj(L + np.nan_to_num(q)[:, None] * e)[np.isfinite(q)]
             if len(q) and ((q[:, 0] > 840) & (q[:, 0] < 1360) & (q[:, 1] > 560) & (q[:, 1] < 880)).sum() >= .1 * len(P): out[n] = shadow(P, L, C, wt=wt)[1]
@@ -55,7 +58,7 @@ def dicts(ok):
 def zone(F): return np.isfinite(F).all(0) & np.outer((GX >= 870) & (GX < 1330), (GD >= 8) & (GD < 150))
 def plant_job(j_):
     """wrong-lid pictures + a true 3D shadow that moves with the (wrong) lid; -> 3 block maps per strength"""
-    s, seed = j_; c = ctx(); Z, G = c["Z"], c["G"]; r = np.random.default_rng(900 + seed); ch = chmap(Z, 500 + seed % 20); ml = r.uniform(3, 9); H = H0 + r.normal(0, .3, (11, 1)); H[REST] += r.normal(0, 1., (4, 1)); X = lift(IMG, H + ml - H[USE, -1].mean(), SK); X = X[USE + REST]; L = dirv(r.uniform(20, 60), r.uniform(-5, 45), 60.); wt = seglen(X)[:, 1::2].ravel(); P = X[:, 1::2].reshape(-1, 3); V = Z["V"].astype(np.float32).copy(); D = {}; pk = []
+    s, seed = j_; c = ctx(); Z, G = c["Z"], c["G"]; r = np.random.default_rng(900 + seed); ch = chmap(Z, 500 + seed % 20); ml = r.uniform(3, 9); H = H0 + r.normal(0, 1, (11, 1)) * HN; H[REST] += r.normal(0, 1., (4, 1)); X = lift(IMG, H + ml - H[USE, -1].mean(), SK); X = X[USE + (REST if WITHREST else [])]; L = dirv(r.uniform(20, 60), r.uniform(-5, 45), 60.); P, wt = dense(X); V = Z["V"].astype(np.float32).copy(); D = {}; pk = []
     for k in range(len(V)):
         p = np.where(Z["M"][k])[0]; q = Z["XY"][k][p].astype(np.float32); C = Z["C"][ch[k]]; R = lidrot(C[1], C[4]); a, b = shadow((P - TC) @ R.T + TC, L, q, wt=wt); D[k] = (p, np.nan_to_num(b)); pk.append(a[a > .1 * a.max()] if a.max() > 0 else np.zeros(1))
     A = s / max(np.percentile(np.concatenate(pk), 95), 1e-9)

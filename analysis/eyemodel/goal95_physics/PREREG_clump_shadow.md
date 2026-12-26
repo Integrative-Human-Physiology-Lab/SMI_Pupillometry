@@ -10,3 +10,5 @@ Power first: 40 plants, per sample with the lid pose of that sample (clump rotat
 Open map: used only if carrying the clump there is justified: the six lashes rotated about the globe (pitch 0-40, yaw +-8 degrees, common height free) must fit the visible lash darkness of the open picture better than all of 40 displaced and 40 height-shuffled sets.
 All frames were used before (fine map); the test is new, the data are not.
 Change before any score: planted lights come from azimuth 20-60, elevation -5 to 45 (nasal side) only. Geometry shows a light from the temporal side throws these nasal lashes past the globe, so it leaves nothing to detect. The search still covers all lights; predictions with under 10 % of the lash points landing near the zone count as empty. Known nasal LED: shadow shift about -222 px.
+Fixes before any score, found on planted data only: lash points were too sparse (dotted shadows), now 40 per lash; row-mean helper for single maps.
+Scope change 2026-12-25 before any score: closing lid only (Valentin); the open map part is parked.
