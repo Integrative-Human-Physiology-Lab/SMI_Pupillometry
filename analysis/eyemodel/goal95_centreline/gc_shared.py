@@ -1,7 +1,7 @@
 """SHARED-IDENTITY tracer on the clump-held-still stacks (PREREG_closing.json). K stretches = K tiles of one image; every lash has one copy per tile, all copies tied to their common mean (control points, sd TIE px).
 Moves (gc_bezsearch.moves) are proposed on the mean curve and the mean residual, applied to all copies at once and judged on the energy summed over the tiles. Cost per lash = LAM (1 + (K-1)/2): each further
 copy brings half the free numbers of a new lash. K = 1 is exactly the joint tracer. No truth, no score enters.   usage: gc_shared.py <out tag> <tile,tile,...> <sweeps> ; tiles = stack names without 'stack_K'"""
-import gc_bezsearch as BS; from gc_bezsearch import *; import gc_trace as GT
+import gc_bezsearch as BS; from gc_bezsearch import *; import gc_trace as GT, gc_online as OL
 LAM,TIE,GAP=30.,2.,20
 def run(tiles,sweeps,tag,start=None):
     Z=[np.load(OUT+f"stack_K{t}.npz") for t in tiles]; Is=[z["mean"] for z in Z]; Ms=[z["mask"] for z in Z]; K=len(Is); h,w=Is[0].shape; H=h+GAP; I=np.full((H*K,w),100.,np.float32); M=np.zeros((H*K,w),np.float32)
@@ -19,9 +19,27 @@ def run(tiles,sweeps,tag,start=None):
         n=len(f["C"])//K; C=(f["C"].reshape(n,K,4,2)-off[None,:,None]).mean(1); P=[resample(pts(c)) for c in C]; g=lambda key,i:np.mean([np.interp(np.linspace(0,1,len(P[i])),np.linspace(0,1,len(f[key][i*K+k])),f[key][i*K+k]) for k in range(K)],0); res=np.mean([(I-f["model"])[k*H:k*H+h]*Ms[k] for k in range(K)],0)
         return dict(C=C,P=P,con=[g("con",i) for i in range(n)],w=[g("w",i) for i in range(n)],val=f["val"].reshape(n,K).sum(1),prior=f["prior"].reshape(n,K).sum(1),par={q:f["par"][q].reshape((n,K)+f["par"][q].shape[1:]).mean(1) for q in f["par"]},model=meanI-res)
     ex=lambda m:dict(rem=[i*K+k for i in m["rem"] for k in range(K)],add=[(c+off[k],p) for c,p in m["add"] for k in range(K)])
-    f=fit(St(sp(start),BZ.new_par(len(start)*K)),250); rs=np.random.default_rng(0); tried={}; order=["death","birth","merge","extend","birth","swap","merge","trim","extend","fuse","split"]; t0=time.time(); print(tag,"tiles",tiles,"start lashes",len(start),"energy",round(float(f["E"].sum()+f["prior"].sum())),flush=True); acc={}
+    def slide(f):                                                          # one copy alone: if it is not on a dark line of its own stretch, move it (up to 21 px) to the place with the strongest dark ridge along it
+        n=len(f["C"]); C2=f["C"].copy(); tr=[]
+        for i in range(n):
+            k=i%K; p=resample(pts(f["C"][i]-off[k])); 
+            if len(p)<15: continue
+            r=OL.prof(Is[k],p); 
+            if (r[:,2]*(np.abs(r[:,0])<=1.5)).sum()>=.5*r[:,2].sum(): continue
+            sh=[(dx,dy) for dx in range(-21,22,3) for dy in range(-21,22,3)]; g=lambda a:float(cv2.remap(lamk[k].astype(np.float32),(p[:,0]+a[0]).astype(np.float32)[None],(p[:,1]+a[1]).astype(np.float32)[None],1).mean()); b=max(sh,key=g)
+            if g(b)<1.5*max(g((0,0)),.3): continue
+            C2[i]=f["C"][i]+np.array(b); r_=np.zeros(I.shape,np.uint8); [cv2.polylines(r_,[np.round(pts(c)).astype(np.int32)],False,1,17) for c in (f["C"][i],C2[i])]; tr.append((i,r_>0))
+        if not tr: return f,(0,0)
+        A=fit(st(f),60); par={q:f["par"][q].copy() for q in f["par"]}
+        for i,_ in tr: par["la"][i]=-1.; par["z"][i]=0; par["lw"][i]=[0,-.4]
+        B=fit(St(C2,par,f["bg"]),60); ok=[i for i,r in tr if float(B["E"][r].sum())+B["prior"][i]<float(A["E"][r].sum())+A["prior"][i]]; C3=A["C"].copy(); p3={q:A["par"][q].copy() for q in A["par"]}
+        for i in ok: C3[i]=B["C"][i]; [p3[q].__setitem__(i,B["par"][q][i]) for q in p3]
+        return (fit(St(C3,p3,A["bg"]),40) if ok else A),(len(ok),len(tr))
+    f=fit(St(sp(start),BZ.new_par(len(start)*K)),250); rs=np.random.default_rng(0); tried={}; order=["death","birth","merge","extend","birth","swap","merge","trim","extend","fuse","split"]+(["slide"] if K>1 else []); lamk=[np.max([ST.ridge(Is[k],q)["lam"] for q in (1.5,2.2,3.)],0)*Ms[k] for k in range(K)]; t0=time.time(); print(tag,"tiles",tiles,"start lashes",len(start),"energy",round(float(f["E"].sum()+f["prior"].sum())),flush=True); acc={}
     for it in range(sweeps):
-        kind=order[it%len(order)]; v=view(f); cand=moves(v,meanI,anyM,kind,rs,lam)
+        kind=order[it%len(order)]
+        if kind=="slide": f,q=slide(f); acc["slide"]=list(q); continue
+        v=view(f); cand=moves(v,meanI,anyM,kind,rs,lam)
         if kind=='birth' and K>1:                                          # a lash seen in some stretches only washes out in the mean residual: look in every stretch
             for k in range(K): cand+=moves(dict(v,model=meanI-(I-f['model'])[k*H:k*H+h]*Ms[k]),meanI,anyM,kind,rs,lam)
         L=[m for m in cand if tried.get(key(v,m),-99)<it-60]; L.sort(key=lambda m:-m["pri"]); lab=np.zeros((h,w),np.uint8); sel=[]

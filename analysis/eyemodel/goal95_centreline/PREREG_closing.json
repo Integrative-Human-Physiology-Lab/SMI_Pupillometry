@@ -5,7 +5,34 @@
   "change": "bending of a lash limited by a prior whose width is the rms bending of the KNOWN lashes of the development layouts (not tuned by score); nothing else changes except the number of sweeps (11 or 33), chosen on development layouts S1 S2 S18 S19 by the frozen_for_gate1 rule",
   "test": "NEW layouts S30 S31 S32, scored ONCE with gc_gate1.py, same criteria as gate 1",
   "table": "current linker | joint tracer with bending limit | cutting only with the same bending limit (0 sweeps) | cutting only as before",
-  "amendment_1": "before any score: the known lashes have rms bending 0.321 (median 0.10, heavy tail), so a prior of that width costs a hook only 2-3 nats; its strength (x 1, x 10, x 40) is therefore chosen on the same development layouts by the same rule, together with 11 or 33 sweeps"
+  "amendment_1": "before any score: the known lashes have rms bending 0.321 (median 0.10, heavy tail), so a prior of that width costs a hook only 2-3 nats; its strength (x 1, x 10, x 40) is therefore chosen on the same development layouts by the same rule, together with 11 or 33 sweeps",
+  "frozen": {
+   "pick": "b40s11",
+   "development": {
+    "b1s11": [
+     2.87,
+     true
+    ],
+    "b10s11": [
+     2.58,
+     true
+    ],
+    "b40s11": [
+     2.54,
+     true
+    ],
+    "b10s33": [
+     2.87,
+     true
+    ],
+    "b40s33": [
+     2.86,
+     true
+    ]
+   },
+   "not_run": "strength 1 with 33 sweeps (strength 1 was the worst at 11 sweeps, and 33 sweeps were worse at strength 10)",
+   "written": "before S30-S32 were scored; no score of them exists"
+  }
  },
  "B_real": {
   "data": "clips 1, 2, 3, 5; stretches clip1_before 49995-50016, clip1_after 50030-50049, clip2 42612-42620, clip3 42950-42957, clip5 42702-42730. Clip 63449-63530 held out, not opened before the freeze",
@@ -42,6 +69,12 @@
    "why": "a smoke picture showed a lash of another layer (clip2) held 20 px off its dark line by the tie: both halves would agree on a WRONG position",
    "tie": "heavy-tailed (Student t, 2 d.o.f., scale 2 px)",
    "companion_check": "gc_online.py, model-free: share of traced length on a dark line of its own stack (minimum within 1.5 px, >= 2 grey) and share with none within 3 px, against shifted lines. Printed beside T1 for every arm. An arm that agrees better but is less on real dark lines does NOT count as better"
+  },
+  "amendment_3": {
+   "when": "before any score",
+   "slide": "one copy that is not on a dark line of its own stretch may slide up to 21 px onto the strongest nearby ridge, kept only if that stretch's energy falls (added after LOOKING at pictures)",
+   "sweeps": "one full pass of the move list: 11 (one stretch), 12 with the slide move (shared)",
+   "bending": "b40s11"
   }
  }
 }
