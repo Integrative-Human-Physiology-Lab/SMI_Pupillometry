@@ -25,6 +25,10 @@ class H(BaseHTTPRequestHandler):
         if p=="/":return s.out(open(os.path.join(D,"page.html"),"rb").read(),"text/html; charset=utf-8")
         if p=="/marks":
             with LK:return s.out(json.dumps(rd("marks.json",{})).encode())
+        if p=="/chat":
+            with LK:
+                try:return s.out(json.dumps([json.loads(l) for l in open(os.path.join(D,"chat.jsonl"),encoding="utf8") if l.strip()]).encode())
+                except FileNotFoundError:return s.out(b"[]")
         if p=="/claude":return s.out(json.dumps(rd("claude.json",{})).encode())
         if p in("/frames.json","/motion.json"):
             f=os.path.join(D,p[1:]) if p=="/frames.json" else os.path.join(D,"..","phone_trace","site","motion.json");return s.out(open(f,"rb").read())
@@ -45,6 +49,9 @@ class H(BaseHTTPRequestHandler):
             if s.path=="/live":
                 o["at"]=time.time()
                 with LK:wr("live.json",o)
+            elif s.path=="/chat":
+                r={k:o.get(k) for k in("text","frame","clip","shows","sel")};r["text"]=str(r["text"])[:2000]
+                with LK,open(os.path.join(D,"chat.jsonl"),"a",encoding="utf8") as h:h.write(json.dumps({"who":"valentin","at":time.time(),**r})+"\n")
             elif s.path=="/mark":
                 i=str(o["id"])
                 with LK:
