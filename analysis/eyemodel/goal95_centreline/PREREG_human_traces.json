@@ -14,5 +14,6 @@
   "clips": "49993-50049 exempt (f531 clip); 42609-42650, 42943-43008, 42700-42738 block 4 (even); 63449-63530 block 7 (odd) but inside closure C1 (62560-63640), which raters/PREREG.md line 30 exempts: anchors allowed in all five clips by the frame rule",
   "how_field": "drawn = human. moved = human if some point is > 1 px from the line shown to him (auto, or the carried line of his previous key frame). ok = accepted without editing: NOT an anchor and NOT in the held-out headline, whether it shows the tracker's line or his carried correction; reported on a separate row 'accepted'",
   "gone": "frames marked gone are used only to check that no tracer output claims that lash there; never as a position"
- }
+ },
+ "clarification_2": "2026-12-25, choice made before any export (traces.json does not exist): clip 63449-63530 is held out ENTIRELY, odd and even lash numbers, as one whole closing no anchor has seen. This overrides 'anchors allowed in all five clips' in clarification_1. The clip is exempt from the odd-block rule; it is held out by choice (coordinator), because an unseen closing is a stronger test than unseen lashes in seen clips. Its result is reported on its own row. No fitting or tuning of the tracer on 62560-63640 from here on. If a lash in it is the same physical lash as an anchor of another clip, the anchor stays an anchor: this row tests a new closing, not a new lash"
 }
