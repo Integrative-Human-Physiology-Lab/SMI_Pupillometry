@@ -5,6 +5,7 @@ R0 = V - [PX, 0]; ID = {}
 for g in GR:
     d = np.linalg.norm(T[g][0][:, None] - R0.reshape(-1, 2)[None], axis=2).reshape(len(T[g][0]), NM, NP).min(2); ID[g] = np.where(d.min(1) < 9, d.argmin(1), -1)
 print("points with an own member", {g: (int((ID[g] >= 0).sum()), len(ID[g]), np.bincount(ID[g][ID[g] >= 0], minlength=NM).tolist()) for g in GR})
+if os.environ.get("DROP8", "0") == "1": ID["clip5"] = np.where(ID["clip5"] == 8, -1, ID["clip5"])      # lash 8's traced points in clip 5 lie 7-8 px off the line predicted from clips 1 + 2 (cs_wide.py lash8)
 def dist(P, g, k=None):      # P (NM, NP, 2) -> distance of each identified traced point to its own member
     e0 = P[:, :1] + 15 * F.normalize(P[:, :1] - P[:, 3:4], dim=-1); e1 = P[:, -1:] + 15 * F.normalize(P[:, -1:] - P[:, -4:-3], dim=-1); P = torch.cat([e0, P, e1], 1); i = np.nonzero(ID[g] >= 0)[0]; i = i if k is None else i[k[i]]; q = T32(T[g][1][i])[:, None]; m = P[ID[g][i]]; a, b = m[:, :-1], m[:, 1:]; t = (((q - a) * (b - a)).sum(-1) / ((b - a) ** 2).sum(-1).clamp(min=1e-4)).clamp(0, 1)[..., None]; return ((q - a - t * (b - a)) ** 2).sum(-1).add(1e-6).min(1)[0].sqrt()
 rob = lambda d, r: (d ** 2 / (d ** 2 + r ** 2)).mean(); H4 = lambda c: .1 + F.softplus(4 * c[:, :1]) / 4 * S_ + F.softplus(4 * c[:, 1:2]) / 4 * S_ ** 2; mv = lambda X, p: move(X, p).reshape(NM, NP, 2)
