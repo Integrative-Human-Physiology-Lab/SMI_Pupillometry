@@ -1,18 +1,18 @@
 """tests of PREREG_joint_passage.json. usage: gc_jptest.py <all> <start2> <halfA> <halfB> [Q = restarted single trace exists] -> joint_scores.json"""
 from gc_jp import *
 import json
-J=lambda t:pickle.load(open(OUT+f"joint_{t}.pkl","rb")); DX=(-20,-14,-8,8,14,20)
+J=lambda t:pickle.load(open(OUT+f"joint_{t}.pkl","rb")); EDGE=580; inn=lambda P:[p for p in P if np.median(p[:,0])<EDGE]; DX=(-20,-14,-8,8,14,20)
 def singl(f,t=None):
     d=pickle.load(open(OUT+(f"trace_K{t}_P{f}.pkl" if t else f"trace_KP{f}_P{f}.pkl"),"rb")); return np.asarray(d["C"])+[0,Y0],d["par"],np.array([np.median(c) for c in d["con"]])
 def pix(C,par,free=False,_c={}):
     """share of the clump's squared deviation from a smooth background that the lashes explain in the raw held-out frame"""
-    p=R["pol"][MID]; lo=(np.floor(p.min(0)).astype(int)-14).clip(0); hi=np.minimum(np.ceil(p.max(0)).astype(int)+14,[620,600]); a=F[MID][lo[1]:hi[1],lo[0]:hi[0]]; q=np.zeros(F[MID].shape,np.uint8); cv2.fillPoly(q,[np.round(p).astype(np.int32)],1); m=(mask(F[MID])&(q>0))[lo[1]:hi[1],lo[0]:hi[0]]; It=torch.as_tensor(a.astype(np.float32),device="cuda"); Mt=torch.as_tensor(m.astype(np.float32),device="cuda")
+    p=R["pol"][MID]; lo=(np.floor(p.min(0)).astype(int)-14).clip(0); hi=np.minimum(np.ceil(p.max(0)).astype(int)+14,[620,600]); a=F[MID][lo[1]:hi[1],lo[0]:hi[0]]; q=np.zeros(F[MID].shape,np.uint8); cv2.fillPoly(q,[np.round(p).astype(np.int32)],1); m=(mask(F[MID])&(q>0)&(np.arange(620)[None]<EDGE))[lo[1]:hi[1],lo[0]:hi[0]]; It=torch.as_tensor(a.astype(np.float32),device="cuda"); Mt=torch.as_tensor(m.astype(np.float32),device="cuda")
     sse=lambda f:float((((f["model"]-a)*m)**2).sum())
     if "0" not in _c: z=BZ.new_par(1); z["la"][:]=-30; _c["0"]=sse(BJ.fitb(It,Mt,[np.array([[2,2],[6,2],[10,2],[14,2.]])],z,None,its=250,KB=14,bgw=2.,move=False,freeze=True))
     return 1-sse(BJ.fitb(It,Mt,[c-lo for c in C],par,None,its=250,KB=14,bgw=2.,move=False,freeze=not free))/_c["0"]
 def cmpr(A,B):
     """share of lashes (both directions) with whole-lash mean distance <= 1, <= 3 px to one line of the other set; dense / open part"""
-    o=[]
+    o=[]; A,B=inn(A),inn(B)
     for P,Q in ((A,B),(B,A)):
         for i,p in enumerate(P):
             e=min(seg_dist(p,q)[0].mean() for q in Q); d=min(((seg_dist(p,q)[0]>8).mean() for k,q in enumerate(P) if k!=i),default=1.); o.append((e,d<.5,len(p)))
