@@ -30,7 +30,7 @@ def fitb(I,M,C,par=None,bg=None,its=200,sig=1.5,R=14,KB=28,l_grey=8.,bgw=2.,lr=1
         return torch.exp(torch.zeros(H*W,device=dev).index_add(0,pix,torch.log1p(-(a[jj]*pf*cap).clamp(max=.98)))).reshape(H,W)
     def tie(CC):                                                  # copies of one lash in K stretches (tiles at offsets o): control points stay near their common mean, sd px
         if couple is None: return 0.
-K,o,sd=couple; o=torch.as_tensor(np.asarray(o),device=dev,dtype=torch.float32); Q=CC.reshape(-1,K,4,2)-(o if o.ndim==4 else o[None,:,None])
+        K,o,sd=couple; o=torch.as_tensor(np.asarray(o),device=dev,dtype=torch.float32); Q=CC.reshape(-1,K,4,2)-(o if o.ndim==4 else o[None,:,None])
         if np.ndim(sd)==2:                                         # sd = K x K precision of the copies (own offset linear in lid angle): PREREG_joint_passage.json
             W=torch.as_tensor(np.asarray(sd),device=dev,dtype=torch.float32); d2=torch.einsum("nkcx,kl,nlcx->nc",Q,W,Q); return (1.5*torch.log1p(d2/2)).sum(1)[:,None].expand(-1,K).reshape(-1)/1.
         d2=((Q-Q.mean(1,keepdim=True))**2).sum(3)/sd**2; return (1.5*torch.log1p(d2/2)).sum(2).reshape(-1)
