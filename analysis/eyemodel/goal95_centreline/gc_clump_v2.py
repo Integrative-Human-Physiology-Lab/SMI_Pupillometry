@@ -3,7 +3,7 @@ The numbering rule of PREREG_high.json passed 19 % of the lines against 12-16 % 
 from gc_clump import *
 from gc_online import prof
 from scipy.ndimage import uniform_filter1d
-J=json.load(open(OUT+"clump_lines_preliminary1.json")); Z=pickle.load(open(OUT+"high_lines.pkl","rb")); V=json.load(open(OUT+"lash_track/valentin_ids.json")); BY={l["line"]:l for l in J["lines"]}; ap=lambda A,p:np.asarray(p,float)@A[:,:2].T+A[:,2]
+J=json.load(open(OUT+os.environ.get("INJ","clump_lines_preliminary1.json"))); Z=pickle.load(open(OUT+"high_lines.pkl","rb")); V=json.load(open(OUT+"lash_track/valentin_ids.json")); BY={l["line"]:l for l in J["lines"]}; ap=lambda A,p:np.asarray(p,float)@A[:,:2].T+A[:,2]
 EYE=[4,8,23,49,69,90,91]; JOIN=[("A",[83,93,85]),("h82",[97,82]),("h63",[63,64])]; CAND={74:(12,"lash 8: 2 of 4 routes; it also leaves the junction under arc A as lash 8 does at 42957 (my reading)")}
 def one(g,n,f0,frames=None,sysd=.3):                                       # raw px at frame f0, sd, frames used
     r=Z["raw"][g]; a=r["ids"].index(n); o=r["off"][a]; fr=r["frames"]; ix=[fr.index(f) for f in (frames or fr)]; o=o[ix]; k=np.isfinite(o).sum(0); m=np.nanmean(o,0); h=len(ix)//2
@@ -67,9 +67,9 @@ for n in VW:
             if i<j and len(P[i])>1 and len(P[j])>1:
                 k=np.flatnonzero(seg_dist(P[i],P[j])[0]<3); k2=np.flatnonzero(seg_dist(P[j],P[i])[0]<3)
                 if len(k) and len(k2): T[n].append(dict(lines=[i,j],points_first=k.tolist(),points_second=k2.tolist()))
-J["touching"]=T; J["middle_frames"]["clip3_high"]=42966; J["possible_continuations"]=[c for c in J["possible_continuations"] if 0 not in c]; J["version"]="preliminary 2"; J["high_view"]=dict(excluded_by_eye=EYE,joined_by_eye=[j for j in JOIN],numbering="rule passed 19 % of lines, 12-16 % by accident: not informative, numbers withheld except A",upper_boundary=None)
+J["touching"]=T; J["middle_frames"]["clip3_high"]=42966; J["possible_continuations"]=[c for c in J["possible_continuations"] if 0 not in c]; J["version"]=os.environ.get("VERSION","preliminary 2"); J["high_view"]=dict(excluded_by_eye=EYE,joined_by_eye=[j for j in JOIN],numbering="rule passed 19 % of lines, 12-16 % by accident: not informative, numbers withheld except A",upper_boundary=None)
 for l in J["lines"]: l["views_with_identity"]=sum(v["id"] is not None for v in l["views"].values())
-json.dump(J,open(OUT+"clump_lines.json","w"),indent=1)
+json.dump(J,open(OUT+os.environ.get("OUTJ","clump_lines.json"),"w"),indent=1)
 w=[(l,l["views"]["clip3_high"]) for l in J["lines"] if l["views"]["clip3_high"].get("xy")]; sd=np.concatenate([v["sd"] for _,v in w]); print("high view lines",len(w),"sd median",np.median(sd).round(2),"p90",np.percentile(sd,90).round(2),f"<= 0.5 px {100*np.mean(sd<=.5):.0f} %"); [print(l["line"],l["name"],"contrast",v["contrast"],"sd",np.median(v["sd"]).round(2),v["end"],v.get("candidate") or "") for l,v in w]
 from gc_highfig import pan
 pair=[]

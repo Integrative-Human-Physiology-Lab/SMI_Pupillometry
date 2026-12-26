@@ -76,5 +76,89 @@
    "sweeps": "one full pass of the move list: 11 (one stretch), 12 with the slide move (shared)",
    "bending": "b40s11"
   }
+ },
+ "RESULTS": {
+  "A_synthetic_S30_S32": "PASS: mean 4.34 -> 2.61, cutting only fails (2.08/2.35, backward measures fail)",
+  "T1_all_lashes_mean_median_cov": {
+   "current linker": [
+    6.83,
+    1.39,
+    65
+   ],
+   "joint": [
+    6.96,
+    1.95,
+    59
+   ],
+   "shared": [
+    6.01,
+    1.78,
+    63
+   ],
+   "chance (shared)": [
+    11.8,
+    9.81,
+    7
+   ]
+  },
+  "T1_dark_clear": {
+   "current linker": [
+    9.25,
+    1.0,
+    73
+   ],
+   "joint": [
+    3.36,
+    1.13,
+    78
+   ],
+   "shared": [
+    5.83,
+    1.12,
+    72
+   ]
+  },
+  "on_dark_line_pct": {
+   "current linker": 86,
+   "joint": 79,
+   "shared": 80
+  },
+  "T2": {
+   "linker full maps": [
+    6.16,
+    1.25,
+    67
+   ],
+   "joint full maps": [
+    5.75,
+    1.64,
+    63
+   ],
+   "linker 6-number": [
+    8.47,
+    1.84,
+    59
+   ],
+   "joint 6-number": [
+    5.66,
+    1.76,
+    64
+   ]
+  },
+  "T3": {
+   "left out in turn": [
+    10.27,
+    5.28,
+    30
+   ],
+   "chance": [
+    13.57,
+    10.54,
+    10
+   ],
+   "image part": "NOT done"
+  },
+  "reading": "shared passes its criterion against the joint tracer alone; against the current linker mean better, median, coverage and on-line worse",
+  "held_out_clip": "63449-63530 NOT opened; tracer not frozen"
  }
 }

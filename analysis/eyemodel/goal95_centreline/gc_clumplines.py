@@ -26,6 +26,14 @@ for g in V:
         c,f=GR[g][0],MID[g]; im=raw(c,f); q=np.round(Map(c,f)(v["q"]+REF)).astype(int); gl=cv2.dilate((im>=235).astype(np.uint8),np.ones((13,13),np.uint8)); gs=gl[q[:,1].clip(0,im.shape[0]-1),q[:,0].clip(0,im.shape[1]-1)].mean(); v["glint"]=float(gs)
         if gs>.25: w.append("runs along a glint: probably not a lash")
         v["why"]=w
+NUM={i:i for i in range(N)}
+if SOL!="ALL":                                                             # keep the numbers of ALL: mutual nearest shared lines <= 3 px (median both ways, over the shorter); new lines from 101
+    C0=[resample(pts(c)) for c in pickle.load(open(OUT+"shared_KALL.pkl","rb"))["C"]]; C1=[resample(pts(c)) for c in SH["C"]]; D_=np.array([[min(np.median(seg_dist(a,b)[0]),np.median(seg_dist(b,a)[0])) for b in C0] for a in C1]); NUM={}; q=101
+    for i in range(N):
+        j=int(D_[i].argmin())
+        if D_[i,j]<=3 and int(D_[:,j].argmin())==i: NUM[i]=j
+        else: NUM[i]=q; q+=1
+    print("old numbers kept",sorted(j for j in NUM.values() if j<100),"lost",[j for j in range(len(C0)) if j not in NUM.values()],"new",q-101)
 L=[]
 for i in range(N):
     s=pts(SH["C"][i]); s=s if s[0,1]<=s[-1,1] else s[::-1]; vw={}
@@ -34,9 +42,9 @@ for i in range(N):
         if v is None or v["con"]<4 or v["on"]<.25: vw[NAME[g]]=dict(id=None,xy=None,why=(v or {}).get("why",["not measured"])); continue
         q,rn=v["q"],v["rnd"]; 
         if q[0,1]>q[-1,1]: q,rn=q[::-1],rn[::-1]
-        sysd=float(np.clip(v["ind"],.3,3.)); mm=Map(GR[g][0],MID[g]); vw[NAME[g]]=dict(id=i if not v["why"] else None,why=v["why"],frame=int(MID[g]),xy=(mm(q+REF)).round(2).tolist(),ref=(q+REF).round(2).tolist(),sd=np.sqrt(rn**2+sysd**2).round(2).tolist(),sd_random=rn.round(2).tolist(),seen="measured in this view's raw frames (the map gives only the start)",contrast=round(v["con"],1),on_dark_line=round(v["on"],2),dist_independent_px=round(v["ind"],2),dist_shared_px=round(v["own"],2),dist_nearest_other_px=round(min(v["oth"],99.),1))
+        sysd=float(np.clip(v["ind"],.3,3.)); mm=Map(GR[g][0],MID[g]); vw[NAME[g]]=dict(id=NUM[i] if not v["why"] else None,why=v["why"],frame=int(MID[g]),xy=(mm(q+REF)).round(2).tolist(),ref=(q+REF).round(2).tolist(),sd=np.sqrt(rn**2+sysd**2).round(2).tolist(),sd_random=rn.round(2).tolist(),seen="measured in this view's raw frames (the map gives only the start)",contrast=round(v["con"],1),on_dark_line=round(v["on"],2),dist_independent_px=round(v["ind"],2),dist_shared_px=round(v["own"],2),dist_nearest_other_px=round(min(v["oth"],99.),1))
     k=[float(np.median(seg_dist(resample(q),s)[0])) for q in K3]; b=int(np.argmin(k)); nid=sum(x["id"] is not None for x in vw.values()); c=[x["contrast"] for x in vw.values() if x.get("contrast")]
-    L.append(dict(line=i,views_with_identity=nid,clump3d_idlock=b if k[b]<=4 else None,clump3d_idlock_distance_px=round(k[b],1),contrast=float(np.median(c)) if c else 0.,ref_mean=(resample(s)[::6]+REF).round(2).tolist(),root_end="point 0 = upper end = first VISIBLE point towards the lid; not proven to be the root",views=vw))
+    L.append(dict(line=NUM[i],views_with_identity=nid,clump3d_idlock=b if k[b]<=4 else None,clump3d_idlock_distance_px=round(k[b],1),contrast=float(np.median(c)) if c else 0.,ref_mean=(resample(s)[::6]+REF).round(2).tolist(),root_end="point 0 = upper end = first VISIBLE point towards the lid; not proven to be the root",views=vw))
 T={}
 for g in GR:                                                                   # lines that touch or merge in this view
     P={l["line"]:np.array(l["views"][NAME[g]]["ref"]) for l in L if l["views"][NAME[g]].get("xy")}; T[NAME[g]]=[]
@@ -48,9 +56,9 @@ for i in range(N):
     for j in range(N):
         if i==j: continue
         a,b=[(lambda q:q if q[0,1]<=q[-1,1] else q[::-1])(resample(pts(SH["C"][k]))) for k in (i,j)]; ta,tb=a[-1]-a[-10],b[min(9,len(b)-1)]-b[0]; g=float(np.linalg.norm(b[0]-a[-1])); d=float(seg_dist(b[:1],a)[0][0]); cs=float(ta@tb/np.linalg.norm(ta)/np.linalg.norm(tb))
-        if cs>.9 and (g<12 or d<3): CT.append([i,j])
+        if cs>.9 and (g<12 or d<3): CT.append([NUM[i],NUM[j]])
 L.sort(key=lambda l:-l["views_with_identity"]); vs=os.environ.get("VERSION","preliminary 1")
-json.dump(dict(version=vs,eye="BN_070622 left",coordinates="xy = RAW full-frame px at 'frame'; ref = crop px of frame 50009 after removing the clump map",use="distance ACROSS the line only; position along a lash is not measured",identity="id = line number where identity is supported in that view, null where unsure (why); a view without xy = not seen. The clump maps put the views together first, so equal numbers are supported, not proven",uncertainty="sd = 1 sd across the line, px: random (raw frames, halves) and systematic (independent trace) together; precision, no human truth",middle_frames={NAME[g]:int(MID[g]) for g in GR},touching=T,possible_continuations=CT,lid_line=None,held_out="63449-63530 not used",lines=L),open(OUT+"clump_lines.json","w"),indent=1)
+json.dump(dict(version=vs,eye="BN_070622 left",coordinates="xy = RAW full-frame px at 'frame'; ref = crop px of frame 50009 after removing the clump map",use="distance ACROSS the line only; position along a lash is not measured",identity="id = line number where identity is supported in that view, null where unsure (why); a view without xy = not seen. The clump maps put the views together first, so equal numbers are supported, not proven",uncertainty="sd = 1 sd across the line, px: random (raw frames, halves) and systematic (independent trace) together; precision, no human truth",middle_frames={NAME[g]:int(MID[g]) for g in GR},touching=T,possible_continuations=CT,lid_line=None,held_out="63449-63530 not used",lines=L),open(OUT+os.environ.get("OUTJ","clump_lines.json"),"w"),indent=1)
 print(vs,"lines",N,"| views with identity:",{k:sum(l["views_with_identity"]==k for l in L) for k in range(6)}); 
 for n in NAME.values(): w=[l["views"][n] for l in L if l["views"][n].get("xy")]; sd=np.concatenate([x["sd"] for x in w]); print(f"{n}: seen {len(w)}, with identity {sum(x['id'] is not None for x in w)}, sd median {np.median(sd):.2f} (p90 {np.percentile(sd,90):.2f}), sd <= 0.5 px: {100*np.mean(sd<=.5):.0f} %")
 for k in range(11): print("their lash",k,"-> mine",[(l["line"],l["clump3d_idlock_distance_px"],[n.replace("clip","") for n,x in l["views"].items() if x["id"] is not None]) for l in L if l["clump3d_idlock"]==k] or f"none (nearest {min((round(float(np.median(seg_dist(resample(K3[k]),pts(SH['C'][i]))[0])),1),i) for i in range(N))})")
