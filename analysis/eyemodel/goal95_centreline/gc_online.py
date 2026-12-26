@@ -8,6 +8,14 @@ def prof(I,P,n=12):
         v=V[a:a+n].mean(0); fl=(np.abs(U)>=5)&(np.abs(U)<=8); v=v-np.polyval(np.polyfit(U[fl],v[fl],1),U); k=np.flatnonzero((v[1:-1]<=v[:-2])&(v[1:-1]<=v[2:])&(v[1:-1]<-2))+1; out.append((U[k][np.abs(U[k]).argmin()] if len(k) else 99.,-v[len(U)//2],len(P[a:a+n])))
     return np.array(out)
 def on(I,Ps): r=np.concatenate([prof(I,p) for p in Ps]); w=r[:,2]; return (w*(np.abs(r[:,0])<=1.5)).sum()/w.sum(),(w*(np.abs(r[:,0])>3)).sum()/w.sum(),np.median(np.abs(r[:,0])[np.abs(r[:,0])<=3]) if (np.abs(r[:,0])<=3).any() else np.nan
+def arm(fmt,gs="bacde",halves=("1","2")):
+    """companion check of T1: every half's lines on that half's own stack, all stretches pooled"""
+    R=[];S=[];px=0
+    for g in gs:
+        for h in halves:
+            I=np.load(OUT+f"stack_K{g}{h}.npz")["mean"]; P=[c["P"] for c in traces("K"+fmt.format(g=g,h=h))[0]]
+            if P: R+=[prof(I,p) for p in P]; S+=[prof(I,p+np.array([dx,0])) for p in P for dx in (-14,-10,10,14)]; px+=sum(map(len,P))
+    f=lambda r:(100*(r[:,2]*(np.abs(r[:,0])<=1.5)).sum()/r[:,2].sum(),100*(r[:,2]*(np.abs(r[:,0])>3)).sum()/r[:,2].sum()); a,b=f(np.concatenate(R)),f(np.concatenate(S)); print(f"   on a dark line {a[0]:.0f} % (shifted {b[0]:.0f} %), none within 3 px {a[1]:.0f} % (shifted {b[1]:.0f} %), traced px {px}",flush=True)
 if __name__=="__main__":
     for f in sys.argv[1:]:
         for g in "bacde":

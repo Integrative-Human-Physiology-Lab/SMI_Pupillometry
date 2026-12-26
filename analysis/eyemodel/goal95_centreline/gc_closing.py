@@ -18,7 +18,7 @@ if __name__=="__main__":
     w=sys.argv[1]; R={}
     if w=="t1":
         for nm,fa,fb in (("current linker, each stretch alone","J{g}1L","J{g}2L"),("joint tracer, each stretch alone","J{g}1_{g}1","J{g}2_{g}2"),("shared identity","SH1_{g}1","SH2_{g}2")):
-            P={g:(cur(fa.format(g=g)),cur(fb.format(g=g))) for g in G}; R[nm]=line(nm,both(list(P.values()))); line("   chance (shifted)",np.concatenate([both([(a,sh(b,s)) for a,b in P.values()]) for s in SHF])); [line("   "+NAME[g],both([P[g]])) for g in G]; print("   curves per half",{NAME[g]:(len(a),len(b)) for g,(a,b) in P.items()})
+            P={g:(cur(fa.format(g=g)),cur(fb.format(g=g))) for g in G}; R[nm]=line(nm,both(list(P.values()))); line("   chance (shifted)",np.concatenate([both([(a,sh(b,s)) for a,b in P.values()]) for s in SHF])); [line("   "+NAME[g],both([P[g]])) for g in G]; __import__("gc_online").arm(fa.replace("1","{h}")); print("   curves per half",{NAME[g]:(len(a),len(b)) for g,(a,b) in P.items()})
     if w=="t2":
         for x,l in (("","full maps"),("A","6-number maps")):
             for nm,f in (("current linker","J{g}"+x+"L"),("joint tracer","J{g}"+x+"_{g}"+x)): a,b=cur(f.format(g="b")),cur(f.format(g="a")); R[nm+x]=line(f"before / after blink, {nm}, {l}",both([(a,b)])); line("   chance (shifted)",np.concatenate([both([(a,sh(b,s))]) for s in SHF]))
