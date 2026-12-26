@@ -29,5 +29,22 @@
  },
  "gate4": "only after gates 1-3: 3D refit on T and the unchanged H1 / H2 headline metric (PREREG_metric.json)",
  "stop": "if gate 1 fails: report the failure and what the image evidence can and cannot decide; no re-tuning on S3-S5",
- "amendment_1": "2026-12-25, before any score of the new tracer: the costs of the moves are LEARNED from synthetic truth, which needs more sites than S0-S2 hold, so layouts S10-S21 (same recipe, seeds 110-121) are added as development data. Gate 1 layouts S3-S5 and all thresholds unchanged."
+ "amendment_1": "2026-12-25, before any score of the new tracer: the costs of the moves are LEARNED from synthetic truth, which needs more sites than S0-S2 hold, so layouts S10-S21 (same recipe, seeds 110-121) are added as development data. Gate 1 layouts S3-S5 and all thresholds unchanged.",
+ "frozen_for_gate1": {
+  "setting": "c30s11",
+  "rule": "lowest development mean (S1 S2 S18 S19) among settings that meet all gate criteria there",
+  "code": "gc_bezsearch.py, cost 30, 11 sweeps, no learned policy (learned costs were tried and were worse in long runs)",
+  "development": {
+   "c30s11": [
+    2.83,
+    true
+   ],
+   "c80s11": [
+    2.84,
+    true
+   ]
+  },
+  "extra_rows_not_the_gate": "cutting only (0 sweeps) and 66 sweeps are scored on S3-S5 too, as controls; they cannot change the verdict",
+  "written": "before S3-S5 were traced by the new tracer or scored by anything"
+ }
 }
