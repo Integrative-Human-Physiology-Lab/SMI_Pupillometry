@@ -28,7 +28,7 @@ def system(Z, G, S, law, ch=None, V=None):
                 p = np.where(Z["M"][k])[0]; X, Y = Z["XY"][k][p].T.astype(float); q = X
                 for _ in range(3): dx, dy = lid_shift(Z["C"][j], q); q = X - dx
                 d = Y - dy - np.interp(q, np.arange(363) * 4., Z["ref_lid"]); own = Y - np.interp(X, np.arange(363) * 4., Z["lid"][k]); ok = (d > 8) & (d < 280) & (own > (2 if CLOSE else 11)); p, x, d = p[ok], q[ok], d[ok]
-            Rs.append(design(x, d, Z["C"][j][4] - HM, law)); ids.append(p); ys.append((Z["V"] if V is None else V)[k][p].astype(np.float32)); M_.append(np.c_[x, d])
+            Rs.append(design(x, d, Z["C"][j][4] - HM, law)); ids.append(p); ys.append((Z["V"] if V is None else V)[k][p].astype(np.float32)); M_.append(np.c_[x, d, np.full(len(x), Z["C"][j][4] - HM)])
         ids, ys, D, M_ = np.concatenate(ids), np.concatenate(ys), sp.vstack(Rs).tocsr(), np.concatenate(M_); u, inv, n = np.unique(ids, return_inverse=True, return_counts=True); ok = n[inv] >= (3 if CLOSE else 4); ids, ys, D, M_ = ids[ok], ys[ok], D[ok], M_[ok]
         if len(ids) < 50: continue
         _ = 0; _, inv = np.unique(ids, return_inverse=True); R.append(D); y.append(ys); t.append(inv + off); off += inv.max() + 1; meta.append(M_)

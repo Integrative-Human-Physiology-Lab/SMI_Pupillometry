@@ -7,7 +7,7 @@ def deleak(Z):
     for s in np.unique(Z["st"]):
         K = np.where(Z["st"] == s)[0]; n = M[K].sum(0); t = np.where(n > 1, (V[K] * M[K]).sum(0) / np.maximum(n, 1), np.nan).reshape(shp); ga, gb = np.gradient(t)
         for k in K:
-            m = M[k] & np.isfinite(ga.ravel()) & np.isfinite(gb.ravel()); A = np.c_[ga.ravel()[m], gb.ravel()[m]]
+            m = M[k] & np.isfinite(ga.ravel()) & np.isfinite(gb.ravel()) & np.isfinite(t.ravel()); A = np.c_[ga.ravel()[m], gb.ravel()[m]]
             if m.sum() > 200: V[k][m] -= A @ np.linalg.lstsq(A, V[k][m] - t.ravel()[m], rcond=None)[0]
     return V
 def mir(F):
@@ -16,8 +16,9 @@ def one(j):
     tag, seed, leak = j; c = ctx(); Z, G = c["Z"], c["G"]; ch = None if seed is None else chmap(Z, seed); P = parts(c["blk"])
     if leak and "VL" not in c: c["VL"] = deleak(Z)
     V = c["VL"] if leak else None; best = (-9, None, None); tab = []
+    S0 = [system(Z, G, p, (0, 0), ch, V) for p in P]
     for law in LK:
-        S = [system(Z, G, p, law, ch, V) for p in P]; F = []; g = e = 0
+        S = [(design(x[3][:, 0], x[3][:, 1], x[3][:, 2], law), x[1], x[2], x[3]) for x in S0]; F = []; g = e = 0
         for b in range(3):
             tr = [S[q] for q in range(3) if q != b]; o = np.cumsum([0] + [x[2].max() + 1 for x in tr]); f, _ = fit(sp.vstack([x[0] for x in tr]).tocsr(), np.concatenate([x[1] for x in tr]), np.concatenate([x[2] + o[i] for i, x in enumerate(tr)])); D, y, t, M = S[b]; n = np.bincount(t).astype(float); yd, p = dem(t, n, y), dem(t, n, D @ f); g += 2 * p @ yd - p @ p; e += yd @ yd
         tab.append(g / e)

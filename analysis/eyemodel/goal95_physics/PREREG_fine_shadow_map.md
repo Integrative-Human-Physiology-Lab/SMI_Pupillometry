@@ -12,3 +12,13 @@ Seen: closing map, rigid r 0.144 (shifted max 0.106, shuffled max 0.102), law (0
 1. mirror about the middle of the map's own supported columns;
 2. 20 time-shifted and 20 shuffled draws that repeat the whole law search (25 laws, held-out share), then the split-half r at the law each draw picks;
 3. eye-motion leak: eye registration error that follows the lid would repeat across blocks. Add the two eye-texture gradients times lid height (free coefficient per stretch) to the model, by removing from each sample's values their regression on d(texture)/dx and d(texture)/dy (texture = stretch mean); r must stay above the same nulls treated the same way.
+
+## Results so far and rules for C (2026-12-25, before any lash score)
+Planted check: strands of 1 % light are not detected, 2 % are (open: r .50-.53 vs null max .47; closing with the right law .22-.29 vs .10), 4 % clearly. Open map: rigid law, held-out share .42, r .74 vs shifted max .55, shuffled max .47, mirror .03: PASS. Both maps and the 50009 picture have been looked at; closing map waits for amendment 1.
+C1. Spacing along the lid of map and lash band: described only.
+C2. One affine map (6 numbers: shift along +-120 px, lean, stretch, depth shift, depth scale 0 to -1.4, tilt) from ALL visible lash darkness above the lid line to the map. Zones: open nasal (x 920-1200, primary), open temporal (x 0-180), closing nasal (x 900-1180). Score = correlation. Nulls with the same search: 20 lash bands shifted along the lid by 150-1300 px, 1 mirrored. PASS = above all 21. Limbus column (x 870-915) left out.
+   Planted first: lash band sent through a known affine map onto real block-difference noise, at 1.5 and 3 times the noise.
+C3. Anchored on Valentin's marks at 49997, closing map: anchor = translation lash -> streak. Score = mean darkness of the map under the other four lashes moved by the same translation (outer 60 % of each lash). Main K3 -> mark; alternatives K2 -> Sa, K3 -> Sc. Against every other lash-streak pairing (14) and 2000 random shifts of each unmarked lash (25-120 px along the lid). PASS = p < .05 against the shuffles and no wrong anchor better. Only 4 test lashes, so power is low; stated in advance.
+   The hole pair 50017 -> 50045: map brightness at the marked patch, described only, as Valentin was unsure of the patch.
+C4. Light direction only if C2 passes in the primary zone.
+Extra for the open map: eye-motion leak check (as amendment 1.3) with the rigid law, 10 + 10 nulls.
