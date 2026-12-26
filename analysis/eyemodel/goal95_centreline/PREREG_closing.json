@@ -29,6 +29,13 @@
    "T3 (b) uses the left-out stretch's own map"
   ],
   "target": "0.2 px mean over all traceable lashes in T1 (precision only); shared identity counts as better only if T1 mean AND median fall and coverage does not drop, against the joint tracer alone",
-  "freeze": "after T1-T3 the tracer is frozen; then the held-out clip is opened once: same T1 on its own halves, and T3 with the shared set from clips 1 2 3 5 predicting it"
+  "freeze": "after T1-T3 the tracer is frozen; then the held-out clip is opened once: same T1 on its own halves, and T3 with the shared set from clips 1 2 3 5 predicting it",
+  "fixed_before_scoring": {
+   "cost": "30 per lash (1 stretch); 30 (1 + (K-1)/2) with K stretches",
+   "tie": "control points of the copies of one lash: sd 2 px around their mean",
+   "births": "searched in the mean residual and in every stretch's residual (added after LOOKING at a smoke run that missed lashes seen in only some stretches; no score was computed)",
+   "bending_and_sweeps": "as chosen on synthetic development layouts in part A",
+   "report_also": "traced px per half: an arm that traces fewer lashes must not look better for it"
+  }
  }
 }
