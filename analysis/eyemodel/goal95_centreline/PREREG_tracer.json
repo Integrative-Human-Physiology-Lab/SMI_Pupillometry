@@ -28,5 +28,6 @@
   "note": "never read by this job; report only, 15 sites cannot separate small differences"
  },
  "gate4": "only after gates 1-3: 3D refit on T and the unchanged H1 / H2 headline metric (PREREG_metric.json)",
- "stop": "if gate 1 fails: report the failure and what the image evidence can and cannot decide; no re-tuning on S3-S5"
+ "stop": "if gate 1 fails: report the failure and what the image evidence can and cannot decide; no re-tuning on S3-S5",
+ "amendment_1": "2026-12-25, before any score of the new tracer: the costs of the moves are LEARNED from synthetic truth, which needs more sites than S0-S2 hold, so layouts S10-S21 (same recipe, seeds 110-121) are added as development data. Gate 1 layouts S3-S5 and all thresholds unchanged."
 }
