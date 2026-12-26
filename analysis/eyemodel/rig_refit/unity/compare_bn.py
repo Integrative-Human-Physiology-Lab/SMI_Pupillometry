@@ -10,7 +10,8 @@ def det(im):
     out = {k: np.array([d[k]["x"], d[k]["y"]]) for k in "TN"}; out["M"] = np.array([m["x"], m["y"]]); return out, dict(T_area=d["T"]["area"], N_area=d["N"]["area"], M_tophat=m["tophat"])
 R = {"real": {k: obs[k].round(2).tolist() for k in "TNM"}, "BN-cornea model prediction (f531 pose)": {k: dict(px=pred[k].round(2).tolist(), err=round(float(np.linalg.norm(pred[k] - obs[k])), 2)) for k in "TNM"}}
 ims = {}
-for nm, f in (("Unity cornea bn", "unity_bn.png"), ("Unity cornea bn, mirror_leds off", "unity_bn_mirror_off.png"), ("Unity scan cornea (pre-crash v3)", "unity_refit.png")):
+import os
+for nm, f in (("Unity cornea bn", "unity_bn.png"), ("Unity cornea bn, mirror_leds off", "unity_bn_mirror_off.png" if os.path.exists(O + "unity_bn_mirror_off.png") else "unity_refit_mirror_leds_off.png"), ("Unity scan cornea (pre-crash v3)", "unity_refit.png")):
     im = cv2.imread(O + f); ims[nm] = im; d, extra = det(im)
     R[nm] = {k: dict(px=d[k].round(2).tolist(), err_vs_real=round(float(np.linalg.norm(d[k] - obs[k])), 2), err_vs_model=round(float(np.linalg.norm(d[k] - pred[k])), 2)) for k in "TNM"}; R[nm].update(extra)
     R[nm]["separation"] = round(float(np.linalg.norm(d["T"] - d["N"])), 1)
@@ -29,7 +30,7 @@ def zoom(im, c, h=45, s=4): x, y = int(c[0]), int(c[1]); return cv2.resize(im[y 
 crop = lambda im: im[330:730, 480:1330]
 dB, _ = det(ims["Unity cornea bn"]); dS, _ = det(ims["Unity scan cornea (pre-crash v3)"])
 top = np.hstack([label(crop(mark(real, None)), "REAL BN f531, mirrored"), label(crop(mark(ims["Unity cornea bn"], dB)), "UNITY rig_refit + cornea BN (R 7.80, Q -0.19)")])
-mid = np.hstack([label(crop(mark(ims["Unity cornea bn, mirror_leds off"], None)), "UNITY cornea BN, mirror_leds OFF"), label(crop(mark(ims["Unity scan cornea (pre-crash v3)"], dS)), "UNITY scan cornea (before the crash)")])
+mid = np.hstack([label(crop(mark(ims["Unity cornea bn, mirror_leds off"], None)), "UNITY mirror_leds OFF (scan cornea, pre-crash: the BN one was not rendered)"), label(crop(mark(ims["Unity scan cornea (pre-crash v3)"], dS)), "UNITY scan cornea (before the crash)")])
 zr = np.hstack([zoom(real, obs[k]) for k in "NMT"]); zu = np.hstack([zoom(ims["Unity cornea bn"], obs[k]) for k in "NMT"])   # unmarked zooms: judge the glints themselves
 z = np.vstack([zr, zu]); z = cv2.resize(z, (top.shape[1], int(z.shape[0] * top.shape[1] / z.shape[1]))); z = label(z, "zoom x4, UNMARKED, around N | medium | T: top real, bottom Unity cornea BN")
 leg = np.zeros((90, top.shape[1], 3), np.uint8); b = R["Unity cornea bn"]; s_ = R["Unity scan cornea (pre-crash v3)"]

@@ -7,7 +7,7 @@ from gc_online import prof
 from scipy.ndimage import uniform_filter1d
 import gc_bezsearch  # noqa (cub, pts)
 from gc_bezsearch import pts
-R=pickle.load(open(OUT+"raw_ALL_x.pkl","rb")); D={g:pickle.load(open(OUT+f"trace_KALL_{g}.pkl","rb")) for g in GR}; SH=pickle.load(open(OUT+"shared_KALL.pkl","rb")); J={g:[c["P"] for c in traces(f"KJ{g}_{g}")[0]] for g in GR}; REF=np.array([X0,Y0],float); N=len(SH["C"])
+SOL=os.environ.get("SOL","ALL"); R=pickle.load(open(OUT+f"raw_{SOL}_x.pkl","rb")); D={g:pickle.load(open(OUT+f"trace_K{SOL}_{g}.pkl","rb")) for g in GR}; SH=pickle.load(open(OUT+f"shared_K{SOL}.pkl","rb")); J={g:[c["P"] for c in traces(f"KJ{g}_{g}")[0]] for g in GR}; REF=np.array([X0,Y0],float); N=len(SH["C"])
 K3=np.load("D:/Komisaruk_Lab/Iris Study/LASH_MATCH/goal95/closed/clump3d_idlock.npz")["image50009"]; m0=Map(0,50009); K3=[m0.inv(q+[235,0])-REF for q in K3]                       # their points are picture px = raw x - 235
 V={}
 for g,r in R.items():

@@ -36,4 +36,4 @@ if __name__=="__main__":
             r=one(t,fl); R[t,nm]=r; print(f"{t} {nm:8s} "+" ".join(f"{k} {v:.2f}" for k,v in r.items()),flush=True)
     T=sys.argv[2:]; g=lambda n,k:np.mean([R[t,n][k] for t in T]); fall=[1-R[t,"joint"]["mean"]/R[t,"current"]["mean"] for t in T]
     c=dict(mean_falls_20pct=1-g("joint","mean")/g("current","mean")>=.2,falls_in_each=min(fall)>0,wrong_joins_fall=g("joint","wrong1000")<g("current","wrong1000"),back_mean_ok=g("joint","back_mean")<=1.02*g("current","back_mean"),back_cov_ok=g("joint","back_cov")>=g("current","back_cov")-1)
-    print("AVERAGE "+" | ".join(f"{n}: "+" ".join(f"{k} {g(n,k):.2f}" for k in R[T[0],n]) for n in ("current","joint"))); print("mean falls by",[f"{100*x:.0f} %" for x in fall],c,"-> GATE 1",("PASS" if all(c.values()) else "FAIL") if T==["S3","S4","S5"] else "(development, not the gate)")
+    print("AVERAGE "+" | ".join(f"{n}: "+" ".join(f"{k} {g(n,k):.2f}" for k in R[T[0],n]) for n in ("current","joint"))); print("mean falls by",[f"{100*x:.0f} %" for x in fall],c,"-> GATE 1",("PASS" if all(c.values()) else "FAIL") if T==["S30","S31","S32"] else "(development, not the gate)")
