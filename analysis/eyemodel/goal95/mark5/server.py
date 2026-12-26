@@ -48,7 +48,8 @@ class H(BaseHTTPRequestHandler):
             o=json.loads(s.rfile.read(n))
             if s.path=="/live":
                 o["at"]=time.time()
-                with LK:wr("live.json",o)
+                if "traced" in o:              # tabs still running an older page are ignored
+                    with LK:wr("live.json",o)
             elif s.path=="/chat":
                 r={k:o.get(k) for k in("text","frame","clip","shows","sel")};r["text"]=str(r["text"])[:2000]
                 with LK,open(os.path.join(D,"chat.jsonl"),"a",encoding="utf8") as h:h.write(json.dumps({"who":"valentin","at":time.time(),**r})+"\n")
