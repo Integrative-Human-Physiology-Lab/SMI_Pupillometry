@@ -45,5 +45,64 @@
   "rule": "a surviving lash is linked if it lands (median <= 2 px, >= 60 % beside, within 25 deg) on a surviving lash of the other passage and that one lands back on it; decoys = lines moved 8 / 14 / 20 px. Links of a passage pair are used only if real >= 3 x moved",
   "groups": "lashes joined over all used pairs; a group holding two lashes of one passage is broken up and left unlinked"
  },
- "held_out_note": "43405 lies in a stretch where the lid hardly moves (0.5-0.8 px per frame): an easy case, reported per passage"
+ "held_out_note": "43405 lies in a stretch where the lid hardly moves (0.5-0.8 px per frame): an easy case, reported per passage",
+ "RESULT": {
+  "headline": {
+   "lines": 418,
+   "px": 24034,
+   "mean": 4.95,
+   "median_line": 3.64,
+   "p90_line": 9.24,
+   "cov3": 0.56,
+   "cov1": 0.32,
+   "chance_mean": 16.73,
+   "chance_cov3": 0.09
+  },
+  "by_class": {
+   "dark": {
+    "lines": 132,
+    "px": 8909,
+    "mean": 4.17,
+    "median_line": 2.24,
+    "p90_line": 7.91,
+    "cov3": 0.69,
+    "cov1": 0.43,
+    "chance_mean": 19.53,
+    "chance_cov3": 0.09
+   },
+   "middle": {
+    "lines": 244,
+    "px": 13386,
+    "mean": 5.35,
+    "median_line": 4.28,
+    "p90_line": 9.95,
+    "cov3": 0.51,
+    "cov1": 0.28,
+    "chance_mean": 15.2,
+    "chance_cov3": 0.1
+   },
+   "faint": {
+    "lines": 42,
+    "px": 1739,
+    "mean": 5.79,
+    "median_line": 4.91,
+    "p90_line": 9.57,
+    "cov3": 0.34,
+    "cov1": 0.12,
+    "chance_mean": 14.21,
+    "chance_cov3": 0.06
+   }
+  },
+  "survivors_only": {
+   "lines": 286,
+   "px": 18776,
+   "mean": 4.97,
+   "median_line": 3.59,
+   "p90_line": 10.27,
+   "cov3": 0.58,
+   "cov1": 0.34,
+   "chance_mean": 0.0,
+   "chance_cov3": 0.0
+  }
+ }
 }

@@ -10,5 +10,11 @@
  },
  "conclusion_rule": "if (b) is not more repeatable than single frames, the report says that the dense part of the clump cannot be separated into lashes at this resolution with this tracer and these frames",
  "smoke": "2 sweeps, memory and time first",
- "amendment_1": "after the 2-sweep smoke test was looked at, before any score: the picture ends at crop x 586 and the tracer draws lines on that border; pixels and lines (median x) beyond crop x 580 are left out in all arms. The follow scores of the six passages stay as written (border lines included there)"
+ "amendment_1": "after the 2-sweep smoke test was looked at, before any score: the picture ends at crop x 586 and the tracer draws lines on that border; pixels and lines (median x) beyond crop x 580 are left out in all arms. The follow scores of the six passages stay as written (border lines included there)",
+ "RESULT": {
+  "1_pixels": "joint explains slightly more than single from both sides (56292 0.198 / 0.177 against 0.157; 56294 -1.166 / -1.028 against -1.176): rule passed, margins tiny; from 56294 every arm is worse than no lashes. Mean of both sides 0.36 / 0.38, moved lines below 0",
+  "2_repeat": "NOT MET. halves <=3 px 0.382 against 0.278 (+0.104, bootstrap 0.002..0.203), <=1 px 0.059 against 0.065 (-0.006, -0.055..0.041). Gain sits in the dense part (0.49 against 0.22 at 3 px), none in the open part. Two starts: joint 0.360, single 0.386 at 3 px, no gain",
+  "3_known": "lash 8 within 1.3-1.5 px in both starts and both halves; arc A 1.2-2.1 px over 70-100 % of the stroke in all four",
+  "after_the_fact": "traced length with any line of the other set within 3 px: halves 0.64, single 0.54, moved 0.26"
+ }
 }
