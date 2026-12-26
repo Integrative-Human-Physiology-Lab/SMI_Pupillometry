@@ -4,7 +4,7 @@ LM="D:/Komisaruk_Lab/Iris Study/LASH_MATCH/"; OUT=LM+"goal95/centreline/"
 W=[(1766,1840),(18158,18180),(36156,36182),(43192,43216),(55842,55854),(56618,56640),(62110,62122),(62395,62408)]
 RAW="C:/Komisaruk_Lab/Studies/Iris Study/iris/RAW/BN_070622/"; PARTS=["LEFT_BN_070622V0215_20780207_165810.mp4","LEFT_BN_070622_V0215_20780207_165810_1.mp4"]; N0=49380; part=int(sys.argv[1])
 if len(sys.argv)>2: W=eval(sys.argv[2])
-Q=np.load(LM+"fullrec/q4_gray.npy",mmap_mode="r"); off=part*N0; want={g:a for a,b in W for g in range(a,b+1) if (g>=N0)==bool(part)}; D={}; C=cv2.VideoCapture(RAW+PARTS[part]); t=time.time(); name=sys.argv[3] if len(sys.argv)>3 else "slow_frames"
+Q=np.load(LM+"fullrec/q4_gray.npy",mmap_mode="r"); off=part*N0; want={g:a for a,b in W for g in range(a,b+1) if (g>=N0)==bool(part) and (g//9000%2==0)}; D={}; C=cv2.VideoCapture(RAW+PARTS[part]); t=time.time(); name=sys.argv[3] if len(sys.argv)>3 else "slow_frames"
 for k in range(max(want)-off+1):
     g=k+off
     if g in want:

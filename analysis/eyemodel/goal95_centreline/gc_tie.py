@@ -13,9 +13,12 @@ z=np.load(OUT+"slow_b_0.npz"); SL.update({43390+i:("b","43390",i) for i in range
 for p in (0,1):
     if os.path.exists(OUT+f"br_{p}.npz"):
         for k in np.load(OUT+f"br_{p}.npz").files: SL.setdefault(int(k),("br%d"%p,k,0))
+    if os.path.exists(OUT+f"ev_{p}.npz"):
+        z=np.load(OUT+f"ev_{p}.npz")
+        for k in z.files: SL.update({int(k)+i:("ev%d"%p,k,i) for i in range(len(z[k]))})
 def slow(g):
     p,k,i=SL[g]
-    if (p,k) not in _z: _z[p,k]=np.load(OUT+("slow_b_0.npz" if p=="b" else f"br_{p[2]}.npz" if str(p).startswith("br") else f"slow_frames_{p}.npz"))[k]
+    if (p,k) not in _z: _z[p,k]=np.load(OUT+("slow_b_0.npz" if p=="b" else f"{p[:2]}_{p[2]}.npz" if str(p)[:2] in ("br","ev") else f"slow_frames_{p}.npz"))[k]
     return _z[p,k][i].astype(np.float32)
 def fr(g): return raw(2,g) if 42943<=g<=43008 else raw(1,g) if 42609<=g<=42650 else slow(g)
 _h={}
