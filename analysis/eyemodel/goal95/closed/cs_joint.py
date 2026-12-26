@@ -19,6 +19,9 @@ for l in J["lines"]:
     for n in ok:
         v = l["views"][n]; a = np.array([[*p, s if s is not None else np.nan] for p, s in zip(v["xy"], v["sd"])], float); a = a[np.isfinite(a).all(1)]
         if len(a) > 5: OBS.append((f"L{l['line']}", VW[n], a[:, :2] - [235, 0], a[:, 2], 0, 0))
+CANDL = [J["lines"][int(os.environ["CANDK"])]] if os.environ.get("CANDK") else [l for l in J["lines"] if l.get("candidate_identity")]      # lash 8 (line 12) = high-lid line h74 at 42966: CANDIDATE only, used when CAND=1
+def candxy(): v = CANDL[0]["views"]["clip3_high"]; a = np.array([[*p, s if s is not None else np.nan] for p, s in zip(v["xy"], v["sd"])], float); return a[np.isfinite(a).all(1)]
+if os.environ.get("CAND") == "1": a = candxy(); OBS.append(("L12", 42966, a[:, :2] - [235, 0], a[:, 2], 0, 0)); print("CANDIDATE lash 8 = h74 USED", a[0], a[-1])
 LS = sorted({o[0] for o in OBS}); FR = sorted({o[1] for o in OBS}); LI_ = {l: i for i, l in enumerate(LS)}; FI = {f: i for i, f in enumerate(FR)}; NQ = 30; NC_ = 20; print("lashes", LS, "frames", FR, "curves", len(OBS))
 rs = lambda p, s: (resamp(p, NQ), np.interp(np.linspace(0, 1, NQ), np.linspace(0, 1, len(s)), s)); OQ = [rs(o[2], o[3]) for o in OBS]; Q = T32(np.array([q[0] for q in OQ])); QS = T32(np.array([q[1] for q in OQ])); oi = torch.tensor([LI_[o[0]] for o in OBS]); of = torch.tensor([FI[o[1]] for o in OBS]); ost, oti = torch.tensor([o[4] for o in OBS], dtype=torch.float32), torch.tensor([o[5] for o in OBS], dtype=torch.float32); LM = torch.tensor([l in "ABR" for l in LS])
 tt = np.linspace(0, 1, NC_); BZ = T32(np.stack([(1 - tt) ** 3, 3 * tt * (1 - tt) ** 2, 3 * tt ** 2 * (1 - tt), tt ** 3], 1)); A57 = MK[42957]["A"][0]
