@@ -1,6 +1,7 @@
 # Local marking page. This computer only (127.0.0.1). Marks: marks.json; every change: history.jsonl; what is on screen: live.json; my message: claude.json
 import json,os,time,threading,mimetypes
 from http.server import ThreadingHTTPServer,BaseHTTPRequestHandler
+import views
 D=os.path.dirname(os.path.abspath(__file__));PORT=8765;LK=threading.Lock();HOSTS={f"127.0.0.1:{PORT}",f"localhost:{PORT}"}
 def rd(n,d):
     try:return json.load(open(os.path.join(D,n),encoding="utf8"))
@@ -29,6 +30,11 @@ class H(BaseHTTPRequestHandler):
             f=os.path.join(D,p[1:]) if p=="/frames.json" else os.path.join(D,"..","phone_trace","site","motion.json");return s.out(open(f,"rb").read())
         q=p[3:-4]
         if p.startswith("/f/") and p.endswith(".png") and q.isdigit() and os.path.exists(os.path.join(D,"f",q+".png")):return s.out(open(os.path.join(D,"f",q+".png"),"rb").read(),"image/png",cache="max-age=86400")
+        if p=="/views":return s.out(json.dumps(views.LIST).encode())
+        w=p.split("/")
+        if len(w)==4 and w[1]=="v" and w[2] in views.KEYS and w[3][:-4].isdigit() and int(w[3][:-4]) in views.IX:
+            try:return s.out(views.png(w[2],int(w[3][:-4])),"image/png",cache="max-age=600")
+            except Exception as e:return s.out(json.dumps({"error":str(e)}).encode(),c=500)
         s.out(b"{}",c=404)
     def do_POST(s):
         if not s.ok():return
@@ -36,7 +42,9 @@ class H(BaseHTTPRequestHandler):
         if s.headers.get("X-Mark")!="1" or n>4_000_000:return s.out(b"{}",c=403)
         try:
             o=json.loads(s.rfile.read(n))
-            if s.path=="/live":o["at"]=time.time();wr("live.json",o)
+            if s.path=="/live":
+                o["at"]=time.time()
+                with LK:wr("live.json",o)
             elif s.path=="/mark":
                 i=str(o["id"])
                 with LK:
