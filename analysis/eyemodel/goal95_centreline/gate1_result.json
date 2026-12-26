@@ -1,0 +1,27 @@
+{
+ "date": "2026-12-25",
+ "verdict": "FAIL",
+ "reason": "average trace->truth mean fell 19.7 %, the bar was 20 %; every other criterion met. No retuning on S3-S5; gates 2-4 not started",
+ "scores": [
+  "S3 current  curves 212.00 px 13984.00 mean 3.40 median 0.85 cov 75.60 res_mean 2.88 res_median 0.47 back_mean 16.69 back_cov 36.00 wrong1000 5.65 missed 17.00",
+  "S3 joint    curves 313.00 px 19590.00 mean 3.00 median 0.74 cov 71.20 res_mean 1.65 res_median 0.27 back_mean 14.86 back_cov 39.20 wrong1000 4.29 missed 51.00",
+  "S4 current  curves 208.00 px 14220.00 mean 3.93 median 0.90 cov 71.10 res_mean 3.41 res_median 0.51 back_mean 15.49 back_cov 34.60 wrong1000 5.70 missed 8.00",
+  "S4 joint    curves 321.00 px 20176.00 mean 2.93 median 0.73 cov 70.80 res_mean 1.45 res_median 0.25 back_mean 15.53 back_cov 39.40 wrong1000 4.26 missed 43.00",
+  "S5 current  curves 206.00 px 14253.00 mean 4.27 median 0.99 cov 71.10 res_mean 3.00 res_median 0.58 back_mean 14.68 back_cov 34.50 wrong1000 5.89 missed 7.00",
+  "S5 joint    curves 304.00 px 20372.00 mean 3.39 median 0.70 cov 71.00 res_mean 2.54 res_median 0.28 back_mean 15.01 back_cov 38.80 wrong1000 4.32 missed 31.00",
+  "AVERAGE current: curves 208.67 px 14152.33 mean 3.87 median 0.91 cov 72.60 res_mean 3.10 res_median 0.52 back_mean 15.62 back_cov 35.03 wrong1000 5.75 missed 10.67 | joint: curves 312.67 px 20046.00 mean 3.11 median 0.72 cov 71.00 res_mean 1.88 res_median 0.27 back_mean 15.13 back_cov 39.13 wrong1000 4.29 missed 41.67",
+  "mean falls by ['12 %', '26 %', '21 %'] {'mean_falls_20pct': np.False_, 'falls_in_each': True, 'wrong_joins_fall': np.True_, 'back_mean_ok': np.True_, 'back_cov_ok': np.True_} -> GATE 1 FAIL"
+ ],
+ "control_cutting_only": [
+  "S3 current  curves 212.00 px 13984.00 mean 3.40 median 0.85 cov 75.60 res_mean 2.88 res_median 0.47 back_mean 16.69 back_cov 36.00 wrong1000 5.65 missed 17.00",
+  "S3 joint    curves 335.00 px 15445.00 mean 2.52 median 0.64 cov 75.70 res_mean 1.74 res_median 0.25 back_mean 17.29 back_cov 34.50 wrong1000 3.11 missed 72.00",
+  "S4 current  curves 208.00 px 14220.00 mean 3.93 median 0.90 cov 71.10 res_mean 3.41 res_median 0.51 back_mean 15.49 back_cov 34.60 wrong1000 5.70 missed 8.00",
+  "S4 joint    curves 331.00 px 15260.00 mean 2.33 median 0.59 cov 76.70 res_mean 1.35 res_median 0.24 back_mean 19.01 back_cov 32.40 wrong1000 3.87 missed 61.00",
+  "S5 current  curves 206.00 px 14253.00 mean 4.27 median 0.99 cov 71.10 res_mean 3.00 res_median 0.58 back_mean 14.68 back_cov 34.50 wrong1000 5.89 missed 7.00",
+  "S5 joint    curves 333.00 px 15753.00 mean 2.55 median 0.61 cov 76.60 res_mean 2.08 res_median 0.27 back_mean 18.09 back_cov 33.30 wrong1000 2.92 missed 57.00",
+  "AVERAGE current: curves 208.67 px 14152.33 mean 3.87 median 0.91 cov 72.60 res_mean 3.10 res_median 0.52 back_mean 15.62 back_cov 35.03 wrong1000 5.75 missed 10.67 | joint: curves 333.00 px 15486.00 mean 2.47 median 0.61 cov 76.33 res_mean 1.72 res_median 0.26 back_mean 18.13 back_cov 33.40 wrong1000 3.30 missed 63.33",
+  "mean falls by ['26 %', '41 %', '40 %'] {'mean_falls_20pct': np.True_, 'falls_in_each': True, 'wrong_joins_fall': np.True_, 'back_mean_ok': np.False_, 'back_cov_ok': np.False_} -> GATE 1 FAIL"
+ ],
+ "not_run": "the 66-sweep extra row announced in frozen_for_gate1 was stopped, not scored",
+ "seen_after_the_gate": "the joint tracer draws tight hooks: the stiffness prior limits only the cubic part of a curve, not its bending; to be fixed only on development layouts and scored on NEW layouts"
+}
