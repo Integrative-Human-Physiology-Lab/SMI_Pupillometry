@@ -40,5 +40,12 @@
   },
   "H1_verdict": "supported if the upper piece or both l68 and l45 pass the rule",
   "H2_verdict": "supported if L15 itself or its end piece passes onto R; if only L24 / l27 pass, then R = that rim piece and the link to lash 10 stays a separate question"
+ },
+ "RESULT_amendment_1": "60 fresh events, one frame each: none passes the bridge criterion (62401 would, but was excluded beforehand). Nearest: 43505 (back 2.2 px), 59085 (2.1), 38378, 43599, 38567",
+ "amendment_2": {
+  "when": "no line has been carried through any of these frames",
+  "change": "inside one event the frame tied to 42957 and the frame tied to 42960 or 42966 may differ and are joined by steps of <= 3 frames (as in R1-R4). Same thresholds: cross hops score >= 0.55, >= 0.2 above rival, back <= 2 px; inner steps score >= 0.6, back <= 2 px",
+  "events": "the 60 of amendment_1 with the better of the two ties >= 0.55 and the other >= 0.45, +-18 frames, excluded frames stay excluded",
+  "rule": "as amendment_1 but usable bridges needed: >= 3 (fewer events exist than hoped); >= 70 % agreement, all if there are only 3. R1-R3 are NOT counted with them; they are reported beside"
  }
 }
