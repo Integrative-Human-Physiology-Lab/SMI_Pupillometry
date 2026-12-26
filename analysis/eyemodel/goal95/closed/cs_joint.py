@@ -19,9 +19,10 @@ for l in J["lines"]:
     for n in ok:
         v = l["views"][n]; a = np.array([[*p, s if s is not None else np.nan] for p, s in zip(v["xy"], v["sd"])], float); a = a[np.isfinite(a).all(1)]
         if len(a) > 5: OBS.append((f"L{l['line']}", VW[n], a[:, :2] - [235, 0], a[:, 2], 0, 0))
-CANDL = [J["lines"][int(os.environ["CANDK"])]] if os.environ.get("CANDK") else [l for l in J["lines"] if l.get("candidate_identity")]      # lash 8 (line 12) = high-lid line h74 at 42966: CANDIDATE only, used when CAND=1
+CANDL = [J["lines"][int(os.environ["CANDK"])]] if os.environ.get("CANDK") else [l for l in J["lines"] if (l.get("identified_by_eye") or {}).get("lash") == 12]      # lash 8 (line 12) at high lid = line 38 (h74 at 42966), identified by Valentin by eye (56292-56295), not an automatic link; used only when CAND=1
 def candxy(): v = CANDL[0]["views"]["clip3_high"]; a = np.array([[*p, s if s is not None else np.nan] for p, s in zip(v["xy"], v["sd"])], float); return a[np.isfinite(a).all(1)]
-if os.environ.get("CAND") == "1": a = candxy(); OBS.append(("L12", 42966, a[:, :2] - [235, 0], a[:, 2], 0, 0)); print("CANDIDATE lash 8 = h74 USED", a[0], a[-1])
+if os.environ.get("CAND") == "1": a = candxy(); OBS.append(("L12", 42966, a[:, :2] - [235, 0], a[:, 2], 0, 0)); print("lash 8 high lid = line", CANDL[0]["line"], "USED", a[0], a[-1])
+assert sum(o[0] == "L12" and o[1] == 42966 for o in OBS) == int(os.environ.get("CAND") == "1") and not any(o[0] == "L38" for o in OBS)      # never counted twice, never without CAND=1
 LS = sorted({o[0] for o in OBS}); FR = sorted({o[1] for o in OBS}); LI_ = {l: i for i, l in enumerate(LS)}; FI = {f: i for i, f in enumerate(FR)}; NQ = 30; NC_ = 20; print("lashes", LS, "frames", FR, "curves", len(OBS))
 rs = lambda p, s: (resamp(p, NQ), np.interp(np.linspace(0, 1, NQ), np.linspace(0, 1, len(s)), s)); OQ = [rs(o[2], o[3]) for o in OBS]; Q = T32(np.array([q[0] for q in OQ])); QS = T32(np.array([q[1] for q in OQ])); oi = torch.tensor([LI_[o[0]] for o in OBS]); of = torch.tensor([FI[o[1]] for o in OBS]); ost, oti = torch.tensor([o[4] for o in OBS], dtype=torch.float32), torch.tensor([o[5] for o in OBS], dtype=torch.float32); LM = torch.tensor([l in "ABR" for l in LS])
 tt = np.linspace(0, 1, NC_); BZ = T32(np.stack([(1 - tt) ** 3, 3 * tt * (1 - tt) ** 2, 3 * tt ** 2 * (1 - tt), tt ** 3], 1)); A57 = MK[42957]["A"][0]
@@ -92,6 +93,7 @@ def fit(root=0, slip=.3, atip=None, hs=3., its=1500, use=None, uv=None, h=None, 
     for i in range(its):
         r = 60. * max(0, 1 - i / (.7 * its)) ** 2 + 6; op.zero_grad(); X = lash3(uv, h); e, d = terms(project(X, ps), r, root); l = (e * w).sum() + .02 * ((((ps - PC) / torch.where(PSD > 0, PSD, sd)) ** 2) * torch.where(PSD > 0, 50., 1.)).sum() + 5 * (ps[FI[42957]] ** 2).sum()
         if not fixed: l = l + .5 * (torch.relu(-h) ** 2).sum() + .02 * ((h[:, 0] - 2 * h[:, 1] + h[:, 2]) ** 2 + (h[:, 1] - 2 * h[:, 2] + h[:, 3]) ** 2).sum() + .01 * (((h[:, 3] - 3) / 3) ** 2).sum() + 1e-5 * ((uv - T32(CT0)) ** 2).sum() + ((20 * (h[LM, 0] - .1) ** 2)[:2].sum() if root else .02 * (h[:, 0] ** 2).sum()) + (20 * (h[iA, 3] - atip) ** 2 if atip else 0)
+        if os.environ.get('TIE') == '1' and not fixed: l = l + 20 * ((h[iA] - h[LI_['L12']]) ** 2).mean()      # control: lash 8 forced to the height profile of arc A, everything refitted
         if LINE or SKIN: a1, a2 = soft(X, ps, sl, rm, LINE, SKIN); l = l + a1 + a2
         l.backward(); op.step()
     X = lash3(uv, h).detach(); e, d = terms(project(X, ps.detach()), 6., root); a1, a2 = soft(X, ps.detach(), sl.detach(), rm.detach(), 1, 1); return dict(line=float(a1), skin=float(a2), rm=float(rm), sl=sl.detach(), tot=float((e * w).sum()) + (float(a1) if LINE else 0) + (float(a2) if SKIN else 0), uv=uv.detach(), h=h.detach(), ps=ps.detach(), X=X, e=e.detach(), d=d.detach(), loss=float((e * w).sum()))
