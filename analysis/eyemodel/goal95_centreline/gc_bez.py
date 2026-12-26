@@ -9,7 +9,7 @@ def bez_of(P):                                                  # least squares 
         u=np.linspace(0,1,400); D=np.stack([(1-u)**3,3*u*(1-u)**2,3*u*u*(1-u),u**3],1)@C; t=np.maximum.accumulate(u[np.linalg.norm(P[:,None]-D[None],axis=2).argmin(1)])
     return C
 def blen(C): u=np.linspace(0,1,40)[:,None]; D=(1-u)**3*C[0]+3*u*(1-u)**2*C[1]+3*u*u*(1-u)*C[2]+u**3*C[3]; return float(np.linalg.norm(np.diff(D,axis=0),axis=1).sum())
-KD=4
+KD=4; import os; BEND=float(os.environ.get('BEND','0'))      # strength of the bending limit (0 = the gate 1 tracer)
 def new_par(N): return dict(la=np.full((N,KD),-1.5,np.float32),z=np.zeros(N,np.float32),lw=np.tile(np.float32([0,-.4]),(N,1)))
 def fitb(I,M,C,par=None,bg=None,its=200,sig=1.5,R=14,KB=28,l_grey=8.,bgw=2.,lr=1.,stiff=1.,move=True):
     dev=I.device; H,W=I.shape; C0=torch.as_tensor(np.asarray(C),device=dev,dtype=torch.float32); N=len(C0); n=[max(6,int(math.ceil(blen(c)))+1) for c in np.asarray(C)]; off=np.r_[0,np.cumsum(n)]; cid=torch.repeat_interleave(torch.arange(N,device=dev),torch.as_tensor(n,device=dev)); tt=torch.cat([torch.linspace(0,1,k,device=dev) for k in n]); NP=len(tt); Bt=bern(tt)
@@ -29,7 +29,7 @@ def fitb(I,M,C,par=None,bg=None,its=200,sig=1.5,R=14,KB=28,l_grey=8.,bgw=2.,lr=1
         jj,pix,xy=pr; c=cid[jj]; r=xy-Q[jj]; tj=T[jj]; d=-r[:,0]*tj[:,1]+r[:,1]*tj[:,0]; u=(r*tj).sum(1); w=ws[jj]*.09*F_/zz[c]; s=torch.sqrt(PSF**2+defoc(zz[c])**2); pf=Phi((d+w/2)/s)-Phi((d-w/2)/s); cap=torch.where(last[jj],Phi(-u/s),torch.where(first[jj],Phi(u/s),torch.ones_like(u)))
         return torch.exp(torch.zeros(H*W,device=dev).index_add(0,pix,torch.log1p(-(a[jj]*pf*cap).clamp(max=.98)))).reshape(H,W)
     def prior(CC):                                                # per lash: cubic (S-shape) part small against length, darkness smooth along the lash, width / depth priors
-        cub=((j3[None,:,None]*CC).sum(1)**2).sum(1)/L0**2; dd=((la[:,2:]-2*la[:,1:-1]+la[:,:-2])**2).sum(1); return stiff*.5*cub/.08**2+.1*dd+.5*z**2+.5*(lw**2).sum(1)+.002*(la**2).sum(1)
+        cub=((j3[None,:,None]*CC).sum(1)**2).sum(1)/L0**2; dd=((la[:,2:]-2*la[:,1:-1]+la[:,:-2])**2).sum(1); b2=(((CC[:,0]-2*CC[:,1]+CC[:,2])**2).sum(1)+((CC[:,1]-2*CC[:,2]+CC[:,3])**2).sum(1))/L0**2; return BEND*.5*b2/.321**2+stiff*.5*cub/.08**2+.1*dd+.5*z**2+.5*(lw**2).sum(1)+.002*(la**2).sum(1)
     for it in range(its):
         CC,Q,T,a,zz,ws=state()
         if it%25==0: pr=pairs(Q.detach())

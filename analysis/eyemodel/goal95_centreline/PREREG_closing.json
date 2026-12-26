@@ -4,7 +4,8 @@
  "A_synthetic": {
   "change": "bending of a lash limited by a prior whose width is the rms bending of the KNOWN lashes of the development layouts (not tuned by score); nothing else changes except the number of sweeps (11 or 33), chosen on development layouts S1 S2 S18 S19 by the frozen_for_gate1 rule",
   "test": "NEW layouts S30 S31 S32, scored ONCE with gc_gate1.py, same criteria as gate 1",
-  "table": "current linker | joint tracer with bending limit | cutting only with the same bending limit (0 sweeps) | cutting only as before"
+  "table": "current linker | joint tracer with bending limit | cutting only with the same bending limit (0 sweeps) | cutting only as before",
+  "amendment_1": "before any score: the known lashes have rms bending 0.321 (median 0.10, heavy tail), so a prior of that width costs a hook only 2-3 nats; its strength (x 1, x 10, x 40) is therefore chosen on the same development layouts by the same rule, together with 11 or 33 sweeps"
  },
  "B_real": {
   "data": "clips 1, 2, 3, 5; stretches clip1_before 49995-50016, clip1_after 50030-50049, clip2 42612-42620, clip3 42950-42957, clip5 42702-42730. Clip 63449-63530 held out, not opened before the freeze",
