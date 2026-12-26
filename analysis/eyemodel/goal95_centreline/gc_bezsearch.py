@@ -67,7 +67,8 @@ def moves(f,I,mask,kind,rs,lam):
             t=tang(P[i]); n=np.stack([-t[:,1],t[:,0]],1); o=np.linspace(-1,1,len(n))[:,None]*rs.choice([0,1,-1]); q=pr(i).copy(); q["lw"]=q["lw"]-.6; M.append(dict(rem=[i],add=[(cub(P[i]+n*2.5*(1 if not o.any() else o))[0],q),(cub(P[i]-n*2.5*(1 if not o.any() else o))[0],q)],kind=kind,pri=rs.random()))
     return M
 def key(f,m): return (m["kind"],)+tuple(np.round(np.concatenate([f["C"][i][[0,3]].ravel() for i in m["rem"]]+[a[0][[0,3]].ravel() for a in m["add"]])/6).astype(int))
-LOG=[]; PTH=float(os.environ.get("PTH",".5")); POL=pickle.load(open(OUT+"move_policy.pkl","rb")) if os.environ.get("POL") else None
+LOG=[]; PTH=float(os.environ.get("PTH",".5")); POL=json.load(open(OUT+"move_policy.json")) if os.environ.get("POL") else None
+def prob(k,x): p=POL[k]; return 1/(1+np.exp(-((x-np.array(p['mean']))/np.array(p['sd'])@np.array(p['w'])+p['b'])))      # learned costs (gc_movelearn.py)
 def mfeat(f,A,B,m,c,lam):
     """what the image and the shapes say about one tried move (no truth)"""
     R=m["rem"]; n=len(m["add"]); g=lambda F,ix,k,fn:[float(fn(F[k][i])) for i in ix] or [0.]; ia=list(range(c,c+n)); la=[len(A["P"][i]) for i in R] or [0]; lb=[len(B["P"][i]) for i in ia] or [0]; ca,cb=g(A,R,"con",np.mean),g(B,ia,"con",np.mean); wa,wb=g(A,R,"w",np.median),g(B,ia,"w",np.median); mn=g(B,ia,"con",lambda v:np.percentile(v,10)); en=[]
@@ -89,7 +90,7 @@ def search(I,mask,cur,lam,sweeps,tag,show=None):
         for m in sel:
             ea=A["E"][m["r"]].sum()+A["prior"][m["rem"]].sum()+lam*len(m["rem"]); n=len(m["add"]); eb=B["E"][m["r"]].sum()+B["prior"][c:c+n].sum()+lam*n; c+=n; tried[m["key"]]=it
             x=mfeat(f,A,B,m,c-n,lam); LOG.append(dict(kind=kind,it=it,x=x,rem=[pts(f["C"][i]) for i in m["rem"]],add=[pts(q) for q in B["C"][c-n:c]]))
-            if (eb<ea) if POL is None else (kind in POL and POL[kind].predict_proba(x[None])[0,1]>PTH): ok.append(m)
+            if (eb<ea) if POL is None else (prob(kind,x)>PTH if kind in POL else eb<ea): ok.append(m)
         acc.setdefault(kind,[0,0]); acc[kind][0]+=len(ok); acc[kind][1]+=len(sel); f=B if len(ok)==len(sel) else fit(St(A["C"],A["par"],A["bg"]).apply(ok),40) if ok else A
         if it%11==10: print(f"{tag} sweep {it+1}: lashes {len(f['C'])}, energy {f['E'].sum()+f['prior'].sum():.0f}, with cost {f['E'].sum()+f['prior'].sum()+lam*len(f['C']):.0f}, kept/tried "+" ".join(f"{k} {a}/{b}" for k,(a,b) in acc.items())+f", {time.time()-t0:.0f}s",flush=True); acc={}; show and show(f); mc2_gpu.between()
     return fit(st(f),300)

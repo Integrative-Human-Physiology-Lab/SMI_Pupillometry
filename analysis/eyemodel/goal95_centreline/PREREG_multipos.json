@@ -1,0 +1,15 @@
+{
+ "date": "2026-12-25",
+ "written": "before the multi-position layouts exist and before gate 1 is scored",
+ "question": "does fitting 2-4 lid positions of the SAME lashes jointly (shared identity) recover lashes a single position cannot?",
+ "motion": "the MEASURED open-range motion, not a lid rotation: between lid heights the lash layer moves as one sheet (16-number smooth warp; no height parallax, 0 +- 1 px against 5-24 px predicted by a rotation), plus individual resettling of ~1 px sd per lash (upper bound from halves of the same run and other stretches, moment.json), smooth along the lash. The background behind the lashes does NOT move with the lid where it is eye, and moves with the sheet where it is lid skin",
+ "control_layout": "a second set with a lid rotation (large parallax) is shown as a best case only, labelled UNREALISTIC, never as the gate: passing on it says nothing about the real lid",
+ "arms": [
+  "1 position (gate 1 tracer)",
+  "K = 2, 3, 4 positions with shared identity",
+  "same number of frames, all at ONE position (is it motion or only less noise?)",
+  "K positions with the pose warps shuffled (negative control)"
+ ],
+ "gate": "the same criteria as gate 1 (PREREG_tracer.json), new layouts S30-S32 scored once; development on S18-S21; compared with the single-position joint tracer AND the current linker",
+ "closing_lids": "faster, larger motion while the lid closes was NOT measured to be a rigid sheet; the human traces / motion fields of the anchor clips decide what motion to simulate there, in a separate later test"
+}

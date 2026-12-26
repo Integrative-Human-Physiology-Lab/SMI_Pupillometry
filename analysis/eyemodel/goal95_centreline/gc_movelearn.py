@@ -27,5 +27,5 @@ if __name__=="__main__":
             for t in D: q=g==t; p[q]=mk().fit(X[~q],y[~q]).predict_proba(X[q])[:,1]
             a=roc_auc_score(y,p); s=p>.5; print(f"{k:7s} n {len(y):5d} right {100*y.mean():3.0f} % | energy alone AUC {roc_auc_score(y,ed):.2f} | {nm} AUC {a:.2f}, keeps {s.sum()} of which right {100*y[s].mean() if s.any() else 0:.0f} %",flush=True)
             if best is None or a>best[0]+.01: best=(a,mk)
-        pol[k]=best[1]().fit(X,y)
-    pickle.dump(pol,open(OUT+"move_policy.pkl","wb"))
+        m=make_pipeline(StandardScaler(),LogisticRegression(C=.3,max_iter=2000)).fit(X,y); pol[k]=dict(mean=m[0].mean_.tolist(),sd=m[0].scale_.tolist(),w=m[1].coef_[0].tolist(),b=float(m[1].intercept_[0]),n=len(y),layouts=list(D))
+    json.dump(pol,open(OUT+"move_policy.json","w"),indent=1)
