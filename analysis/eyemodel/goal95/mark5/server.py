@@ -30,8 +30,8 @@ class H(BaseHTTPRequestHandler):
                 try:return s.out(json.dumps([json.loads(l) for l in open(os.path.join(D,"chat.jsonl"),encoding="utf8") if l.strip()]).encode())
                 except FileNotFoundError:return s.out(b"[]")
         if p=="/claude":return s.out(json.dumps(rd("claude.json",{})).encode())
-        if p in("/frames.json","/motion.json"):
-            f=os.path.join(D,p[1:]) if p=="/frames.json" else os.path.join(D,"..","phone_trace","site","motion.json");return s.out(open(f,"rb").read())
+        if p in("/frames.json","/lines.json","/motion.json"):
+            f=os.path.join(D,p[1:]) if p!="/motion.json" else os.path.join(D,"..","phone_trace","site","motion.json");return s.out(open(f,"rb").read())
         q=p[3:-4]
         if p.startswith("/f/") and p.endswith(".png") and q.isdigit() and os.path.exists(os.path.join(D,"f",q+".png")):return s.out(open(os.path.join(D,"f",q+".png"),"rb").read(),"image/png",cache="max-age=86400")
         if p=="/views":return s.out(json.dumps(views.LIST).encode())
