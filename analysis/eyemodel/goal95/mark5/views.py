@@ -7,7 +7,10 @@ LIST=[("raw","Raw","The camera picture, untouched"),("local","Local contrast","C
 ("ridge","Dark lines","How line-like and dark each spot is, at several widths (Sato)"),("ridgew","Line width","Dark lines coloured by width: blue thin, red wide and blurred"),("orient","Line direction","Dark lines coloured by the way they run (Gabor)"),("hat","Dark on bright","Dark things narrower than about 15 px (black-hat)"),
 ("bright","Brightness map","Smoothed brightness in colour: blue dark, red bright"),("grad","Edges","How fast the brightness changes"),("loggrad","Edges, relative","Edge strength relative to local brightness"),("sharp","Sharpness","Bright where there is fine detail in focus"),("deconv","Deblurred","Sharpened with a 1.5 px blur model; can add false ripples"),
 ("event","Change from last frame","Red got darker, green got brighter (event-camera view)"),("events","Recent change","The last 6 frames of change, newest brightest"),("still","What stayed still","Median of nearby frames, camera fixed"),("moved","What moved","This frame minus what stayed still: blue darker, red brighter"),
-("lidmed","Lashes held still","Nearby frames shifted so the lashes line up, then the median: eye and shadows blur out"),("lidres","Not moving with the lashes","This frame minus the held-still lashes: shadows and the eye remain"),("lidstd","Changes under the lashes","Bright where the picture changes although the lashes are held still")]
+("lidmed","Lashes held still","Nearby frames shifted so the lashes line up, then the median: eye and shadows blur out"),("lidres","Not moving with the lashes","This frame minus the held-still lashes: shadows and the eye remain"),("who","Moves with the lashes?","Green moves with the lashes, blue stays with the eye, red fits neither. Only textured spots are coloured"),("flow","Motion direction","Colour is the direction each spot moves to the next frame, brightness is how far"),("rgb","Three frames at once","Last, this and next frame as red, green, blue: grey stayed still, coloured moved"),
+("bgmax","Brightest nearby","Each spot at its brightest in nearby frames: lashes and shadows fade where the lid moves enough"),("dark","Darkening only","This frame divided by its brightest nearby: only what is darkened now, lash or shadow"),("dmin","Darkest nearby","Each spot at its darkest: the path swept by lashes and shadows"),
+("deep","Wide shading","Broad light and dark over 25 px and more, such as the lid's shadow"),("contour","Brightness steps","Smoothed brightness in 14 steps, like a height map: soft shadows show as wide steps"),
+("lidstd","Changes under the lashes","Bright where the picture changes although the lashes are held still")]
 C={}
 def im(f):
     with LK:
@@ -71,11 +74,37 @@ def make(k,f):
         return cv2.applyColorMap((t*255).astype(np.uint8),cv2.COLORMAP_INFERNO)
     if k in("still","moved"):
         m=np.median(np.array([im(q) for q in near(f,9)]),0).astype(np.float32);return m.astype(np.uint8) if k=="still" else red_blue(B(a-m,1),40)
+    N=lambda n:np.array([B(im(q),1) for q in near(f,n)])
+    if k=="rgb":i=IX[f];c=near(f,1);z=[grey(B(im(q),.7),5,170) for q in (c if len(c)==3 else [f,f,c[1] if c[0]==f else c[0]])];return np.dstack([z[2],z[1],z[0]])
+    if k=="bgmax":return grey(np.percentile(N(9),90,0),3,170)
+    if k=="dmin":return grey(N(9).min(0),3,170)
+    if k=="dark":r=B(a,1)/(np.percentile(N(9),90,0)+3);return grey(-np.log(np.clip(r,.2,1)),0,.8)
+    if k=="deep":m=np.minimum(a,190);return red_blue(np.log(B(m,14)+8)-np.log(B(m,60)+8),.5)
+    if k=="contour":g=np.clip(np.log(B(np.minimum(a,190),2)+10),2.3,5.3);return cv2.applyColorMap((np.floor((g-2.3)/3*14)/14*255).clip(0,255).astype(np.uint8),cv2.COLORMAP_TURBO)
+    if k=="flow":
+        i=IX[f];q=L[i+1][1] if i+1<len(L) and L[i+1][0]==L[i][0] else L[i-1][1];g=[cv2.createCLAHE(3.,(8,8)).apply(np.minimum(im(x),190).astype(np.uint8)) for x in(f,q)]
+        d=cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM).calc(g[0],g[1],None)*(1 if q>f else -1);r,t=cv2.cartToPolar(d[...,0],d[...,1],angleInDegrees=True);w=np.clip(r/max(np.percentile(im0(r),95),2),0,1);v=.35+.65*g[0]/255.
+        return cv2.cvtColor(np.dstack([(t/2).astype(np.uint8),(w*255).astype(np.uint8),(v*255).astype(np.uint8)]),cv2.COLOR_HSV2BGR)
+    if k=="who":
+        if not G["state"][IX[f]]:return None
+        y,x=np.mgrid[0:1080,0:960].astype(np.float32);hx,hy=field(2*IX[f]+1,x+900,y);hp=lambda z:B(np.minimum(z,190),1)-B(np.minimum(z,190),9);A=hp(a);el=[];es=[]
+        for n in near(f,5):
+            if n==f or not G["state"][IX[n]]:continue
+            u,v=field(2*IX[n],hx,hy);far=np.hypot(u-x-900,v-y);Z=hp(im(n));W=cv2.remap(Z,(u-900).astype(np.float32),v.astype(np.float32),1,borderMode=cv2.BORDER_REPLICATE);ok=far>5
+            el.append(np.where(ok,np.abs(W-A),np.nan));es.append(np.where(ok,np.abs(Z-A),np.nan))
+        if not el:return None
+        import warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore");el=np.nan_to_num(np.nanmedian(el,0),nan=99);es=np.nan_to_num(np.nanmedian(es,0),nan=99)
+        t=np.sqrt(B(A.astype(np.float32)**2,3))+1.5;el=B(el.astype(np.float32),3)/t;es=B(es.astype(np.float32),3)/t;s=np.clip((t-3.5)/4,0,1)*(np.minimum(el,es)<9)
+        gl=np.clip((es-el)*2,0,1);gs=np.clip((el-es)*2,0,1);bad=np.clip((np.minimum(el,es)-.75)*3,0,1);o=np.repeat((a*.75)[...,None],3,2);c=np.dstack([gs*(1-bad),gl*(1-bad),bad])*255;w=(s*np.maximum(np.maximum(gl,gs),bad))[...,None]*.7
+        return np.clip(o*(1-w)+c*w,0,255).astype(np.uint8)
     h=held(f)
     if h is None:return None
     m=np.median(h,0).astype(np.float32)
     return m.astype(np.uint8) if k=="lidmed" else red_blue(B(a-m,1),40) if k=="lidres" else grey(np.median(np.abs(h-m),0).astype(np.float32),0)
 if os.path.exists(os.path.join(D,'v','lashnet',f'{L[-1][1]}.png')):LIST.append(('lashnet','Lash network','EyelashNet, trained on photos of lashes: white where it sees a lash'))
+LIST.sort(key=lambda q:({'raw':0,'lashnet':1,'who':2,'dark':3,'lidres':4,'ridgew':5}).get(q[0],9))      # most useful for lash or shadow first
 KEYS={q[0] for q in LIST};BUSY=threading.Semaphore(3)
 def png(k,f):
     p=os.path.join(D,"v",k);q=os.path.join(p,f"{f}.png")
