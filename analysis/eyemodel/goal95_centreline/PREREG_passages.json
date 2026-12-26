@@ -1,11 +1,49 @@
-{"written":"2026-12-25, before any lash of these passages is traced or followed; skin motion not yet computed either",
-"passages":{"1818":[1818,1830],"56291":[56291,56296],"62399":[62399,62404],"56624":[56624,56632],"43398":[43398,43413],"43599":[43599,43601]},
-"seen_before":"contact sheets of all; the bridges 56291-56295, 62399-62403, 56625-56630, 43398-43413, 43599-43601 were registered earlier (band motion), no lash traced in them",
-"tracer":"joint tracer with the frozen setting (BEND 40, cost 30, 11 sweeps) on ONE raw frame, start frame = largest Laplacian sd inside the lash band; low end, high end and the middle frame are traced the same way, independently, never used to steer the tracks. Band polygon placed by eye once per passage, carried by the skin motion",
-"traceable":"as PREREG_metric.json: length >= 20 px, median contrast >= 4 grey, inside the band. The lid-contour exclusion is not applied (no checked border here): said in the report",
-"follow":"per step: lid-skin affine (patches above the lashes, method of lidtrack.py, own code) starts an affine + smooth flow of the lash band; every lash carried by it, then all lashes refitted jointly in the raw frame, positions free. A lash counts as measured in a frame if the refit moves it <= 2.5 px (median across) and its contrast stays >= 3 grey. Missed in more than 2 frames in a row = lost there",
-"survive":"start frame to both ends and back: median across-line distance to the start line <= 2 px in both directions, measured in >= 70 % of the frames incl. both ends",
-"tests":{"decoys":"all start lines moved +-8, +-14, +-20 px along x, same rule. (a) share that survives, (b) share landing (median <= 2 px, >= 60 % beside, within 25 deg) on a line of the independent end-frame traces. Tracking counts as informative in a passage if (b) real >= 2 x moved","forward_backward":"independent traces of the two ends followed the other way; pairs that agree both ways / pairs possible","held_out":"middle frame removed, step made across it. Prediction in the held-out frame = mean of the two neighbour lines carried by the SKIN motion only. Error by PREREG_metric.json: every traceable independent line, the ONE predicted line with the smallest mean distance over the whole line, uncapped; coverage 3 px / 25 deg; chance = predictions moved 25-120 px along x"},
-"classes":"contrast of the independent line: dark >= 16, middle 8-16, faint 4-8 grey",
-"headline":"held-out frames of all passages together, all traceable lines, uncapped mean, with coverage. Survivors only is a second number, never the headline",
-"truth":"the independent tracer, not a human"}
+{
+ "written": "2026-12-25, before any lash of these passages is traced or followed; skin motion not yet computed either",
+ "passages": {
+  "1818": [
+   1818,
+   1830
+  ],
+  "56291": [
+   56291,
+   56296
+  ],
+  "62399": [
+   62399,
+   62404
+  ],
+  "56624": [
+   56624,
+   56632
+  ],
+  "43398": [
+   43398,
+   43413
+  ],
+  "43599": [
+   43599,
+   43601
+  ]
+ },
+ "seen_before": "contact sheets of all; the bridges 56291-56295, 62399-62403, 56625-56630, 43398-43413, 43599-43601 were registered earlier (band motion), no lash traced in them",
+ "tracer": "joint tracer with the frozen setting (BEND 40, cost 30, 11 sweeps) on ONE raw frame, start frame = largest Laplacian sd inside the lash band; low end, high end and the middle frame are traced the same way, independently, never used to steer the tracks. Band polygon placed by eye once per passage, carried by the skin motion",
+ "traceable": "as PREREG_metric.json: length >= 20 px, median contrast >= 4 grey, inside the band. The lid-contour exclusion is not applied (no checked border here): said in the report",
+ "follow": "per step: lid-skin affine (patches above the lashes, method of lidtrack.py, own code) starts an affine + smooth flow of the lash band; every lash carried by it, then all lashes refitted jointly in the raw frame, positions free. A lash counts as measured in a frame if the refit moves it <= 2.5 px (median across) and its contrast stays >= 3 grey. Missed in more than 2 frames in a row = lost there",
+ "survive": "start frame to both ends and back: median across-line distance to the start line <= 2 px in both directions, measured in >= 70 % of the frames incl. both ends",
+ "tests": {
+  "decoys": "all start lines moved +-8, +-14, +-20 px along x, same rule. (a) share that survives, (b) share landing (median <= 2 px, >= 60 % beside, within 25 deg) on a line of the independent end-frame traces. Tracking counts as informative in a passage if (b) real >= 2 x moved",
+  "forward_backward": "independent traces of the two ends followed the other way; pairs that agree both ways / pairs possible",
+  "held_out": "middle frame removed, step made across it. Prediction in the held-out frame = mean of the two neighbour lines carried by the SKIN motion only. Error by PREREG_metric.json: every traceable independent line, the ONE predicted line with the smallest mean distance over the whole line, uncapped; coverage 3 px / 25 deg; chance = predictions moved 25-120 px along x"
+ },
+ "classes": "contrast of the independent line: dark >= 16, middle 8-16, faint 4-8 grey",
+ "headline": "held-out frames of all passages together, all traceable lines, uncapped mean, with coverage. Survivors only is a second number, never the headline",
+ "truth": "the independent tracer, not a human",
+ "between_passages": {
+  "when": "written before any passage-to-passage match; survivor counts of the main run of 1818 and 56291 were known, no decoy, end-landing or held-out score",
+  "frames": "for each pair of passages up to 6 frame pairs with the closest lid angle (<= 1 deg apart, all start / neighbour frames allowed); lash band matched by gc_high.match + flow; the pair with the highest score is used if score >= 0.55, >= 0.2 above the best rival and there-and-back median <= 2 px, else the two passages are not linked",
+  "rule": "a surviving lash is linked if it lands (median <= 2 px, >= 60 % beside, within 25 deg) on a surviving lash of the other passage and that one lands back on it; decoys = lines moved 8 / 14 / 20 px. Links of a passage pair are used only if real >= 3 x moved",
+  "groups": "lashes joined over all used pairs; a group holding two lashes of one passage is broken up and left unlinked"
+ },
+ "held_out_note": "43405 lies in a stretch where the lid hardly moves (0.5-0.8 px per frame): an easy case, reported per passage"
+}
