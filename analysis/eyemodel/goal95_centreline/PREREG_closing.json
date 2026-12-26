@@ -36,6 +36,12 @@
    "births": "searched in the mean residual and in every stretch's residual (added after LOOKING at a smoke run that missed lashes seen in only some stretches; no score was computed)",
    "bending_and_sweeps": "as chosen on synthetic development layouts in part A",
    "report_also": "traced px per half: an arm that traces fewer lashes must not look better for it"
+  },
+  "amendment_2": {
+   "when": "before any score",
+   "why": "a smoke picture showed a lash of another layer (clip2) held 20 px off its dark line by the tie: both halves would agree on a WRONG position",
+   "tie": "heavy-tailed (Student t, 2 d.o.f., scale 2 px)",
+   "companion_check": "gc_online.py, model-free: share of traced length on a dark line of its own stack (minimum within 1.5 px, >= 2 grey) and share with none within 3 px, against shifted lines. Printed beside T1 for every arm. An arm that agrees better but is less on real dark lines does NOT count as better"
   }
  }
 }
