@@ -3,7 +3,7 @@ grey = unchanged, dark = darker than with the open lid. No lid map or shadow mod
 import px_holes as HO; from px_holes import *; from mc2_grab import PARTS
 from px_fine import sm, nconv
 SO = OUT + "shadow_only/"; os.makedirs(SO, exist_ok=True)
-CLIPS = {"clip1_49996-50049": (49920, 49996, 50049), "clip2_42600-42660": (42480, 42600, 42660), "clip3_42930-43002": (42800, 42930, 43002)}
+CLIPS = {"clip1_49996-50049": (49920, 49996, 50049), "clip2_42520-42650": (42480, 42520, 42650), "clip3_42943-43002": (42800, 42943, 43002)}
 def grab(a, b):
     f = DAT + f"vid_{a}_{b}.npz"
     if os.path.exists(f): z = np.load(f); return z["A"], z["g"]

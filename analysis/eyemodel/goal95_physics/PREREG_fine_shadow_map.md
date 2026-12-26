@@ -23,3 +23,10 @@ C3. Anchored on Valentin's marks at 49997, closing map: anchor = translation las
 C4. Light direction only if C2 passes in the primary zone.
 Extra for the open map: eye-motion leak check (as amendment 1.3) with the rigid law, 10 + 10 nulls.
 C2 change before any score: the shift along the lid is allowed +-260 px, not 120, because Valentin's pair K3 -> mark implies about -190 px; the shifted lash bands are then 420-1030 px (cyclic, picture width 1450), so no null can reach the true position.
+
+## Results (2026-12-25, one look each)
+A/B open map: PASS. r .739 (shifted max .55, shuffled .47, mirror .03); leak check .712 (.53, .46). Beyond 100 px on the nasal side alone it does not pass after the leak check (.482 vs .512). Laws: rigid best overall; held-out gain from sliding laws is small and near the lid only (nasal d<100 .383 rigid, .421 at (.3, .3)).
+Closing map: formal test as first coded FALSE (mirror undefined). Amendment 1: r .268 vs .203 (shifted) and .146 (shuffled), leak-free .269 vs .206 / .140, mirror 0. Held-out share only .011. Eye registration was checked afterwards against the iris texture only inside Valentin's clip (error about 3 px, not tied to lid height, 41 frames); not verified for the other closures. Provisional.
+C2: FAIL in all three zones. r .517 (nulls .572 mean, .640 max; 20 of 21 nulls as good or better), .681 (20 of 21), .744 (1 of 21, at the edge of the allowed range). Planted lash bands were found 18 of 18 times (r .74-.95), map error 1-7 px. C4 therefore not run.
+C3: FAIL. K3 -> mark: darkness .0033, p .25, 2 of 14 wrong anchors better. K2 -> Sa: .0001, p .58, 7 of 14. K3 -> Sc: .0053, p .26, 1 of 14 (only 2 lashes scorable). Hole patch at 50045: map value .002, ordinary (52 % of other places along the lid as bright or brighter).
+D: withdrawn. Eye texture could not be registered on the sclera (px_fine_regtest*.py): shift from the pupil beats wrong shifts in 0/45, 6/81, 16/41 frames; shift from the iris texture (clear in 44/45, 80/81, 25/41) beats them on the held-out sclera in 8/44, 12/80, 13/25. Local-contrast videos made instead, nothing divided out.
