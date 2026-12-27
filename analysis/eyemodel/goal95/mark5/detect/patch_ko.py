@@ -27,18 +27,21 @@ for i,(t,h,ti) in enumerate(KP):
         if n in S2:sc["%d,%d"%(i,j)]=S2[n]
 PAIR=[dict(n="|".join((q,h,ti)),f={f:{**kform(f,h,ti),**tform(f,q)} for f in B}) for u_,q in sorted(TP,key=lambda x:x[1]!="?") for t,h,ti in KP]
 json.dump(PAIR,open("detect/pairs_before.json","w"))
-KJ=[dict(t=t,f={f:kform(f,h,ti) for f in B}) for t,h,ti in KP];TJ=[dict(t=t,f={f:tform(f,q) for f in B}) for t,q in TP]
+KJ=[dict(t=t,f={f:kform(f,h,ti) for f in B}) for t,h,ti in KP]
+import strand_forms as SF
+NS=len(SF.SHOW);KJ=[dict(t=t,s=1,f={f:SF.form(f,on) for f in B}) for t,on in SF.SHOW]+[dict(t="long hairs: "+k["t"],f=k["f"]) for k in KJ];sc={"%d,%s"%(int(k.split(",")[0])+NS,k.split(",")[1]):v for k,v in sc.items()}   # versions built from his strands first
+TJ=[dict(t=t,f={f:tform(f,q) for f in B}) for t,q in TP]
 p=open("page_v_before_flipbefore.html",encoding="utf8").read()
 def r(a,b,c=1):
     global p
     assert p.count(a)==c,(p.count(a),a[:100]);p=p.replace(a,b)
 js=lambda o:json.dumps(o,separators=(",",":"),ensure_ascii=False)
 i=p.index("const setQ=()=>");e=p.index("ui()};",i)+6
-p=p[:i]+"""const KPO="""+js(KJ)+""",TPO="""+js(TJ)+""",SCO="""+js(sc)+""";let ki=0,ti=0,ko=false;
+p=p[:i]+"""const KPO="""+js(KJ)+""",TPO="""+js(TJ)+""",SCO="""+js(sc)+""";let ki=0,ti=0,ko=false;const KO=()=>ko||preB();
 const preB=()=>!!KPO[0].f[fn()],postB=()=>!!POSS[pi].f[fn()]&&!preB(),Kof=q=>q.t.split('; ')[0],Tof=q=>q.t.split('; ').slice(1).join('; ');
 const cyc=(same,diff)=>{const c=POSS[pi];let n=pi;for(let k=1;k<=POSS.length;k++){const j=(pi+k)%POSS.length;if(same(POSS[j])===same(c)&&diff(POSS[j])!==diff(c)){n=j;break}}pi=n};
 const setQ=()=>{if(!tOn){setT();return}preB()?ti=(ti+1)%TPO.length:cyc(Kof,Tof);phKey='';ui()};
-const setO=()=>{if(!kOn)setG();if(preB()){if(!ko){ko=true;ki=0}else if(++ki>=KPO.length){ki=0;ko=false}}else if(!ko)ko=true;else{const a=pi;cyc(Tof,Kof);if(pi<=a)ko=false}phKey='';ui()};
+const setO=()=>{if(!kOn)setG();if(preB())ki=(ki+1)%KPO.length;else if(!ko)ko=true;else{const a=pi;cyc(Tof,Kof);if(pi<=a)ko=false}phKey='';ui()};
 const KH={h0:1.8,h1:4.2,hm:-.9,ht:.2,up:9},TH={h0:1.8,h1:4.2,hm:.3,ht:.4,up:18},hf=(H,u)=>Math.max(0,H.h0+(H.h1-H.h0)*u[1]+4*u[1]*(1-u[1])*H.hm+(u[0]-.5)*H.ht),bb=P=>{const X=P.map(q=>q[0]),Y=P.map(q=>q[1]),a=Math.min(...X),c=Math.min(...Y),b=Math.max(...X)-a,d=Math.max(...Y)-c;return p=>[Math.min(1,Math.max(0,(p[0]-a)/b)),Math.min(1,Math.max(0,(p[1]-c)/d))]};
 const kgroup=()=>{const g0=grp;grp=true;const g=group();grp=g0;return g};
 const other=()=>TR.filter(q=>q.only&&q.i===f&&[65,73].includes(q.line)).map(q=>q.pts);
@@ -47,19 +50,19 @@ r("t:setT,p:setQ,","t:setT,p:setQ,o:setO,")
 # what throws the shadow
 a=p.index("const PG=l=>{");b=p.index("const throwS=",a)
 p=p[:a]+"""const PG=l=>{if(!l.g||l.id!=='trident'&&l.id!=='clumpA')return null;const tS=grp===2,sl=(H,u)=>({h:u.map(q=>hf(H,q)),up:H.up}),sli=u=>({h:u.map(gh)});if(preB()){const o=[];if(tOn){const b=bb(['18','?','19'].flatMap(k=>T3[fn()][k]));for(const q of Object.values(TPO[ti].f[fn()])){const u=q.map(b);o.push({p:q,...(tS?sli(u):sl(TH,u))})}}
-if(kOn){const g=kgroup();if(!ko){if(g)for(const q of g)o.push({p:q.p,...(tS?sl(KH,q.uv):sli(q.uv))})}else{const L=[...Object.values(KPO[ki].f[fn()]),...other()],b=bb(g?g.flatMap(q=>q.p):L.flat());for(const q of L){const u=q.map(b);o.push({p:q,...(tS?sl(KH,u):sli(u))})}if(g)for(const q of g){const far=q.p.filter(z=>Math.min(...L.concat([KPO[0].f[fn()].K2]).flat().map(v=>Math.hypot(v[0]-z[0],v[1]-z[1])))>7).length;if(far>q.p.length/2)o.push({p:q.p,...(tS?sl(KH,q.uv):sli(q.uv))})}}}return o.length?o:null}
+if(kOn){const g=kgroup();if(!KO()){if(g)for(const q of g)o.push({p:q.p,...(tS?sl(KH,q.uv):sli(q.uv))})}else{const st=KPO[ki].s,L=[...Object.values(KPO[ki].f[fn()]),...(st?[]:other())],b=bb(g?g.flatMap(q=>q.p):L.flat());for(const q of L){const u=q.map(b);o.push({p:q,...(tS?sl(KH,u):sli(u))})}if(g&&!st)for(const q of g){const far=q.p.filter(z=>Math.min(...L.concat([KPO[KPO.length-1].f[fn()].K2]).flat().map(v=>Math.hypot(v[0]-z[0],v[1]-z[1])))>7).length;if(far>q.p.length/2)o.push({p:q.p,...(tS?sl(KH,q.uv):sli(q.uv))})}}}return o.length?o:null}
 if(postB()&&(tOn||ko)){const c=POSS[pi].f[fn()].c,n=c.length-3,o=c.filter((q,i)=>i<n?kOn&&ko:tOn).map(q=>({p:q[0],h:q[1]}));if(kOn&&!ko){const g=kgroup();if(g)for(const q of g)o.push({p:q.p,h:q.uv.map(u=>hf(KH,u)),up:KH.up})}return o.length?o:null}return null};"""+p[b:]
 r("const throwS=l=>PG(l)?PG(l).map(t=>cast(t.p,0,0,+$('hu').value,LP,false,t.h))","const throwS=l=>PG(l)?PG(l).map(t=>cast(t.p,0,0,t.up??+$('hu').value,LP,false,t.h))")
 r("PG(l).map(t=>[t.p,t.h])","PG(l).map(t=>[t.p,t.h,t.up])");r("for(const[P,E]of LL){const S=cast(P,+$('h0').value,+$('h1').value,up,s0,l.z,E)","for(const[P,E,U]of LL){const S=cast(P,+$('h0').value,+$('h1').value,U??up,s0,l.z,E)");r("l.id,split,pi].join()","l.id,split,pi,ki,ti,ko,kOn,tOn].join()")
 r("const o=J[fid(l)];if(fid(l)!==lastL)","const o=J[fid(l)]||(fid(l)==='fit_trident_42615'?{fits:true,h:[1.8,4.2],up:18,lamp:'far',bulge:.3,tilt:.4}:undefined);if(fid(l)!==lastL)")
 # lines and words
 LN="""const LN=(q,c,n,w)=>'<path d="M'+q.map(p=>un(p).join(' ')).join('L')+'" stroke="'+c+'" stroke-width="'+(w||3)/s+'" fill="none"/>'+(n?lab(q[q.length-1],n,c):'');"""
-r("drawGroup=()=>{let r='';","drawGroup=()=>{"+LN+"""let r='';if(preB()&&(tOn||kOn)){const F_=fn(),K_=KPO[ki].f[F_],T_=TPO[ti].f[F_],W=[];if(kOn&&ko){for(const z in K_)r+=LN(K_[z],'#ffe04a',{K:'K',K2:'K 2',K3:'K 3'}[z]);for(const q of other())r+=LN(q,'#ffe04a','',2);W.push(['K '+(ki+2)+' of '+(KPO.length+1)+' (O = next): '+KPO[ki].t,'#ffe04a'])}else if(kOn)W.push(['K 1 of '+(KPO.length+1)+' (O = next): your original','#ffe04a']);if(tOn){for(const z in T_)r+=LN(T_[z],'#ff7ad9',z);W.push(['T '+(ti+1)+' of '+TPO.length+' (P = next): '+TPO[ti].t,'#ff7ad9'])}if(kOn&&ko&&tOn){const e=SCO[ki+','+ti];W.push([e?'error: all '+e[0]+', where they meet '+e[1]+', below '+e[2]:'this pair is not scored yet','#fff'])}const c=TPO[0].f[F_]['18'][0];W.forEach((w,j)=>r+=lab([c[0]-60,c[1]+(245+j*18)],w[0],w[1]));return r+(ko?'':drawK())}
+r("drawGroup=()=>{let r='';","drawGroup=()=>{"+LN+"""let r='';if(preB()&&(tOn||kOn)){const F_=fn(),K_=KPO[ki].f[F_],T_=TPO[ti].f[F_],W=[];if(kOn&&KPO[ki].s){for(const z in K_)r+=LN(K_[z],'#ffe04a',z[0]==='j'?z.slice(1)*1+1:'',z[0]==='j'?4.5:2.5);W.push(['K '+(ki+1)+' of '+KPO.length+' (O = next): '+KPO[ki].t,'#ffe04a'])}else if(kOn){for(const z in K_)r+=LN(K_[z],'#ffe04a',{K:'K',K2:'K 2',K3:'K 3'}[z]);for(const q of other())r+=LN(q,'#ffe04a','',2);W.push(['K '+(ki+1)+' of '+KPO.length+' (O = next): '+KPO[ki].t,'#ffe04a'])}if(tOn){for(const z in T_)r+=LN(T_[z],'#ff7ad9',z);W.push(['T '+(ti+1)+' of '+TPO.length+' (P = next): '+TPO[ti].t,'#ff7ad9'])}if(kOn&&tOn){const e=SCO[ki+','+ti];W.push([e?'error: all '+e[0]+', where they meet '+e[1]+', below '+e[2]:'this pair is not scored yet','#fff'])}const c=TPO[0].f[F_]['18'][0];W.forEach((w,j)=>r+=lab([c[0]-60,c[1]+(245+j*18)],w[0],w[1]));return r}
 if(postB()&&kOn&&ko&&!tOn){const w=POSS[pi].f[fn()],c=T3[fn()]['18'][0];for(const z of['K','K2'])if(w[z])r+=LN(w[z],'#ffe04a',{K:'K',K2:'K 2',K3:'K 3'}[z]);[Kof(POSS[pi])+' (O = next)','error: all '+POSS[pi].e[0]+', crossing '+POSS[pi].e[1]+', below K '+POSS[pi].e[2]+(POSS[pi].o?'  RULED OUT':'')].forEach((t,j)=>r+=lab([c[0]-120,c[1]+(180+j*17)],t,'#ffe04a'));return r}""")
 r("for(const z of['K','K2'])if(w[z]){","for(const z of['K','K2'])if(w[z]&&(ko||!kOn)){");r("if(w.K)r+=lab(","if(kOn&&!ko)r+=lab([c0_[0]-120,c0_[1]+162],'K: your original (O = next)','#ffe14a');else if(w.K)r+=lab(");r("if(w){if(POSS[pi].f[fn()]){","if(w){const c0_=T3[fn()]['18'][0];if(POSS[pi].f[fn()]){")
 r("(P = next)',...POSS","(P = next T, O = next K)',...POSS")
 r("if(kOn&&cp()===1&&fn()>=42628&&fn()!==42648){","if(kOn&&!(ko&&postB())&&cp()===1&&fn()>=42628&&fn()!==42648){");r("if(kOn&&KT[fn()])r+=","if(kOn&&!(ko&&postB())&&KT[fn()])r+=")
-r("if(l&&l.g){for(const t of l.g)h+=","if(l&&l.g){const KL=preB()&&ko&&l.id==='clumpA'?[...Object.values(KPO[ki].f[fn()]),KPO[0].f[fn()].K2,...other()].flat():null;for(const t of preB()&&tOn&&l.id==='trident'?[]:KL?l.g.filter(t=>t.p.filter(z=>Math.min(...KL.map(v=>Math.hypot(v[0]-z[0],v[1]-z[1])))>7).length>t.p.length/2):l.g)h+=")
+r("if(l&&l.g){for(const t of l.g)h+=","if(l&&l.g){const KL=preB()&&l.id==='clumpA'?KPO[ki].s?[]:[...Object.values(KPO[ki].f[fn()]),KPO[KPO.length-1].f[fn()].K2,...other()].flat():null;for(const t of preB()&&tOn&&l.id==='trident'?[]:KL&&!KL.length?[]:KL?l.g.filter(t=>t.p.filter(z=>Math.min(...KL.map(v=>Math.hypot(v[0]-z[0],v[1]-z[1])))>7).length>t.p.length/2):l.g)h+=")
 i=p.index("(P = next T, O = next K)'");e=p.index("if(kOn&&!ko)r+=lab([c0_",i);q=p[i:e]
 for x,y in((",...POSS[pi].t.split('; '),",",...POSS[pi].t.split('; ').slice(kOn&&!ko?1:0),"),("+POSS[pi].e[2]+","+POSS[pi].e[2]+(kOn&&!ko?' (with the fitted K)':'')+"),("j===1?","t.startsWith('K:')?")):
     assert q.count(x)==1,(q.count(x),x);q=q.replace(x,y)
