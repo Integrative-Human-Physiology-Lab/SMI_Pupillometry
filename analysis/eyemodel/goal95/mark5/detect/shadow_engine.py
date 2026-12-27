@@ -1,6 +1,6 @@
 # Shadow of a K x T version on the eye, all frames, one lamp, one set of heights (his sheet: height by position in the clump). Score = correlation of the shadow pattern with the picture on the white (same high-pass on both).
 import json,re,sys,numpy as np,cv2
-P=open("page.html",encoding="utf8").read();G=json.load(open("geom.json"));pos,fwd,rt,up_=(np.array(G[k]) for k in("pos","fwd","rt","up"));F_,W_,H_,R_=G["F"],G["W"],G["H"],G["R"];T_=np.array(G["T"][1]);LAMP={k:np.array(v) for k,v in G["L"].items()}
+P=open("page_v_before_ends.html",encoding="utf8").read();G=json.load(open("geom.json"));pos,fwd,rt,up_=(np.array(G[k]) for k in("pos","fwd","rt","up"));F_,W_,H_,R_=G["F"],G["W"],G["H"],G["R"];T_=np.array(G["T"][1]);LAMP={k:np.array(v) for k,v in G["L"].items()}
 def js(n,end):
     i=P.index("const "+n+"=")+len(n)+7;d=json.JSONDecoder();return d.raw_decode(P[i:])[0]
 KPO=js("KPO","");KB=js("KB_","");i_=P.index(",TPO=")+5;TPO=json.JSONDecoder().raw_decode(P[i_:])[0]
