@@ -29,40 +29,61 @@ PAIR=[dict(n="|".join((q,h,ti)),f={f:{**kform(f,h,ti),**tform(f,q)} for f in B})
 json.dump(PAIR,open("detect/pairs_before.json","w"))
 KJ=[dict(t=t,f={f:kform(f,h,ti) for f in B}) for t,h,ti in KP]
 import strand_forms as SF
-NS=len(SF.SHOW);KJ=[dict(t=t,s=1,f={f:SF.form(f,on) for f in B}) for t,on in SF.SHOW]+[dict(t="long hairs: "+k["t"],f=k["f"]) for k in KJ];sc={"%d,%s"%(int(k.split(",")[0])+NS,k.split(",")[1]):v for k,v in sc.items()}   # versions built from his strands first
-TJ=[dict(t=t,f={f:tform(f,q) for f in B}) for t,q in TP]
+FA=list(B)+SF.REST;NS=len(SF.SHOW)
+R1=lambda q:np.round(q,1).tolist()
+BASE={f:{k:v for k,v in SF.form(f,{}).items()} for f in FA}
+for f in SF.HAIR:BASE[f]={"h"+k:R1(q) for k,q in SF.hairs(f).items() if k in("65","66","67","73")}
+def delta(f,on):
+    if f in SF.HAIR or not on:return None
+    o=SF.form(f,on);return dict(a={k:v for k,v in o.items() if BASE[f].get(k)!=v},r=[k for k in BASE[f] if k not in o])
+KJ=[dict(t=t,s=1,d={f:delta(f,on) for f in FA if on}) for t,on in SF.SHOW];sc={}
+KQ={f:[x>=1.5 or i==7 for i,x in enumerate(SF.X[f]["q"])] for f in SF.REST}
+def tall(f,q):
+    if f in B:return tform(f,q)
+    if f in SF.HAIR:
+        h=SF.hairs(f);return {a:R1(h[b]) for a,b in(("18","68"),("?","71"),("19","72")) if b in h}
+    t={k:np.array(v,float) for k,v in SF.X[f]["T"].items()};k6=SF.L66[f];o={}
+    def x(z):d=np.hypot(*(z[None]-k6[:,None]).transpose(2,0,1));return int(np.unravel_index(d.argmin(),d.shape)[1])
+    c_=q.replace("-","");L18="18" in c_;Lq="?" in c_;m=x(t["?"]);n18=x(t["18"])
+    o["?"]=t["?"] if Lq else t["?"][:max(m+1,8)]
+    if L18:o["18"]=t["18"] if f>="42636" else np.vstack([t["18"][:max(n18-3,8)],t["?"][min(m+8,len(t["?"])-3):]])
+    else:o["18"]=t["18"][:max(n18+1,8)]
+    e=o["?"][-1] if not Lq else t["?"][m];j=int(np.hypot(*(t["19"]-e).T).argmin());o["19"]=t["19"][:max(j,8)] if "-" in q else t["19"]
+    return {k:R1(rs(v,26)) for k,v in o.items()}
+T3X={f:tall(f,"18?") for f in FA+list(SF.HAIR) if f not in B};T3X={f:v for f,v in T3X.items() if len(v)==3}
+TJ=[dict(t=t,f={f:v for f in FA+list(SF.HAIR) for v in [tall(f,q)] if len(v)==3}) for t,q in TP]
 p=open("page_v_before_flipbefore.html",encoding="utf8").read()
 def r(a,b,c=1):
     global p
     assert p.count(a)==c,(p.count(a),a[:100]);p=p.replace(a,b)
 js=lambda o:json.dumps(o,separators=(",",":"),ensure_ascii=False)
 i=p.index("const setQ=()=>");e=p.index("ui()};",i)+6
-p=p[:i]+"""const KPO="""+js(KJ)+""",TPO="""+js(TJ)+""",SCO="""+js(sc)+""";let ki=0,ti=0,ko=false;const KO=()=>ko||preB();
-const preB=()=>!!KPO[0].f[fn()],postB=()=>!!POSS[pi].f[fn()]&&!preB(),Kof=q=>q.t.split('; ')[0],Tof=q=>q.t.split('; ').slice(1).join('; ');
+p=p[:i]+"""const KPO="""+js(KJ)+""",TPO="""+js(TJ)+""",SCO="""+js(sc)+""";const KB_="""+js(BASE)+""",KQ="""+js(KQ)+""",HAIR="""+js(list(SF.HAIR))+""";for(const q of KPO){q.f={};for(const n in KB_){const d=q.d&&q.d[n];if(!d)q.f[n]=KB_[n];else{const o={};for(const k in KB_[n])if(!d.r.includes(k)&&!(k in d.a))o[k]=KB_[n][k];q.f[n]=Object.assign(o,d.a)}}}Object.assign(T3,"""+js(T3X)+""");let ki=0,ti=0,ko=false;const KO=()=>ko||preB();
+const preB=()=>!!KPO[0].f[fn()],postB=()=>false,Kof=q=>q.t.split('; ')[0],Tof=q=>q.t.split('; ').slice(1).join('; ');
 const cyc=(same,diff)=>{const c=POSS[pi];let n=pi;for(let k=1;k<=POSS.length;k++){const j=(pi+k)%POSS.length;if(same(POSS[j])===same(c)&&diff(POSS[j])!==diff(c)){n=j;break}}pi=n};
 const setQ=()=>{if(!tOn){setT();return}preB()?ti=(ti+1)%TPO.length:cyc(Kof,Tof);phKey='';ui()};
 const setO=()=>{if(!kOn)setG();if(preB())ki=(ki+1)%KPO.length;else if(!ko)ko=true;else{const a=pi;cyc(Tof,Kof);if(pi<=a)ko=false}phKey='';ui()};
 const KH={h0:1.8,h1:4.2,hm:-.9,ht:.2,up:9},TH={h0:1.8,h1:4.2,hm:.3,ht:.4,up:18},hf=(H,u)=>Math.max(0,H.h0+(H.h1-H.h0)*u[1]+4*u[1]*(1-u[1])*H.hm+(u[0]-.5)*H.ht),bb=P=>{const X=P.map(q=>q[0]),Y=P.map(q=>q[1]),a=Math.min(...X),c=Math.min(...Y),b=Math.max(...X)-a,d=Math.max(...Y)-c;return p=>[Math.min(1,Math.max(0,(p[0]-a)/b)),Math.min(1,Math.max(0,(p[1]-c)/d))]};
-const L5="""+js(json.load(open('detect/lash5.json')))+""";const kgroup=()=>{const g0=grp;grp=true;let g=group();grp=g0;const w=L5[fn()];if(g&&w){const b=bb(g.flatMap(q=>q.p)),D=g.map(q=>q.p.reduce((a,z)=>a+Math.min(...w.map(v=>Math.hypot(v[0]-z[0],v[1]-z[1]))),0)/q.p.length),i=D.indexOf(Math.min(...D));if(D[i]<12)g=g.map((q,j)=>j===i?{...q,p:w,uv:w.map(b)}:q)}return g};
+const L5="""+js(json.load(open('detect/lash5.json')))+""";const kgroup=()=>{const g0=grp;grp=true;let g=group();grp=g0;const w=L5[fn()];if(g&&w){const b=bb(g.flatMap(q=>q.p)),D=g.map(q=>q.p.reduce((a,z)=>a+Math.min(...w.map(v=>Math.hypot(v[0]-z[0],v[1]-z[1]))),0)/q.p.length),i=D.indexOf(Math.min(...D));if(D[i]<12)g=g.map((q,j)=>j===i?{...q,p:w,uv:w.map(b)}:q)}return !g&&preB()?(P=>P.map(p=>({p,uv:p.map(bb(P.flat()))})))(Object.values(KPO[0].f[fn()])):g};
 const other=()=>TR.filter(q=>q.only&&q.i===f&&[65,73].includes(q.line)).map(q=>q.pts);
 """+p[e:]
 r("t:setT,p:setQ,","t:setT,p:setQ,o:setO,")
 # what throws the shadow
 a=p.index("const PG=l=>{");b=p.index("const throwS=",a)
-p=p[:a]+"""const PG=l=>{if(!l.g||l.id!=='trident'&&l.id!=='clumpA')return null;const tS=grp===2,sl=(H,u)=>({h:u.map(q=>hf(H,q)),up:H.up}),sli=u=>({h:u.map(gh)});if(preB()){const o=[];if(tOn){const b=bb(['18','?','19'].flatMap(k=>T3[fn()][k]));for(const q of Object.values(TPO[ti].f[fn()])){const u=q.map(b);o.push({p:q,...(tS?sli(u):sl(TH,u))})}}
-if(kOn){const g=kgroup();if(!KO()){if(g)for(const q of g)o.push({p:q.p,...(tS?sl(KH,q.uv):sli(q.uv))})}else{const st=KPO[ki].s,L=[...Object.values(KPO[ki].f[fn()]),...(st?[]:other())],b=bb(g?g.flatMap(q=>q.p):L.flat());for(const q of L){const u=q.map(b);o.push({p:q,...(tS?sl(KH,u):sli(u))})}if(g&&!st)for(const q of g){const far=q.p.filter(z=>Math.min(...L.concat([KPO[KPO.length-1].f[fn()].K2]).flat().map(v=>Math.hypot(v[0]-z[0],v[1]-z[1])))>7).length;if(far>q.p.length/2)o.push({p:q.p,...(tS?sl(KH,q.uv):sli(q.uv))})}}}return o.length?o:null}
+p=p[:a]+"""const PG=l=>{if(!l.g||l.id!=='trident'&&l.id!=='clumpA')return null;if(HAIR.includes(String(fn())))return [];const tS=grp===2,sl=(H,u)=>({h:u.map(q=>hf(H,q)),up:H.up}),sli=u=>({h:u.map(gh)});if(preB()){const o=[];if(tOn&&TPO[ti].f[fn()]){const b=bb(['18','?','19'].flatMap(k=>T3[fn()][k]));for(const q of Object.values(TPO[ti].f[fn()])){const u=q.map(b);o.push({p:q,...(tS?sli(u):sl(TH,u))})}}
+if(kOn){const g=kgroup();if(!KO()){if(g)for(const q of g)o.push({p:q.p,...(tS?sl(KH,q.uv):sli(q.uv))})}else{const st=KPO[ki].s,L=[...Object.values(KPO[ki].f[fn()]),...(st?[]:other())],b=bb(g?g.flatMap(q=>q.p):L.flat());for(const q of L){const u=q.map(b);o.push({p:q,...(tS?sl(KH,u):sli(u))})}if(g&&!st)for(const q of g){const far=q.p.filter(z=>Math.min(...L.concat([KB_[fn()].s9]).flat().map(v=>Math.hypot(v[0]-z[0],v[1]-z[1])))>7).length;if(far>q.p.length/2)o.push({p:q.p,...(tS?sl(KH,q.uv):sli(q.uv))})}}}return o.length?o:null}
 if(postB()&&(tOn||ko)){const c=POSS[pi].f[fn()].c,n=c.length-3,o=c.filter((q,i)=>i<n?kOn&&ko:tOn).map(q=>({p:q[0],h:q[1]}));if(kOn&&!ko){const g=kgroup();if(g)for(const q of g)o.push({p:q.p,h:q.uv.map(u=>hf(KH,u)),up:KH.up})}return o.length?o:null}return null};"""+p[b:]
 r("const throwS=l=>PG(l)?PG(l).map(t=>cast(t.p,0,0,+$('hu').value,LP,false,t.h))","const throwS=l=>PG(l)?PG(l).map(t=>cast(t.p,0,0,t.up??+$('hu').value,LP,false,t.h))")
 r("PG(l).map(t=>[t.p,t.h])","PG(l).map(t=>[t.p,t.h,t.up])");r("for(const[P,E]of LL){const S=cast(P,+$('h0').value,+$('h1').value,up,s0,l.z,E)","for(const[P,E,U]of LL){const S=cast(P,+$('h0').value,+$('h1').value,U??up,s0,l.z,E)");r("l.id,split,pi].join()","l.id,split,pi,ki,ti,ko,kOn,tOn].join()")
 r("const o=J[fid(l)];if(fid(l)!==lastL)","const o=J[fid(l)]||(fid(l)==='fit_trident_42615'?{fits:true,h:[1.8,4.2],up:18,lamp:'far',bulge:.3,tilt:.4}:undefined);if(fid(l)!==lastL)")
 # lines and words
 LN="""const LN=(q,c,n,w)=>'<path d="M'+q.map(p=>un(p).join(' ')).join('L')+'" stroke="'+c+'" stroke-width="'+(w||3)/s+'" fill="none"/>'+(n?lab(q[q.length-1],n,c):'');"""
-r("drawGroup=()=>{let r='';","drawGroup=()=>{"+LN+"""let r='';if(preB()&&(tOn||kOn)){const F_=fn(),K_=KPO[ki].f[F_],T_=TPO[ti].f[F_],W=[];if(kOn&&KPO[ki].s){for(const z in K_)r+=LN(K_[z],'#ffe04a',z[0]==='j'?z.slice(1)*1+1:'',z[0]==='j'?4.5:2.5);W.push(['K '+(ki+1)+' of '+KPO.length+' (O = next): '+KPO[ki].t,'#ffe04a'])}else if(kOn){for(const z in K_)r+=LN(K_[z],'#ffe04a',{K:'K',K2:'K 2',K3:'K 3'}[z]);for(const q of other())r+=LN(q,'#ffe04a','',2);W.push(['K '+(ki+1)+' of '+KPO.length+' (O = next): '+KPO[ki].t,'#ffe04a'])}if(tOn){for(const z in T_)r+=LN(T_[z],'#ff7ad9',z);W.push(['T '+(ti+1)+' of '+TPO.length+' (P = next): '+TPO[ti].t,'#ff7ad9'])}if(kOn&&tOn){const e=SCO[ki+','+ti];W.push([e?'error: all '+e[0]+', where they meet '+e[1]+', below '+e[2]:'this pair is not scored yet','#fff'])}const c=TPO[0].f[F_]['18'][0];W.forEach((w,j)=>r+=lab([c[0]-60,c[1]+(245+j*18)],w[0],w[1]));return r}
+r("drawGroup=()=>{let r='';","drawGroup=()=>{"+LN+"""let r='';if(!preB()&&(tOn||kOn)&&fn()>=42609&&fn()<=42650)return lab([1330,560],'Lid shut: K and T are not followed here','#fff');if(preB()&&(tOn||kOn)){const F_=fn(),K_=KPO[ki].f[F_],T_=TPO[ti].f[F_],W=[];if(kOn&&KPO[ki].s){for(const z in K_)r+=LN(K_[z],'#ffe04a',z[0]==='j'?z.slice(1)*1+1:'',z[0]==='j'?4.5:KQ[F_]&&!KQ[F_][+z.slice(1)]&&z[0]==='s'?1:2.5);W.push(['K '+(ki+1)+' of '+KPO.length+' (O = next): '+KPO[ki].t,'#ffe04a'])}else if(kOn){for(const z in K_)r+=LN(K_[z],'#ffe04a',{K:'K',K2:'K 2',K3:'K 3'}[z]);for(const q of other())r+=LN(q,'#ffe04a','',2);W.push(['K '+(ki+1)+' of '+KPO.length+' (O = next): '+KPO[ki].t,'#ffe04a'])}if(HAIR.includes(String(F_)))W.push(['Only whole hairs are followed in this frame, same for every version','#fff']);if(tOn&&T_){for(const z in T_)r+=LN(T_[z],'#ff7ad9',z);W.push(['T '+(ti+1)+' of '+TPO.length+' (P = next): '+TPO[ti].t,'#ff7ad9'])}if(kOn&&tOn&&T_){const e=SCO[ki+','+ti];W.push([e?'error: all '+e[0]+', where they meet '+e[1]+', below '+e[2]:'this pair is not scored yet','#fff'])}const c=(T_||K_)[T_?'18':Object.keys(K_)[0]][0];W.forEach((w,j)=>r+=lab([c[0]-60,c[1]+(245+j*18)],w[0],w[1]));return r}
 if(postB()&&kOn&&ko&&!tOn){const w=POSS[pi].f[fn()],c=T3[fn()]['18'][0];for(const z of['K','K2'])if(w[z])r+=LN(w[z],'#ffe04a',{K:'K',K2:'K 2',K3:'K 3'}[z]);[Kof(POSS[pi])+' (O = next)','error: all '+POSS[pi].e[0]+', crossing '+POSS[pi].e[1]+', below K '+POSS[pi].e[2]+(POSS[pi].o?'  RULED OUT':'')].forEach((t,j)=>r+=lab([c[0]-120,c[1]+(180+j*17)],t,'#ffe04a'));return r}""")
 r("for(const z of['K','K2'])if(w[z]){","for(const z of['K','K2'])if(w[z]&&(ko||!kOn)){");r("if(w.K)r+=lab(","if(kOn&&!ko)r+=lab([c0_[0]-120,c0_[1]+162],'K: your original (O = next)','#ffe14a');else if(w.K)r+=lab(");r("if(w){if(POSS[pi].f[fn()]){","if(w){const c0_=T3[fn()]['18'][0];if(POSS[pi].f[fn()]){")
 r("(P = next)',...POSS","(P = next T, O = next K)',...POSS")
 r("if(kOn&&cp()===1&&fn()>=42628&&fn()!==42648){","if(kOn&&!(ko&&postB())&&cp()===1&&fn()>=42628&&fn()!==42648){");r("if(kOn&&KT[fn()])r+=","if(kOn&&!(ko&&postB())&&KT[fn()])r+=")
-r("if(l&&l.g){for(const t of l.g)h+=","if(l&&l.g){const KL=preB()&&l.id==='clumpA'?KPO[ki].s?[]:[...Object.values(KPO[ki].f[fn()]),KPO[KPO.length-1].f[fn()].K2,...other()].flat():null;for(const t of preB()&&tOn&&l.id==='trident'?[]:KL&&!KL.length?[]:KL?l.g.filter(t=>t.p.filter(z=>Math.min(...KL.map(v=>Math.hypot(v[0]-z[0],v[1]-z[1])))>7).length>t.p.length/2):l.g)h+=")
+r("if(l&&l.g){for(const t of l.g)h+=","if(l&&l.g){const KL=preB()&&l.id==='clumpA'?KPO[ki].s?[]:[...Object.values(KPO[ki].f[fn()]),KB_[fn()].s9,...other()].flat():null;for(const t of preB()&&tOn&&l.id==='trident'?[]:KL&&!KL.length?[]:KL?l.g.filter(t=>t.p.filter(z=>Math.min(...KL.map(v=>Math.hypot(v[0]-z[0],v[1]-z[1])))>7).length>t.p.length/2):l.g)h+=")
 r("if(grp){const g=group();return g?","if(grp){const g=grp===2?group():kgroup();return g?")
 r("const here=m=>m.keys[fn()]?[m.keys[fn()],false]:","const here=m=>m.keys[fn()]?[m.keys[fn()],false]:m.name==='Lash 5'&&L5[fn()]?[L5[fn()],false]:")
 i=p.index("(P = next T, O = next K)'");e=p.index("if(kOn&&!ko)r+=lab([c0_",i);q=p[i:e]

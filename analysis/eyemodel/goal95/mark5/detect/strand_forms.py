@@ -22,7 +22,11 @@ def links(f):
 LK={f:links(f) for f in FR};cnt={}
 for f in FR:
     for k in LK[f]:cnt[k]=cnt.get(k,0)+1
-ALL=sorted([k for k,c in cnt.items() if c>=5],key=str)
+ALL=sorted([k for k,c in cnt.items() if c>=5],key=str)   # joins are decided in frames 4-11 and then hold for the whole clip
+X=json.load(open("detect/strands_all.json"));AF_=json.load(open("detect/allframes.json"));REST=[f for f in X if f not in FR];HAIR=("42609","42610","42611","42627")   # HAIR: only whole hairs seen
+for f in REST:
+    G[f]=[np.array(q,float) for q in X[f]["g"]];L66[f]=np.array(X[f]["H"]["h66"],float);w=np.array(X[f]["T"]["?"],float);d=np.hypot(*(w[None]-L66[f][:,None]).transpose(2,0,1));a,b=np.unravel_index(d.argmin(),d.shape);k=min(b+4,len(w)-2);ON[f]=np.vstack([L66[f][:a+1],w[k:]])
+def hairs(f):r=AF_[f];return {str(q["n"]):np.array(q["p"],float) for q in r["long"] if q["n"] in(65,66,67,73,68,71,72)}
 def bridge(a,b):
     d=np.hypot(*(b[0]-a[-1]))
     if d<3:return np.vstack([a,b[1:]])
@@ -36,13 +40,22 @@ def form(f,on):            # on: dict strand -> where it goes
         s=np.hypot(*(b[:len(b) if j in("tip","below") else len(P[j])]-a[-1]).T);k=int(s.argmin())
         if j not in("tip","below") and k<=1:used.add(j)
         k=min(k+(3 if s[k]<6 else 1),len(b)-2) if k>1 else k
-        return bridge(a,b[k:])
+        if j in("tip","below"):      # leave room for a smooth bend: go on along the target by at least 2.5 gaps
+            d=np.r_[0,np.cumsum(np.hypot(*np.diff(b,axis=0).T))];k0=int(s.argmin());k=min(max(k,int(np.searchsorted(d,d[k0]+2.5*s[k0]))),len(b)-2)
+        if len(b)-k>3 and j not in("tip","below"):   # never step backwards: start on the target ahead of the end of a
+            t=u(a[-1]-a[-min(len(a),5)])
+            while k<len(b)-3 and ((b[k]-a[-1])@t<1.2*abs(np.cross(t,b[k]-a[-1])) or np.hypot(*(b[k]-a[-1]))<3) and k>1:k+=1
+        z=bridge(a,b[k:]);d=np.r_[0,np.cumsum(np.hypot(*np.diff(z,axis=0).T))];w=np.linspace(0,d[-1],max(int(d[-1]/5),12));z=np.c_[np.interp(w,d,z[:,0]),np.interp(w,d,z[:,1])]
+        for _ in range(3):z[1:-1]=z[1:-1]*.5+(z[:-2]+z[2:])*.25
+        return z
     H={i:run(i) for i in range(len(P))};return {("j" if i in on else "s")+str(i):np.round(q,1).tolist() for i,q in H.items() if i not in used}
 name=lambda k:f"{k[0]+1} runs to K's tip" if k[1]=="tip" else f"{k[0]+1} runs on below K" if k[1]=="below" else f"{k[0]+1} joins {k[1]+1}"
 opt={}
 for a,b in ALL:opt.setdefault(a,[None]).append(b)
 TOTAL=int(np.prod([len(v) for v in opt.values()]))
-SHOW=[("nothing joined = your K 1, Lash 5 full length",{})]+[(name(k),dict([k])) for k in ALL]
+SHOW=[("nothing joined = your K 1",{})]+[(name(k),dict([k])) for k in ALL]
+for a in(4,"tip","below"):
+    for b in("tip","below"):SHOW.append((name((0,a))+", "+name((9,b)),{0:a,9:b}))
 full={a:next((b for b in v[1:] if b not in("tip","below")),v[1]) for a,v in opt.items()};SHOW.append(("everything joined",full))
 if __name__=="__main__":
     for i in range(14):
