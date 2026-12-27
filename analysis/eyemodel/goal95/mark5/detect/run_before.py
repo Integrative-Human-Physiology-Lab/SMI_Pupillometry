@@ -2,7 +2,7 @@
 import sys;sys.path[:0]=["toolbox","detect"]
 import sandbox as SB
 from sandbox import *
-P=json.load(open("detect/poss_before.json"));X0,Y0,W,H=490,520,250,216;view=R.View(sc.cam,X0+OFF,Y0,W,H,3);NP=44;u=torch.linspace(0,1,NP,device=dev);kn=torch.stack([(1-2*u).clamp(min=0),1-(2*u-1).abs(),(2*u-1).clamp(min=0)])
+P=json.load(open(sys.argv[1] if len(sys.argv)>1 else "detect/poss_before.json"));X0,Y0,W,H=490,520,250,216;view=R.View(sc.cam,X0+OFF,Y0,W,H,3);NP=44;u=torch.linspace(0,1,NP,device=dev);kn=torch.stack([(1-2*u).clamp(min=0),1-(2*u-1).abs(),(2*u-1).clamp(min=0)])
 TT=np.array(json.load(open("geom.json"))["T"][1]);TR=["42615","42617","42619"];TE=["42616","42618"];ln=lambda x:float(np.log(x));T_=lambda a:torch.tensor(np.asarray(a),dtype=torch.float32,device=dev);yy,xx=np.mgrid[Y0:Y0+H,X0:X0+W].astype(np.float32)
 bgf=lambda b:torch.nn.functional.interpolate(b[None,None],size=(H,W),mode="bicubic",align_corners=True)[0,0]
 def zat(p,h):          # camera distance of the point on this line of sight at height h over the eye (first crossing from the camera side)
@@ -35,4 +35,4 @@ def one(p,it=260,te=160):
     return np.array(e),dz.cpu().numpy()
 if __name__=="__main__":
     out={}
-    for p in P:e,d=one(p);out[p["n"]]=[round(float(x),2) for x in e.mean(0)];print(p["n"],"unseen all/meet/below",out[p["n"]],"per frame",e.round(2).tolist(),"depth change mm",np.abs(d).max().round(1),flush=True);json.dump(out,open("detect/before_scores_new.json","w"))
+    for p in P:e,d=one(p);out[p["n"]]=[round(float(x),2) for x in e.mean(0)];print(p["n"],"unseen all/meet/below",out[p["n"]],"per frame",e.round(2).tolist(),"depth change mm",np.abs(d).max().round(1),flush=True);json.dump(out,open(sys.argv[2] if len(sys.argv)>2 else "detect/before_scores_new.json","w"))
