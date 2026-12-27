@@ -4,6 +4,18 @@ sys.path.insert(0, "D:/Komisaruk_Lab/Iris Study/UNITY_HEAD_SPIKE/scripts/py"); i
 OFFX = DA.OFF; RAWD = "C:/Komisaruk_Lab/Studies/Iris Study/iris/RAW/"; CC = AN + "/_cache/calib_"
 RECS = dict(BN_071622L=dict(files=[RAWD + "BN_071622/BN_071622_V0215_20780217_122251.mp4", RAWD + "BN_071622/BN_071622_V0215_20780217_122251_1.mp4"], cal=[CC + "BN_071622_V0215_20780217_122251_mp4_49380.npz", CC + "BN_071622_V0215_20780217_122251_1_mp4_24589.npz"]),
             port=dict(cal=[DA.CAL[0], DA.CAL[1]]))
+def _more():
+    """the other people's main LEFT recordings (PREREG_ride_diameter.md)"""
+    import glob
+    M = "C:/Komisaruk_Lab/Studies/Iris Study/iris/WORKING/manifests/"
+    for n in ("CL_06012022", "DB_070922", "KC_070222", "LU_070622", "ML_070222", "NS_071322"):
+        R = [r for r in json.load(open(M + n + ".json"))["recordings"] if r["eye"] == "LEFT" and r["blocks"]][0]; F, C_ = [], []
+        for p in R["parts"]:
+            c = glob.glob(CC + "".join(ch if ch.isalnum() else "_" for ch in p["file"]) + "_*.npz"); f = glob.glob(RAWD + n + "/**/" + glob.escape(p["file"]), recursive=True)
+            if not c or not f: break
+            F.append(f[0]); C_.append(c[0])
+        RECS[n[:2] + "L"] = dict(files=F, cal=C_)
+_more()
 def cal(rec):
     C = [np.load(f) for f in RECS[rec]["cal"]]; c = {k: np.concatenate([z[k] for z in C]) for k in ("blink", "limbus_x", "limbus_y", "limbus_R")}; c["n"] = [len(z["blink"]) for z in C]; c["fpn"] = [z["pix_mean_dev"].astype(np.float32)[:, OFFX:OFFX + W] for z in C]; c["bad"] = []
     for z in C:
