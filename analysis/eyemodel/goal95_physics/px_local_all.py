@@ -42,9 +42,9 @@ def run(tag):
 def score():
     ok = n = 0; out = {}
     for s, e in EYES:
-        tag = s.split("_")[0] + e[0]; O = np.load(DAT + f"local_all_{tag}.npz", allow_pickle=True)["O"]; 
+        tag = s.split("_")[0] + e[0]; z_ = np.load(DAT + f"local_all_{tag}.npz", allow_pickle=True); O = z_["O"]; badR = not 330 < float(z_["LR"]) < 440; 
         for o in O:
-            if not np.isfinite(o["gap"]): up = np.radians(np.arange(-60, 61, 5)); o["gap"] = float(np.min(o["c"][1] - o["R"] * np.cos(up) - np.polyval(o["lid"], o["c"][0] + o["R"] * np.sin(up))))      # no limbus: BN scale
+            if badR: up = np.radians(np.arange(-60, 61, 5)); o["gap"] = float(np.min(o["c"][1] - o["R"] * np.cos(up) - np.polyval(o["lid"], o["c"][0] + o["R"] * np.sin(up))))      # no limbus: BN scale
         mc, mr = np.median([o["c"] for o in O], 0), np.median([o["R"] for o in O]); O = [o for o in O if 15 <= o["gap"] <= 250 and np.hypot(*(np.array(o["c"]) - mc)) < 350 and .45 < o["R"] / mr < 1.8]; G = np.array([o["gap"] for o in O]); lo, hi = G < 60, G > 80
         if min(lo.sum(), hi.sum()) < 10: print("%-4s low %d open %d: no data" % (tag, lo.sum(), hi.sum())); continue
         g = np.array([dia(o["gr"], 1) for o in O]); r = []
