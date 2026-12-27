@@ -43,7 +43,7 @@ const cyc=(same,diff)=>{const c=POSS[pi];let n=pi;for(let k=1;k<=POSS.length;k++
 const setQ=()=>{if(!tOn){setT();return}preB()?ti=(ti+1)%TPO.length:cyc(Kof,Tof);phKey='';ui()};
 const setO=()=>{if(!kOn)setG();if(preB())ki=(ki+1)%KPO.length;else if(!ko)ko=true;else{const a=pi;cyc(Tof,Kof);if(pi<=a)ko=false}phKey='';ui()};
 const KH={h0:1.8,h1:4.2,hm:-.9,ht:.2,up:9},TH={h0:1.8,h1:4.2,hm:.3,ht:.4,up:18},hf=(H,u)=>Math.max(0,H.h0+(H.h1-H.h0)*u[1]+4*u[1]*(1-u[1])*H.hm+(u[0]-.5)*H.ht),bb=P=>{const X=P.map(q=>q[0]),Y=P.map(q=>q[1]),a=Math.min(...X),c=Math.min(...Y),b=Math.max(...X)-a,d=Math.max(...Y)-c;return p=>[Math.min(1,Math.max(0,(p[0]-a)/b)),Math.min(1,Math.max(0,(p[1]-c)/d))]};
-const kgroup=()=>{const g0=grp;grp=true;const g=group();grp=g0;return g};
+const L5="""+js(json.load(open('detect/lash5.json')))+""";const kgroup=()=>{const g0=grp;grp=true;let g=group();grp=g0;const w=L5[fn()];if(g&&w){const b=bb(g.flatMap(q=>q.p)),D=g.map(q=>q.p.reduce((a,z)=>a+Math.min(...w.map(v=>Math.hypot(v[0]-z[0],v[1]-z[1]))),0)/q.p.length),i=D.indexOf(Math.min(...D));if(D[i]<12)g=g.map((q,j)=>j===i?{...q,p:w,uv:w.map(b)}:q)}return g};
 const other=()=>TR.filter(q=>q.only&&q.i===f&&[65,73].includes(q.line)).map(q=>q.pts);
 """+p[e:]
 r("t:setT,p:setQ,","t:setT,p:setQ,o:setO,")
@@ -63,6 +63,8 @@ r("for(const z of['K','K2'])if(w[z]){","for(const z of['K','K2'])if(w[z]&&(ko||!
 r("(P = next)',...POSS","(P = next T, O = next K)',...POSS")
 r("if(kOn&&cp()===1&&fn()>=42628&&fn()!==42648){","if(kOn&&!(ko&&postB())&&cp()===1&&fn()>=42628&&fn()!==42648){");r("if(kOn&&KT[fn()])r+=","if(kOn&&!(ko&&postB())&&KT[fn()])r+=")
 r("if(l&&l.g){for(const t of l.g)h+=","if(l&&l.g){const KL=preB()&&l.id==='clumpA'?KPO[ki].s?[]:[...Object.values(KPO[ki].f[fn()]),KPO[KPO.length-1].f[fn()].K2,...other()].flat():null;for(const t of preB()&&tOn&&l.id==='trident'?[]:KL&&!KL.length?[]:KL?l.g.filter(t=>t.p.filter(z=>Math.min(...KL.map(v=>Math.hypot(v[0]-z[0],v[1]-z[1])))>7).length>t.p.length/2):l.g)h+=")
+r("if(grp){const g=group();return g?","if(grp){const g=grp===2?group():kgroup();return g?")
+r("const here=m=>m.keys[fn()]?[m.keys[fn()],false]:","const here=m=>m.keys[fn()]?[m.keys[fn()],false]:m.name==='Lash 5'&&L5[fn()]?[L5[fn()],false]:")
 i=p.index("(P = next T, O = next K)'");e=p.index("if(kOn&&!ko)r+=lab([c0_",i);q=p[i:e]
 for x,y in((",...POSS[pi].t.split('; '),",",...POSS[pi].t.split('; ').slice(kOn&&!ko?1:0),"),("+POSS[pi].e[2]+","+POSS[pi].e[2]+(kOn&&!ko?' (with the fitted K)':'')+"),("j===1?","t.startsWith('K:')?")):
     assert q.count(x)==1,(q.count(x),x);q=q.replace(x,y)

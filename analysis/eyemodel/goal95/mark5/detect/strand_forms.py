@@ -1,6 +1,9 @@
 # Clump K from Valentin's 14 strands: every strand ends where it is seen, or joins another strand it points to. Joins are found by rule (gap, direction), in most frames; every on/off combination is a version. None joined = Valentin's K 1.
 import json,numpy as np,itertools
-R=json.load(open("detect/strands.json"));FR=list(R);G={f:[np.array(q["p"],float) for q in R[f]["g"]] for f in FR};L66={f:np.array(next(q["p"] for q in R[f]["long"] if q["n"]==66),float) for f in FR}
+R=json.load(open("detect/strands.json"));FR=list(R);G={f:[np.array(q["p"],float) for q in R[f]["g"]] for f in FR}
+L5=json.load(open('detect/lash5.json'))
+for f in FR:G[f][7]=np.array(L5[f],float)   # strand 8 is Lash 5: traced to its tip (Valentin, 2026-12-27)
+O7=7;L66={f:np.array(next(q["p"] for q in R[f]["long"] if q["n"]==66),float) for f in FR}
 LOW={p["f"]["42615"] is None or 0:0 for p in []};_P={p["n"]:p for p in json.load(open("detect/pairs_before54.json"))};ON={f:np.array(_P["?|one|on"]["f"][f]["K"],float) for f in FR}   # K's path running on below
 u=lambda v:v/(np.hypot(*v)+1e-9)
 def links(f):
@@ -39,10 +42,10 @@ name=lambda k:f"{k[0]+1} runs to K's tip" if k[1]=="tip" else f"{k[0]+1} runs on
 opt={}
 for a,b in ALL:opt.setdefault(a,[None]).append(b)
 TOTAL=int(np.prod([len(v) for v in opt.values()]))
-SHOW=[("nothing joined = your K 1",{})]+[(name(k),dict([k])) for k in ALL]
+SHOW=[("nothing joined = your K 1, Lash 5 full length",{})]+[(name(k),dict([k])) for k in ALL]
 full={a:next((b for b in v[1:] if b not in("tip","below")),v[1]) for a,v in opt.items()};SHOW.append(("everything joined",full))
 if __name__=="__main__":
     for i in range(14):
         c=[G[f][i][0]-G["42615"][i][0] for f in FR];print("strand",i+1,"start move over frames",np.round(np.ptp(c,0),0),end="; ")
     print("\njoins found:",[(name(k),cnt[k]) for k in sorted(cnt,key=str)]);print("versions:",TOTAL)
-    f="42615";same=max(np.abs(np.array(form(f,{})["s%d"%i])-np.array(R[f]["g"][i]["p"])).max() for i in range(14));print("none joined against his K 1, largest difference px:",same)
+    f="42615";same=max(np.abs(np.array(form(f,{})["s%d"%i])-np.array(R[f]["g"][i]["p"])).max() for i in range(14) if i!=7);print("none joined against his K 1, largest difference px:",same)
