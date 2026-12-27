@@ -1,33 +1,27 @@
-# trace the shadow stripes S1..S4 on the white of the eye in frame 16 and carry them through 7..17 (picture darkness only)
-import sys;sys.path[:0]=["detect","."]
-import io,contextlib
-with contextlib.redirect_stdout(io.StringIO()):
-    from f2c import *
-    from rigid import rs
-from scipy.ndimage import map_coordinates as mc
-from scipy.optimize import differential_evolution as DE
-def E(f):
-    a=np.log(np.minimum(im(42608+f),200).astype(np.float32)+8);a[im(42608+f)>185]=np.nan;m=np.isfinite(a).astype(np.float32);a=np.nan_to_num(a);b=lambda s:cv2.GaussianBlur(a,(0,0),s)/np.maximum(cv2.GaussianBlur(m,(0,0),s),1e-3);return np.clip(b(14)-b(2.5),-.15,.15)
-EE={f:E(f) for f in range(7,18)}
-G={"S1":[(309,392),(306,410),(302,430),(297,450),(293,465)],"S2":[(360,405),(351,420),(341,438),(331,456),(323,472)],"S3":[(403,422),(393,434),(380,448),(367,463),(354,478)],"S4":[(456,462),(453,480),(447,498),(436,516),(420,532),(406,546)]}
-def carry(f,q,big):
-    e=EE[f];c=q.mean(0);R=28 if big else 12;g=lambda m:(q-c)@np.array([[np.cos(m[2]),-np.sin(m[2])],[np.sin(m[2]),np.cos(m[2])]]).T+c+m[:2]
-    d=np.gradient(q,axis=0);d/=np.linalg.norm(d,axis=1)[:,None];N=np.c_[-d[:,1],d[:,0]]
-    s=lambda m:-(lambda p:(mc(e,p.T[::-1],order=1)-.5*(mc(e,(p+11*N).T[::-1],order=1)+mc(e,(p-11*N).T[::-1],order=1))).mean())(g(m))+.02*((m[0]**2+m[1]**2)/R**2+(m[2]/.25)**2)
-    r=DE(s,[(-R,R),(-R,R*(3.2 if big else 1)),(-.3,.3)],seed=0,maxiter=60,popsize=12);return g(r.x),-s(r.x)
-if __name__=="__main__":
-    O={}
-    for k,q in G.items():
-        q=rs(settle(q,-EE[16]*3),25);t={16:q};c={}
-        t[17],c[17]=carry(17,q,0)
-        for f in range(15,6,-1):t[f],c[f]=carry(f,t[f+1],f in(12,))
-        b=t[8]
-        for f in range(9,17):b,_=carry(f,b,f==13)
-        D=np.hypot(*(b[:,None]-t[16][None]).transpose(2,0,1));O[k]=t;print(k,"there and back 16->8->16: %.1f px"%np.median(D.min(1)),{f:round(float(c[f]),3) for f in sorted(c)})
-    json.dump({k:{str(f):q.round(2).tolist() for f,q in t.items()} for k,t in O.items()},open("detect/stripes.json","w"))
-    R=[]
-    for f in(8,11,12,13,14,16):
-        y0=480 if f<12 else 420 if f==12 else 360;u=cv2.resize(cv2.cvtColor(cv2.createCLAHE(3,(6,6)).apply(np.minimum(im(42608+f),190)),8)[y0:y0+220,240:500],None,fx=2.2,fy=2.2,interpolation=2);e=u.copy()
-        for (k,t),c_ in zip(O.items(),((120,230,120),(80,220,255),(255,190,90),(200,140,255))):cv2.polylines(e,[((t[f]-[240,y0]+.5)*2.2).astype(np.int32)],0,c_,2,16)
-        cv2.putText(u,"frame %d"%f,(6,22),0,.7,(80,255,255),2);R.append(np.hstack([u,e]))
-    cv2.imwrite("nets/chk.png",np.vstack([np.hstack(R[i:i+2]) for i in(0,2,4)]))
+# Shadow stripes on the white as lines, per lid position (mean of a few frames; the eye hardly moves inside a block). Lash pixels masked. -> detect/stripes.json
+import sys,json,warnings;sys.path[:0]=["detect"];warnings.filterwarnings("ignore")
+import numpy as np,cv2
+from linegraph import ridge
+from skimage.morphology import skeletonize,remove_small_objects
+from skimage.filters import apply_hysteresis_threshold as hyst
+HR=json.load(open("detect/hairs.json"));P={"low":[42614,42615,42616,42617,42618,42619],"high":[42622,42623,42624,42625]};O={};W=[]
+for n,F in P.items():
+    A=np.median([np.minimum(cv2.imread(f"f/{f}.png",0),190).astype(np.float32) for f in F],0);m=np.zeros(A.shape,np.uint8)
+    for f in F:
+        for h in "ABCDEF":cv2.polylines(m,[(np.array(HR[str(f)][h][3 if h!="F" else 1])-[900,0]).astype(np.int32)],False,1,17)
+    ks=np.vstack([np.array(HR[str(F[1])][h][3 if h!="F" else 1]) for h in "ABCDEF"])-[900,0];o=np.argsort(ks[:,0]);ex=np.arange(960);env=np.array([ks[(np.abs(ks[:,0]-x)<8),1].max() if (np.abs(ks[:,0]-x)<8).any() else np.nan for x in ex]);j=np.where(~np.isnan(env))[0];left=ks[:,1].min();env=np.interp(ex,j,env[j]);env[:j[0]]=np.linspace(left-60,left+25,j[0]) if j[0] else 0
+    g=np.log(np.clip(cv2.GaussianBlur(A,(0,0),1.5),15,190));bl=cv2.GaussianBlur(g,(0,0),18);H=(bl-g);yy=np.arange(1080)[:,None]
+    ok=(m==0)&(yy>env[None]+6)&(yy<760)&(ex[None]>300)&(ex[None]<700)&(cv2.dilate((A>165).astype(np.uint8),np.ones((9,9)))==0)
+    R=0
+    for s in(3,4.5,6.5):
+        b=cv2.GaussianBlur(g*100,(0,0),s);xx=cv2.Sobel(b,5,2,0);yy2=cv2.Sobel(b,5,0,2);xy=cv2.Sobel(b,5,1,1);R=np.maximum(R,s*s*np.clip((xx+yy2)/2+np.sqrt(((xx-yy2)/2)**2+xy**2),0,None))
+    R=R*ok;t=np.percentile(R[ok],[86,95]);sk=skeletonize(remove_small_objects(hyst(R,t[0],t[1]),90));pts=np.argwhere(sk)[:,::-1]
+    O[n]=dict(pts=pts.tolist(),r=[round(float(R[y,x]),2) for x,y in pts]);x0,x1,y0,y1=290,790,380,780
+    c=cv2.cvtColor(np.clip(128-H*700,0,255).astype(np.uint8),8);d=c.copy();d[~ok]=d[~ok]//3
+    for x,y in pts:cv2.circle(d,(int(x),int(y)),1,(0,230,255),-1)
+    for h in "ABCDEF":cv2.polylines(d,[(np.array(HR[str(F[1])][h][3 if h!="F" else 1])-[900,0]).astype(np.int32)],False,(255,120,255),1,16)
+    for q in(c,d):
+        for x in range(300,790,50):cv2.putText(q,str(x),(x,y0+10),0,.33,(0,0,255),1)
+        for y in range(400,780,50):cv2.putText(q,str(y),(x0,y),0,.33,(0,0,255),1)
+    W.append(np.hstack([c[y0:y1,x0:x1],d[y0:y1,x0:x1]]));np.savez_compressed(f"detect/stripe_{n}.npz",H=H.astype(np.float32),ok=ok,R=R.astype(np.float32),A=A)
+json.dump(O,open("detect/stripes.json","w"));cv2.imwrite("nets/chk.png",cv2.resize(np.vstack(W),None,fx=2,fy=2,interpolation=2))
