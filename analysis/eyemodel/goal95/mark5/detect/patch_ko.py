@@ -12,16 +12,22 @@ def kform(f,h2,tip):      # K: how the 2nd hair goes x what the tip does
     return o
 H2=[("ends","2nd hair ends at the edge"),("joins","2nd hair joins"),("straight on","2nd hair runs straight on"),("one","one hair only"),("on","2nd hair runs on below")];TI=[("traced","tip as traced"),("short","tip shorter"),("split","tip splits in two"),("on","tip runs on below")]
 KP=[(a+", "+b,h,t) for h,a in H2 for t,b in TI if not(h=="on" and t in("split","on"))]
-TP=[("18 long, ? stops at K","18"),("? long, 18 stops at K","?"),("18 and ? both stop at K","K")]
+TP=[("? long, 18 short, 19 long","?"),("18 long, ? short, 19 long","18"),("18 and ? short, 19 long","K"),("18 and ? long, 19 long","18?"),("? long, 18 and 19 short","?-"),("18 long, ? and 19 short","18-"),("all three short","K-"),("18 and ? long, 19 short","18?-")]   # every lash short or long; first = as traced
+def tform(f,q):
+    c=q.replace("-","");b=build(f,"?" if c=="18?" else c,"ends")
+    if c=="18?":b["18"]=(np.array(build(f,"18","ends")["18"])+[-1.5,1]).round(1).tolist()
+    if "-" in q:
+        n=np.array(b["19"]);k=np.array(build(f,"?","ends")["K"])[-1];i=max(near(n,k),8);b["19"]=np.round(rs(n[:i+1],26),1).tolist()
+    return {k:b[k] for k in("18","?","19")}
 sc={}
 SP="detect/pair_scores.json";S2=json.load(open(SP)) if os.path.exists(SP) else {}
 for i,(t,h,ti) in enumerate(KP):
     for j,(u_,q) in enumerate(TP):
         n="|".join((q,h,ti))
         if n in S2:sc["%d,%d"%(i,j)]=S2[n]
-PAIR=[dict(n="|".join((q,h,ti)),f={f:{**kform(f,h,ti),**{k:v for k,v in build(f,q,"ends").items() if k in("18","?","19")}} for f in B}) for u_,q in sorted(TP,key=lambda x:x[1]!="?") for t,h,ti in KP]
+PAIR=[dict(n="|".join((q,h,ti)),f={f:{**kform(f,h,ti),**tform(f,q)} for f in B}) for u_,q in sorted(TP,key=lambda x:x[1]!="?") for t,h,ti in KP]
 json.dump(PAIR,open("detect/pairs_before.json","w"))
-KJ=[dict(t=t,f={f:kform(f,h,ti) for f in B}) for t,h,ti in KP];TJ=[dict(t=t,f=g(q,"ends",("18","?","19"))) for t,q in TP]
+KJ=[dict(t=t,f={f:kform(f,h,ti) for f in B}) for t,h,ti in KP];TJ=[dict(t=t,f={f:tform(f,q) for f in B}) for t,q in TP]
 p=open("page_v_before_flipbefore.html",encoding="utf8").read()
 def r(a,b,c=1):
     global p
@@ -41,7 +47,7 @@ r("t:setT,p:setQ,","t:setT,p:setQ,o:setO,")
 # what throws the shadow
 a=p.index("const PG=l=>{");b=p.index("const throwS=",a)
 p=p[:a]+"""const PG=l=>{if(!l.g||l.id!=='trident'&&l.id!=='clumpA')return null;const tS=grp===2,sl=(H,u)=>({h:u.map(q=>hf(H,q)),up:H.up}),sli=u=>({h:u.map(gh)});if(preB()){const o=[];if(tOn){const b=bb(['18','?','19'].flatMap(k=>T3[fn()][k]));for(const q of Object.values(TPO[ti].f[fn()])){const u=q.map(b);o.push({p:q,...(tS?sli(u):sl(TH,u))})}}
-if(kOn){const g=kgroup();if(!ko){if(g)for(const q of g)o.push({p:q.p,...(tS?sl(KH,q.uv):sli(q.uv))})}else{const L=[...Object.values(KPO[ki].f[fn()]),...other()],b=bb(g?g.flatMap(q=>q.p):L.flat());for(const q of L){const u=q.map(b);o.push({p:q,...(tS?sl(KH,u):sli(u))})}if(g)for(const q of g){const far=q.p.filter(z=>Math.min(...L.flat().map(v=>Math.hypot(v[0]-z[0],v[1]-z[1])))>7).length;if(far>q.p.length/2)o.push({p:q.p,...(tS?sl(KH,q.uv):sli(q.uv))})}}}return o.length?o:null}
+if(kOn){const g=kgroup();if(!ko){if(g)for(const q of g)o.push({p:q.p,...(tS?sl(KH,q.uv):sli(q.uv))})}else{const L=[...Object.values(KPO[ki].f[fn()]),...other()],b=bb(g?g.flatMap(q=>q.p):L.flat());for(const q of L){const u=q.map(b);o.push({p:q,...(tS?sl(KH,u):sli(u))})}if(g)for(const q of g){const far=q.p.filter(z=>Math.min(...L.concat([KPO[0].f[fn()].K2]).flat().map(v=>Math.hypot(v[0]-z[0],v[1]-z[1])))>7).length;if(far>q.p.length/2)o.push({p:q.p,...(tS?sl(KH,q.uv):sli(q.uv))})}}}return o.length?o:null}
 if(postB()&&(tOn||ko)){const c=POSS[pi].f[fn()].c,n=c.length-3,o=c.filter((q,i)=>i<n?kOn&&ko:tOn).map(q=>({p:q[0],h:q[1]}));if(kOn&&!ko){const g=kgroup();if(g)for(const q of g)o.push({p:q.p,h:q.uv.map(u=>hf(KH,u)),up:KH.up})}return o.length?o:null}return null};"""+p[b:]
 r("const throwS=l=>PG(l)?PG(l).map(t=>cast(t.p,0,0,+$('hu').value,LP,false,t.h))","const throwS=l=>PG(l)?PG(l).map(t=>cast(t.p,0,0,t.up??+$('hu').value,LP,false,t.h))")
 r("PG(l).map(t=>[t.p,t.h])","PG(l).map(t=>[t.p,t.h,t.up])");r("for(const[P,E]of LL){const S=cast(P,+$('h0').value,+$('h1').value,up,s0,l.z,E)","for(const[P,E,U]of LL){const S=cast(P,+$('h0').value,+$('h1').value,U??up,s0,l.z,E)");r("l.id,split,pi].join()","l.id,split,pi,ki,ti,ko,kOn,tOn].join()")
@@ -53,6 +59,7 @@ if(postB()&&kOn&&ko&&!tOn){const w=POSS[pi].f[fn()],c=T3[fn()]['18'][0];for(cons
 r("for(const z of['K','K2'])if(w[z]){","for(const z of['K','K2'])if(w[z]&&(ko||!kOn)){");r("if(w.K)r+=lab(","if(kOn&&!ko)r+=lab([c0_[0]-120,c0_[1]+162],'K: your original (O = next)','#ffe14a');else if(w.K)r+=lab(");r("if(w){if(POSS[pi].f[fn()]){","if(w){const c0_=T3[fn()]['18'][0];if(POSS[pi].f[fn()]){")
 r("(P = next)',...POSS","(P = next T, O = next K)',...POSS")
 r("if(kOn&&cp()===1&&fn()>=42628&&fn()!==42648){","if(kOn&&!(ko&&postB())&&cp()===1&&fn()>=42628&&fn()!==42648){");r("if(kOn&&KT[fn()])r+=","if(kOn&&!(ko&&postB())&&KT[fn()])r+=")
+r("if(l&&l.g){for(const t of l.g)h+=","if(l&&l.g){const KL=preB()&&ko&&l.id==='clumpA'?[...Object.values(KPO[ki].f[fn()]),KPO[0].f[fn()].K2,...other()].flat():null;for(const t of preB()&&tOn&&l.id==='trident'?[]:KL?l.g.filter(t=>t.p.filter(z=>Math.min(...KL.map(v=>Math.hypot(v[0]-z[0],v[1]-z[1])))>7).length>t.p.length/2):l.g)h+=")
 i=p.index("(P = next T, O = next K)'");e=p.index("if(kOn&&!ko)r+=lab([c0_",i);q=p[i:e]
 for x,y in((",...POSS[pi].t.split('; '),",",...POSS[pi].t.split('; ').slice(kOn&&!ko?1:0),"),("+POSS[pi].e[2]+","+POSS[pi].e[2]+(kOn&&!ko?' (with the fitted K)':'')+"),("j===1?","t.startsWith('K:')?")):
     assert q.count(x)==1,(q.count(x),x);q=q.replace(x,y)

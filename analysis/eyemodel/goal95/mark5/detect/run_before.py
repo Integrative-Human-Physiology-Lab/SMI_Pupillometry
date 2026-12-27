@@ -7,7 +7,14 @@ TT=np.array(json.load(open("geom.json"))["T"][1]);TR=["42615","42617","42619"];T
 bgf=lambda b:torch.nn.functional.interpolate(b[None,None],size=(H,W),mode="bicubic",align_corners=True)[0,0]
 def zat(p,h):          # camera distance of the point on this line of sight at height h over the eye (first crossing from the camera side)
     zs=np.linspace(55,84,1500);sx=SC.W-1-(p[0]+OFF);sy=SC.H-p[1];d=cam.fwd+(sx-SC.W/2)/cam.F*cam.rt+(sy-SC.H/2)/cam.F*cam.up;g=np.linalg.norm(cam.pos+zs[:,None]*d-TT,axis=1)-12;i=np.argmax(g<h);return zs[i] if (g<h).any() else zs[g.argmin()]
-dn=lambda L,r:np.min([np.hypot(xx-p[0],yy-p[1]) for q in L for p in rs(q,140)],0)<r
+def dn(L,r):          # running minimum over distinct lines: keeping every map at once took tens of GB with 54 pairs
+    d=np.full(xx.shape,1e9,np.float32);seen=set()
+    for q in L:
+        k=np.round(q,1).tobytes()
+        if k in seen:continue
+        seen.add(k)
+        for p in rs(q,140).astype(np.float32):np.minimum(d,np.hypot(xx-p[0],yy-p[1]),out=d)
+    return d<r
 sb=lambda q:np.array(q)-[900,0]
 F0={}
 for f in TR+TE:
