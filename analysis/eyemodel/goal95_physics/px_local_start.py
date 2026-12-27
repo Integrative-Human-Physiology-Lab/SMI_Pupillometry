@@ -16,7 +16,7 @@ def start(u):
         D = cv2.distanceTransform((s < d0 + l).astype(np.uint8), cv2.DIST_L2, 5)
         for _ in range(2):
             _, m, _, p = cv2.minMaxLoc(D)
-            if m < 9: break
+            if m < 9 or m > 400: break          # > 400: whole picture dark
             C_.append((p[0], p[1], m)); cv2.circle(D, p, int(m), 0, -1)
     best = (0, None)
     for x, y, r in C_:
