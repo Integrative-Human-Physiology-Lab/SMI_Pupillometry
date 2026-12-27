@@ -28,3 +28,11 @@ Known already (not preregistered, seen first): BN_070622 L, low minus open lid, 
 - **Circularity check: the one-pass version leaks.** A start 10 px too wide / narrow in diameter moves the result by 0.65-1.6 px (median). So part of the 5-of-5 was built in.
 - **Repair, declared before its scores:** repeat (ellipse refitted to the found edge, up to 8 rounds, stop at < 0.02 px). Judged with the start that NEVER uses the gradient ("nograd"), same bar as the third test (|D| < 0.5 or < half of raw), and the start leak must be < 0.2 px median.
 - **Result of the repeated version: PASS, 5 of 5 with the start that never uses the gradient** (-.28, -.03, -.11, -.03, -.24 px); start leak 0.00 px. Planted: -0.14 px at gap 15-60.
+
+# Fourth test: right eyes and the left eyes left out so far, SINGLE raw frames (declared 2026-12-27 before any score)
+- Recordings: main RIGHT recording (with stimulus blocks and a calibration pass, longest) of BN_071622, CL, DB, KC, LU, ML, NS, WT; LEFT of CL, ML, WT. First file part only. No limbus needed except its median radius (px scale).
+- Every 45th frame that the calibration pass does not call a blink, one raw frame, fixed-pattern noise and bad pixels removed as before. Pupil and lid line from the same detectors (lid_two_lines); right eyes mirrored left-right before everything, so that all look like left eyes. Outlines: gradient, intensity (fixed level), local repeated with the start that never uses the gradient.
+- Kept: gradient outline on >= 150 degrees, lid line found, gap >= 15 px. Low < 60, open > 80 px, scaled by limbus radius / 386.
+- Counts if >= 10 low and >= 10 open frames. Pass for an eye: |D local| < 0.5 px or < half of |D raw|. Overall: >= 80 % of the eyes that count. One look. Contact sheet per eye viewed before the scores.
+- **During the run, before any score:** frames where the lid finder crashes are skipped (BN R restarted); KC R has no limbus in its calibration, BN's px scale is used.
+- **From the contact sheets, before any score:** blinks slipped in (picture border taken for the pupil: DB R, ML R). Filter: pupil centre within 350 px of the eye's median centre, radius 0.45-1.8 x the eye's median radius, gap <= 250 px. The gradient-free start fails in some low-lid frames: share of lost low-lid frames is reported per eye; > 30 % lost = the eye does not pass.
