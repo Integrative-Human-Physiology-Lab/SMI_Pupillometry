@@ -95,5 +95,27 @@ i=p.index("(P = next T, O = next K)'");e=p.index("if(kOn&&!ko)r+=lab([c0_",i);q=
 for x,y in((",...POSS[pi].t.split('; '),",",...POSS[pi].t.split('; ').slice(kOn&&!ko?1:0),"),("+POSS[pi].e[2]+","+POSS[pi].e[2]+(kOn&&!ko?' (with the fitted K)':'')+"),("j===1?","t.startsWith('K:')?")):
     assert q.count(x)==1,(q.count(x),x);q=q.replace(x,y)
 p=p[:i]+q+p[e:]
+# knobs: every clump keeps its own heights and lamp height; the switch says which one the knobs move
+r("const tS=grp===2,sl=","const sl=")
+r("o.push({p:q,...(tS?sli(u):sl(TH,u))})","o.push({p:q,...sl(KS.T,u)})")
+r("o.push({p:q.p,...(tS?sl(KH,q.uv):sli(q.uv))})}else","o.push({p:q.p,...sl(KS.K,q.uv)})}else");r("o.push({p:q,...(tS?sl(KH,u):sli(u))})","o.push({p:q,...sl(KS.K,u)})");r("o.push({p:q.p,...(tS?sl(KH,q.uv):sli(q.uv))})}}}","o.push({p:q.p,...sl(KS.K,q.uv)})}}}")
+r("const L5=","""const KN={h0:'h0',h1:'h1',hm:'hm',ht:'ht',hu:'up'},NEWKS=()=>({K:{...KH},T:{...TH},lamp:'far'});let KS=NEWKS(),KM='K',kmKey='';try{const o=JSON.parse(localStorage.knobsKT||'null');if(o&&o.K&&o.T)KS=o}catch(e){}
+const cm=()=>preB()&&!!grp&&(kOn||tOn),who=()=>KM==='B'?['K','T']:[KM];
+const load=()=>{for(const k in KN)$(k).value=KS[who()[0]][KN[k]]};
+const setKM=m=>{KM=m;if(m!=='B')grp=m==='K'?true:2;kmKey='';ui()};
+const knob=k=>{if(!cm()||!KN[k])return;const n=KN[k],e=$(k),v=+e.value,d=v-KS[who()[0]][n];for(const c of who())KS[c][n]=KM==='B'?+Math.min(+e.max,Math.max(+e.min,KS[c][n]+d)).toFixed(2):v;try{localStorage.knobsKT=JSON.stringify(KS)}catch(e){}};
+const kmUI=()=>{const on=cm();$('km').style.display=on?'flex':'none';if(!on){kmKey='';return}if(kOn!==tOn)KM=kOn?'K':'T';const y=[KM,kOn,tOn].join();if(y!==kmKey){kmKey=y;load();LP=KS.lamp||'far'}for(const[i,m,ok]of[['kmk','K',kOn],['kmt','T',tOn],['kmb','B',kOn&&tOn]]){$(i).disabled=!ok;$(i).setAttribute('aria-pressed',KM===m)}};
+const kmTx=()=>{if(!cm())return;for(const[k,i]of[['h0','hv0'],['h1','hv1'],['hm','hvm'],['ht','hvt'],['hu','hvu']])$(i).textContent=who().map(c=>(KM==='B'?c+' ':'')+(+KS[c][KN[k]]).toFixed(k==='hu'?0:1)).join(', ')+' mm'};
+const L5=""")
+r("$('sd').style.display=l?'flex':'none';if(!l){","$('sd').style.display=l?'flex':'none';kmUI();if(!l){")
+r("if(fid(l)!==lastL){if(o&&o.fits){","if(fid(l)!==lastL){if(o&&o.fits&&!cm()){")
+r("document.querySelectorAll('#lp button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.l===LP));","kmTx();document.querySelectorAll('#lp button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.l===LP));")
+r("ki,ti,ko,kOn,tOn].join()","ki,ti,ko,kOn,tOn,cm()?JSON.stringify(KS):''].join()")
+r("$(k).oninput=()=>{shadowUI();","$(k).oninput=()=>{knob(k);shadowUI();")
+r("const setG=()=>{kOn=!kOn;","const setG=()=>{kOn=!kOn;if(kOn)KM='K';");r("const setT=()=>{tOn=!tOn;","const setT=()=>{tOn=!tOn;if(tOn)KM='T';")
+r("const saveFit=ok=>{const l=lash();if(!l)return;","const saveFit=ok=>{if(cm()&&!saveFit.one){const g=grp,m=KM,a=kOn,b=tOn,W=who();saveFit.one=true;for(const c of W){KM=c;grp=c==='K'?true:2;kOn=c==='K';tOn=c==='T';load();saveFit(ok)}saveFit.one=false;kOn=a;tOn=b;KM=m;grp=g;kmKey='';ui();return}const l=lash();if(!l)return;")
+r("{clump:grp,out:","{knobs:cm()?KS:null,moves:KM,clump:grp,out:")
+r("<p>Slide until the turquoise shape sits on the dark area you think is this shadow.</p>","""<p>Slide until the turquoise shape sits on the dark area you think is this shadow.</p><div id="km" style="display:none;flex-direction:column;gap:6px"><b>The knobs move:</b><div class="r"><button id="kmk">K</button><button id="kmt">T</button><button id="kmb">Both</button><button id="kmr">Back to saved</button></div></div>""")
+r("$('gt').onclick=setT;","$('gt').onclick=setT;$('lp').addEventListener('click',e=>{if(e.target.dataset.l&&cm()){KS.lamp=e.target.dataset.l;try{localStorage.knobsKT=JSON.stringify(KS)}catch(x){}}});$('kmk').onclick=()=>setKM('K');$('kmt').onclick=()=>setKM('T');$('kmb').onclick=()=>setKM('B');$('kmr').onclick=()=>{const n=NEWKS();for(const c of who())KS[c]=n[c];KS.lamp=n.lamp;try{localStorage.knobsKT=JSON.stringify(KS)}catch(e){}kmKey='';ui()};")
 open("page_new_ko.html","w",encoding="utf8").write(p);open("detect/p.js","w",encoding="utf8").write(p[p.rindex("<script>")+8:p.rindex("</script>")])
 open("_test/page.html","w",encoding="utf8").write(p.replace("function group(){","window.X={go:n=>go(ix(n)),st:()=>[kOn,tOn,ko,ki,ti,pi,throwS(lash()).map(q=>q.length).join()].join('|')};function group(){",1))
