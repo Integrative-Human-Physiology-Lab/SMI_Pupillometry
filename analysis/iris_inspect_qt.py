@@ -551,7 +551,8 @@ def grad_edge_boundary(img,cx,cy,A,B,phi,glint_th=200,win=28,min_grad=1.5,nang=3
         pts.append((cx+rstar*np.cos(th),cy+rstar*np.sin(th))); gm.append(False)
     return np.array(pts,float), np.array(gm,bool)
 
-def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_pct=8, flatten=False, flat_strength=1.0, manual_up=None, flat_scope="global", conf_thr=35, depth_scale=200, boundary="gradient", track_manual=False, track_base=0.0, grad_win=28, grad_min=1.5, limbus=True, he_shape=None, he_ver="2008", center="detector", compare=False, spike_px=6.0, lid_band=6.0, min_conf=0.55, prev_el=None, limbus_cal=None, shape_corr=None, lower="auto", manual_lo=None, defects=None, defect_pad=6, sam_up=None, illum=None, glint_pred=None, model_ambient=0.0, model_undo_below=0.98):
+REL_DOUBT,REL_BAD=2.0,3.0   # expected error (px) of an edge point: doubtful / unreliable (edge_reliability.py)
+def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_pct=8, flatten=False, flat_strength=1.0, manual_up=None, flat_scope="global", conf_thr=35, depth_scale=200, boundary="gradient", track_manual=False, track_base=0.0, grad_win=28, grad_min=1.5, limbus=True, he_shape=None, he_ver="2008", center="detector", compare=False, spike_px=6.0, lid_band=6.0, min_conf=0.55, prev_el=None, limbus_cal=None, shape_corr=None, lower="auto", manual_lo=None, defects=None, defect_pad=6, sam_up=None, illum=None, glint_pred=None, model_ambient=0.0, model_undo_below=0.98, rel_max=None):
     raw=gray                                       # keep the ORIGINAL (pre-flatten) for confidence scoring
     sm=cv2.resize(gray,None,fx=SCALE,fy=SCALE,interpolation=cv2.INTER_AREA)
     r=det.detect(sm); el=r.get('ellipse',{}); conf=r.get('confidence',0)
@@ -709,6 +710,15 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
         sp[v[np.abs(dev)>tol]]=True
         return sp
     miss=_occluded(pts,gm); spk=_spikes(pts,miss); miss=miss|spk; o['spike']=spk
+    if rel_max is not None:                              # edge reliability (2026-12-28): leave out points expected to be off by > rel_max px
+        import edge_reliability as _ER
+        B2_=_bound("intensity" if boundary=="gradient" else "gradient"); a2_=None
+        if B2_ is not None: a2_=dict(pts=B2_[0],miss=_occluded(B2_[0],B2_[1]))
+        ex_=_ER.expected_px(raw,dict(pts=pts,miss=miss,cx=cx,cy=cy,up=up,alt=a2_),lid_eval)
+        if ex_ is not None:
+            o['rel_drop']=(ex_>float(rel_max))&~miss; miss=miss|o['rel_drop']
+            t_=(np.degrees(np.arctan2(pts[:,1]-cy,pts[:,0]-cx))%360).astype(int)%360; o['_rel_bins']=np.zeros(360,bool); o['_rel_bins'][t_[o['rel_drop']]]=True
+            o['rel_px']=ex_
     if illum is not None:
         o['model_excl']=np.isnan(illum[np.clip(np.rint(pts[:,1]).astype(int),0,gray.shape[0]-1),np.clip(np.rint(pts[:,0]).astype(int),0,gray.shape[1]-1)])
     # ---- viewing-angle (gaze/camera obliquity) correction from the 3D eye model: a circle seen at angle a is
@@ -741,7 +751,9 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
     if compare:
         alt="intensity" if boundary=="gradient" else "gradient"; B2=_bound(alt)
         if B2 is not None:
-            p2,g2,_=B2; m2=_occluded(p2,g2); m2=m2|_spikes(p2,m2); o['alt']=dict(method=alt,pts=p2,miss=m2)
+            p2,g2,_=B2; m2=_occluded(p2,g2); m2=m2|_spikes(p2,m2)
+            if o.get('_rel_bins') is not None: m2=m2|o['_rel_bins'][(np.degrees(np.arctan2(p2[:,1]-det_c[1],p2[:,0]-det_c[0]))%360).astype(int)%360]   # same angles for both methods
+            o['alt']=dict(method=alt,pts=p2,miss=m2)
     # ---- confidence zones: how REAL is the edge? measured on the RAW (pre-flatten) frame, because
     # brightening a shadow reconstructs signal it doesn't have ("absence of light = absence of info").
     # confidence = radial contrast (iris just outside minus pupil just inside). Low where shadow/glare
@@ -1036,6 +1048,13 @@ class Main(W.QMainWindow):
         hint(f5).setText("Edge contrast = iris just outside minus pupil just inside, measured on the RAW frame. "
                          "Below the minimum = white ring (edge reconstructed or uncertain). The threshold always feeds "
                          "the high-confidence % readout, even when the marking is hidden.")
+        self.cbRel=W.QCheckBox("colour the edge by reliability (green / yellow / red ring)"); self.cbRel.setChecked(True); self.cbRel.stateChanged.connect(self.redraw)
+        self.cbRel.setToolTip("display only. Expected error of each edge point, learnt from open frames of other people (edge_reliability.py)")
+        self._add(f5,None,self.cbRel)
+        self.cbRelDrop=W.QCheckBox("leave out unreliable points (changes the measures)"); self.cbRelDrop.setChecked(False); self.cbRelDrop.stateChanged.connect(self.redraw)
+        self._add(f5,None,self.cbRelDrop)
+        self.slRel,self.lblRelT=self._srow(f5,"   max expected error",10,60,30,lambda v:"%.1f px"%(v/10.0))
+        self.lblRel=hint(f5)
         sv.addWidget(g5)
 
         # DISPLAY: overlays only, never change the numbers
@@ -1254,6 +1273,10 @@ class Main(W.QMainWindow):
         self.slBlinkPad.blockSignals(True); self.slBlinkPad.setValue(int(pa.get("blink_margin",2))); self.lblBlinkPad.setText(str(self.slBlinkPad.value())); self.slBlinkPad.blockSignals(False)
         if (pa.get("blink_source","calib")=="new")!=self.cbNewBlinks.isChecked():   # changed: re-apply (no-op without a calibration)
             self.cbNewBlinks.blockSignals(True); self.cbNewBlinks.setChecked(pa.get("blink_source","calib")=="new"); self.cbNewBlinks.blockSignals(False); self._applyBlinkSource()
+        for w_ in (self.cbRel,self.cbRelDrop,self.slRel): w_.blockSignals(True)
+        self.cbRel.setChecked(bool(pa.get("show_reliability",True))); self.cbRelDrop.setChecked(bool(pa.get("reliability_drop",False)))
+        if "reliability_max_px" in pa: self.slRel.setValue(int(round(pa["reliability_max_px"]*10))); self.lblRelT.setText("%.1f px"%pa["reliability_max_px"])
+        for w_ in (self.cbRel,self.cbRelDrop,self.slRel): w_.blockSignals(False)
         self.cbShowAlt.setChecked(pa.get("show_other_boundary",True)); self.cbShowCtrs.setChecked(pa.get("show_centers",False))
         self.cbHeVer.setCurrentIndex(1 if str(pa.get("he_filter","2008")).startswith("2009") else 0)
         self.cbLimb.setChecked(pa.get("detect_limbus",True)); self.cbShowLimb.setChecked(pa.get("show_limbus",True))
@@ -1338,6 +1361,19 @@ class Main(W.QMainWindow):
         elif self.manual_pts: self.lblLidNote.setText("%d of 3 lid points placed; the auto eyelid is used until then."%len(self.manual_pts))
         else: self.lblLidNote.setText("Auto eyelid '%s' in use. Place ≥3 points on the lid to override it."%self._mode())
     CTR_COLS=((0,0,255),(255,0,255),(0,200,255),(160,255,160),(0,255,0),(180,180,180))   # BGR per centre method (pure cyan is reserved for repaired sensor pixels)
+    def _relUpdate(self,a):
+        """expected error (px) of every edge point -> a['rel_px'], a['rel_mean'] (valid points), and the text in panel 5"""
+        if not a.get('ok'): self.lblRel.setText("no pupil edge on this frame"); return
+        try:
+            import edge_reliability as ER
+            if a.get('rel_px') is None: a['rel_px']=ER.expected_px(self.cur,a,lid_eval)
+        except Exception as e: a['rel_px']=None; self.lblRel.setText("reliability not available: %s"%e); return
+        if a['rel_px'] is None: self.lblRel.setText("reliability model file missing"); return
+        v=~a['miss']; e=a['rel_px'][v]
+        if not len(e): self.lblRel.setText("no valid edge points"); return
+        a['rel_mean']=float(e.mean()); nd=int(a['rel_drop'].sum()) if a.get('rel_drop') is not None else 0
+        self.lblRel.setText("this frame: expected edge error %.1f px on average | green %.0f %%, yellow (> %.0f px) %.0f %%, red ring (> %.0f px) %.0f %%%s"%(
+            a['rel_mean'],100*(e<=REL_DOUBT).mean(),REL_DOUBT,100*((e>REL_DOUBT)&(e<=REL_BAD)).mean(),REL_BAD,100*(e>REL_BAD).mean()," | left out: %d points"%nd if nd else ""))
     def _plotProfile(self,a):
         """r(theta) for the shown method (green) and the other (orange) about the SAME chosen centre."""
         st=dict(ok=bool(a.get('ok')),P=None,A=None,title="",tcol=(0,0,0),faded=False,sel=self.selAng,xl="")
@@ -1518,7 +1554,8 @@ class Main(W.QMainWindow):
                     defects=getattr(self,'deadpts',None),defect_pad=self.slDefect.value(),
                     lower={"off":"off"}.get(self.cbLower.currentText(),"auto"),
                     manual_lo=self.manual_lo if self.cbLower.currentText()=="manual" else (self._samLower(self.fi) if self.cbLower.currentText()=="SAM" else None),
-                    sam_up=self._samUpper(self.fi) if self._mode()=="lid+lash+sam" else None)
+                    sam_up=self._samUpper(self.fi) if self._mode()=="lid+lash+sam" else None,
+                    rel_max=self.slRel.value()/10.0 if self.cbRelDrop.isChecked() else None)
     def _row2(self,a,b):
         w=W.QWidget(); h=W.QHBoxLayout(w); h.setContentsMargins(0,0,0,0); h.addWidget(a,2); h.addWidget(b,1); return w
     # ---- manual lid placement (human-in-the-loop) ----
@@ -2227,6 +2264,7 @@ class Main(W.QMainWindow):
             a=self._applyModel(a,_kw)
         else: self.lblModel.setText("model: off")
         self._lastA=a
+        self._relUpdate(a)
         self._keepEl(a,self.fi)
         if self._manualOn() and self.cbTrackLid.isChecked() and self.lid_ref is not None:
             dx,dy,sc,lost=self._lidShift
@@ -2266,6 +2304,11 @@ class Main(W.QMainWindow):
             alt=a.get('alt')
             if alt is not None and self.cbShowAlt.isChecked() and not delta_mode:   # other method, orange (grey = missing)
                 for (px,py),mm in zip(alt['pts'],alt['miss']): cv2.circle(vis,(int(px),int(py)),1,(120,120,120) if mm else (20,130,240),-1)
+            if self.cbRel.isChecked() and a.get('rel_px') is not None and not delta_mode:   # reliability, on top of both edges
+                for (px,py),mm,e_ in zip(pts,miss,a['rel_px']):
+                    if mm or e_<=REL_DOUBT: continue
+                    if e_>REL_BAD: cv2.circle(vis,(int(px),int(py)),7,(0,0,255),2)          # red RING = probably wrong
+                    else: cv2.circle(vis,(int(px),int(py)),4,(0,255,255),-1)                 # yellow = doubtful
             if self.cbShowCtrs.isChecked():                 # every centre estimate, labelled
                 for i,(nm,(qx,qy)) in enumerate(a.get('centers',{}).items()):
                     col=self.CTR_COLS[i%len(self.CTR_COLS)]
@@ -2389,6 +2432,7 @@ class Main(W.QMainWindow):
                        "openness":round(a['openness'],3) if a['ok'] and a.get('openness') is not None else None,
                        "lid_cover":round(a['lid_cover'],3) if a['ok'] and a.get('lid_cover') is not None else None,
                        "limbus_R_px":round(a['limbus']['R'],1) if a['ok'] and a.get('limbus') is not None else None,
+                       "edge_expected_err_px":round(a['rel_mean'],2) if a['ok'] and a.get('rel_mean') is not None else None,
                        "methods":self._methodsOut(a)}}
         # EVERY shown frame is recorded (also while playing): the 300 ms debounce below only throttles the
         # heavy live-view PNG; the per-frame measurement goes to frames.jsonl now (fixed 2026-12-19)
@@ -2582,7 +2626,8 @@ class Main(W.QMainWindow):
         return a
     def _paramsDict(self):
         """EVERY GUI setting (analysis + display + manual lid) as one dict: live sync, the per-clip record, restore."""
-        return {**self._modelParams(),"dark_offset":self.slDark.value(),"glint_thresh":self.slGl.value(),"glare_mask_px":self.slGlare.value(),"defect_mask_px":self.slDefect.value(),
+        rel_={"reliability_drop":True,"reliability_max_px":self.slRel.value()/10.0} if self.cbRelDrop.isChecked() else {}   # only written when ON: old records stay equal
+        return {**self._modelParams(),**rel_,"show_reliability":self.cbRel.isChecked(),"dark_offset":self.slDark.value(),"glint_thresh":self.slGl.value(),"glare_mask_px":self.slGlare.value(),"defect_mask_px":self.slDefect.value(),
                       "eyelid_mode":self._mode(),"shadow_reject_pct":self.slRej.value(),
                       "flatten":self.cbFlat.isChecked(),"flatten_strength_pct":self.slFlat.value(),"flatten_scope":self.cbScope.currentText(),
                       "confidence_zones":self.cbConf.isChecked(),"min_edge_contrast":self.slConf.value(),"shadow_depth_px":self.slDepth.value(),"boundary":self.cbBound.currentText(),"track_manual_lid":self.cbTrackLid.isChecked(),"use_manual_lid":self.cbUseManual.isChecked(),
@@ -2606,7 +2651,7 @@ class Main(W.QMainWindow):
     # frames.jsonl           : append-only log of every settled view: frame, settings key, measurements
     # review.jsonl           : the user's verdicts / notes (also appended to GUI_RECORDS/REVIEW_LOG.csv)
     # lidref_f<frame>.npz    : manual-lid click-frame patches, so a restored manual lid tracks exactly as before
-    DISPLAY_KEYS=("show_delta","show_missing","show_eyelid","show_center","mark_stuck","show_limbus","show_other_boundary","show_centers")
+    DISPLAY_KEYS=("show_reliability","show_delta","show_missing","show_eyelid","show_center","mark_stuck","show_limbus","show_other_boundary","show_centers")
     REC_ROOT=os.environ.get("IRIS_GUI_RECORDS","D:/Komisaruk_Lab/Iris Study/GUI_RECORDS")
     def _recDir(self):
         return os.path.join(self.REC_ROOT,os.path.splitext(os.path.basename(self.path))[0]) if self.path else None
