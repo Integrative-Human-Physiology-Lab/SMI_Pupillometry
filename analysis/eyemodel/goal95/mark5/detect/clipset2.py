@@ -58,4 +58,4 @@ if __name__=="__main__":
             m=np.zeros((1080,787),np.uint8);[cv2.polylines(m,[np.round(Q.back(q,f)).astype(np.int32)],False,1,15) for h in W[f][0] for q in h["all"]];t=np.zeros_like(m);[cv2.polylines(t,[np.round(np.array(p)[:,:2]-[900,0]).astype(np.int32)],False,1,1) for l in H2[str(f)].values() for p in l];r.append(m[t>0].mean())
     print("clip 2 K/T lines within 7 px: %.0f %% (worst %.0f)"%(100*np.mean(r),100*min(r)))
     for c,f in L.V.L:cv2.imwrite(f"v/clumplines/{f}.png",paint(f,*W.get(f,(None,None,None))))
-    print("frames without lines",sum(f not in W for c,f in L.V.L));T=[cv2.imread(f"v/clumplines/{f}.png")[330:830,:787] for f in(42613,42620,42640,42648,42627,42632,42735,42997)];cv2.imwrite("nets/chk.png",np.vstack([np.hstack(T[i:i+2]) for i in(0,2,4,6)]))
+    print("frames without lines",sum(f not in W for c,f in L.V.L));T=[cv2.imread(f"v/clumplines/{f}.png")[330:830,:787] for f in(50010,42613,42620,42640,42955,42985,42709,42721)];cv2.imwrite("nets/chk.png",np.vstack([np.hstack(T[i:i+2]) for i in(0,2,4,6)]))

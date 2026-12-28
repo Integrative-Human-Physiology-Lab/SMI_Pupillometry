@@ -25,15 +25,18 @@ def lids(I):
     P=[]
     for f in I[::2]:a,b=L.lidband(f);P.append([fwd(np.c_[np.arange(0,787,6.),q[::6]],f) for q in(a,b)])
     g=np.arange(787);h=lambda k:np.nanmedian([np.interp(g,p[k][np.argsort(p[k][:,0]),0],p[k][np.argsort(p[k][:,0]),1]) for p in P],0);return h(0),h(1)
+def evid(T):                 # line evidence (picture ridge + both networks) of the frames NOT used to find the lines
+    A,U,N,w=T;b=cv2.GaussianBlur(A,(0,0),14);F=np.clip(A/np.maximum(b,15)*100,0,150).astype(np.float32);m=(w>.5)&(A<150);n=lambda a:L.nrm(L.ridge(a.astype(np.float32)),m);return cv2.GaussianBlur((n(F)+n(150-np.clip(U,0,255)*150/255)+n(150-np.clip(N*1.2,0,255)*150/255))/3*m,(0,0),1.).astype(np.float32)
+def val(E,q,k):p=q[-k:].astype(np.float32);return float(np.mean(cv2.remap(E,p[None,:,0],p[None,:,1],1)[0]))
 def build(I):
     A,U,N,w=mean(I[::2]);T=mean(I[1::2] or I);up,lo=lids(I);gap=np.median((lo-up)[350:]);lo=lo-25 if gap>110 else np.maximum(lo-25,up+330);zone=(y>up[None]-45)&(y<lo[None])&(w>.5)
     z=(((U>40)|(N>40))&zone).astype(np.uint8);k,Lb,S,_=cv2.connectedComponentsWithStats(cv2.dilate(z,np.ones((15,15))));ok=np.zeros(k,bool);ok[1:]=S[1:,4]>3000;band=(cv2.dilate(ok[Lb].astype(np.uint8),np.ones((25,25)))>0)&zone;m=band&(A<150)&~(cv2.dilate((A>190).astype(np.uint8),np.ones((7,7)))>0)
     b=cv2.GaussianBlur(A,(0,0),14);F=np.clip(A/np.maximum(b,15)*100,0,150).astype(np.float32);E=(L.nrm(L.ridge(F),m)+L.nrm(L.ridge(150-np.clip(U,0,255)*150/255),m)+L.nrm(L.ridge(150-np.clip(N*1.2,0,255)*150/255),m))/3;E=np.where(m,E,0).astype(np.float32)
-    P,c=L.pieces(E);t=cv2.GaussianBlur(T[0],(0,0),.8);O=[]
+    P,c=L.pieces(E);EV=evid(T);O=[]
     for root,p in L.walk(P):
         q=L.line(P,p)
         if len(q)<18:continue
-        l=P[p[-1][0]][2];k=float(np.mean(L.contrast(t,q)[-max(int(l/2),4):]));O.append(dict(root=root[0],q=q,c=k,ok=k>.01))
+        l=P[p[-1][0]][2];k=val(EV,q,max(int(l/2),6));O.append(dict(root=root[0],q=q,c=k,ok=k>.30))
     R={}
     for o in O:
         if o["ok"]:R.setdefault(o["root"],[]).append(o)
