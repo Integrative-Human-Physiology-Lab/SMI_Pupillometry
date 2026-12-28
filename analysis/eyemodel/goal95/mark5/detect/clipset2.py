@@ -9,7 +9,7 @@ def link(p,q):
 def named(c,I):
     o={}
     if c==1:
-        P=[Q.fwd(np.array(H2[str(f)][h][0])[:,:2]-[900,0],f) for f in I[::4] if str(f) in H2 for h in "ABC"];o["K"]=P
+        P=[Q.fwd(np.array(v)[:,:2]-[900,0],f) for f in I[::4] if str(f) in H2 for h in "ABC" for v in H2[str(f)][h][:3] if len(v)>5];o["K"]=P
     if c==4:
         P=[]
         for f in(42713,42717,42721):
@@ -28,7 +28,12 @@ def clumps(H,c,I):
 CO=[(60,230,60),(255,150,40),(255,80,220),(230,230,40),(120,120,255),(40,160,160),(200,120,255),(120,255,190)]
 def paint(f,H,lab,N,lines=True):
     o=np.zeros((1080,960,3),np.uint8);o[:,:787]=cv2.cvtColor(np.clip((L.rd(f"f/{f}.png")-8)*1.45,0,255).astype(np.uint8),8)
-    if H is None:cv2.putText(o,"no tracking here: no lash lines",(20,1040),0,.9,(80,255,255),2);return o
+    if H is None:
+        r=L.versions(f);R={}
+        for v in (r[0] if r else []):
+            if v["ok"] and len(v["q"])>=18 and (v["root"] not in R or len(v["q"])>len(R[v["root"]])):R[v["root"]]=v["q"]
+        for q in R.values():cv2.polylines(o,[np.round(q*16).astype(np.int32)],False,(190,190,190),1,16,4)
+        cv2.putText(o,"fast lid move: lines from this frame only, clumps unknown",(20,1040),0,.75,(80,255,255),2);return o
     u=[l for l in dict.fromkeys(lab) if lab.count(l)>1];u.sort(key=lambda l:min(h["q"][:,0].mean() for h,t in zip(H,lab) if t==l));nm={i:k for k,v in N.items() for i in v}
     for i,(h,l) in enumerate(zip(H,lab)):
         col=(60,60,255) if nm.get(i)=="K" else (40,210,255) if nm.get(i)=="3+4" else CO[u.index(l)%8] if l in u else (190,190,190);w=2 if (i in nm or l in u) else 1
@@ -53,4 +58,4 @@ if __name__=="__main__":
             m=np.zeros((1080,787),np.uint8);[cv2.polylines(m,[np.round(Q.back(q,f)).astype(np.int32)],False,1,15) for h in W[f][0] for q in h["all"]];t=np.zeros_like(m);[cv2.polylines(t,[np.round(np.array(p)[:,:2]-[900,0]).astype(np.int32)],False,1,1) for l in H2[str(f)].values() for p in l];r.append(m[t>0].mean())
     print("clip 2 K/T lines within 7 px: %.0f %% (worst %.0f)"%(100*np.mean(r),100*min(r)))
     for c,f in L.V.L:cv2.imwrite(f"v/clumplines/{f}.png",paint(f,*W.get(f,(None,None,None))))
-    print("frames without lines",sum(f not in W for c,f in L.V.L));T=[cv2.imread(f"v/clumplines/{f}.png")[330:830,:787] for f in(42613,42620,42640,42648,42709,42721,42725,42730)];cv2.imwrite("nets/chk.png",np.vstack([np.hstack(T[i:i+2]) for i in(0,2,4,6)]))
+    print("frames without lines",sum(f not in W for c,f in L.V.L));T=[cv2.imread(f"v/clumplines/{f}.png")[330:830,:787] for f in(42613,42620,42640,42648,42627,42632,42735,42997)];cv2.imwrite("nets/chk.png",np.vstack([np.hstack(T[i:i+2]) for i in(0,2,4,6)]))

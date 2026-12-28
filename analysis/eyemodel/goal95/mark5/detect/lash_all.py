@@ -22,7 +22,7 @@ def stack(f,off):
         if CL.get(h)!=CL[f]:continue
         m=fld(f,h)
         if m is None:continue
-        for q,n in zip(o,("f","v/ucs","v/lashnet")):q.append(see(f,h,m,n))
+        for q,n in zip(o,("f","v/ucs","v/lashnet2")):q.append(see(f,h,m,n))
     return [np.mean(q,0) for q in o]+[len(o[0])] if o[0] else None
 LB={}
 def lidband(f):               # upper lid border of this frame, lower lid line of the clip
@@ -34,7 +34,7 @@ def lidband(f):               # upper lid border of this frame, lower lid line o
 def nrm(r,m):return np.clip(r/max(np.percentile(r[m],97),1e-3),0,1)
 def evidence(f,off):
     s=stack(f,off)
-    if s is None:s=[rd(f"f/{f}.png"),rd(f"v/ucs/{f}.png"),rd(f"v/lashnet/{f}.png"),1]
+    if s is None:s=[rd(f"f/{f}.png"),rd(f"v/ucs/{f}.png"),rd(f"v/lashnet2/{f}.png"),1]
     A,U,N,n=s;up,low=lidband(f);y=y_;gap=np.median((low-up)[350:]);lo=low-25 if gap>110 else np.maximum(low-25,up+330);zone=(y>up[None]-55)&(y<lo[None]);z=(((U>40)|(N>40))&zone).astype(np.uint8);k,L,S,_=cv2.connectedComponentsWithStats(cv2.dilate(z,np.ones((15,15))))
     if k<2:return None
     ok=np.zeros(k,bool);ok[1:]=S[1:,4]>1500;band=(cv2.dilate(ok[L].astype(np.uint8),np.ones((31,31)))>0)&zone;dk=(A<150)&~(cv2.dilate((A>215).astype(np.uint8),np.ones((9,9)))>0);m=band&dk
