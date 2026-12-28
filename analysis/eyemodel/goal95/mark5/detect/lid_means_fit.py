@@ -1,10 +1,16 @@
 # clean averages at several lid heights: lash lines redrawn on them; per lash one lamp + tip height + rise chosen on all lid heights but one, scored on the one left out; against slid / mirrored placements through the same search. rival: streak pattern glued to the lid. receiver = white of the eye (12 mm ball; gazes are mixed in the averages)
 import sys;sys.path.insert(0,"detect")
 import pickle,numpy as np,cv2,fan_eye as E,shadow_heights as SH;from subpix_real import ridgepath
-E.BALL[:]=np.array(E.G["T"][0])+[-2.78,0,0];M=pickle.load(open("detect/lid_means.pkl","rb"));V=pickle.load(open("detect/fan_data.pkl","rb"))[0];LD=pickle.load(open("detect/layer_data.pkl","rb"));good=pickle.load(open("clean/detect/fan_data.pkl","rb"))[0];FR=sorted(M,key=lambda f:M[f]["lid"][500]);n=len(FR);AX=np.array([-1.,0,0]);u=np.linspace(0,1,24);TIP=np.arange(1.5,8.01,.1);CD=[(l,r,t) for l in("near","far") for r in(1.,2.) for t in TIP]
+E.BALL[:]=np.array(E.G["T"][0])+[-2.78,0,0];M=pickle.load(open("detect/lid_means2.pkl","rb"));V=pickle.load(open("detect/fan_data.pkl","rb"))[0];LD=pickle.load(open("detect/layer_data.pkl","rb"));good=pickle.load(open("clean/detect/fan_data.pkl","rb"))[0];FR=sorted(M,key=lambda f:M[f]["lid"][500]);n=len(FR);AX=np.array([-1.,0,0]);u=np.linspace(0,1,24);TIP=np.arange(1.5,8.01,.1);CD=[(l,r,t) for l in("near","far") for r in(1.,2.) for t in TIP]
 D=[];OK=[];DS=[]
+def lashfree(f):   # below the lashes of this frame: clip 1's own lash mask without its iris cut (the iris is cut frame by frame in the averages)
+    lo=cv2.imread(f"v/lashnet2/{f}.png",0)[:,:787]>90;lo[760:]=False;l=LD[f]["lid"];yy=np.arange(1080)[:,None];band=lo&(yy>l[None]-20)&(yy<l[None]+260);last=np.array([np.flatnonzero(band[:,i])[-1] if band[:,i].any() else -1 for i in range(787)],float);last=np.where(last<0,l+20,last);
+    # only below the lowest lash of the column (envelope over 41 px), 12 px clear
+    env=cv2.dilate(last.astype(np.float32)[None],np.ones((1,41)))[0];return (yy>env[None]+12)[::2,::2]&(cv2.dilate(band.astype(np.uint8),np.ones((13,13)))[::2,::2]==0)
+
 for f in FR:
-    A=np.nan_to_num(M[f]["mean"],nan=100).astype(np.float32);g=np.log(A+4);d=100*(cv2.GaussianBlur(g,(0,0),16)-cv2.GaussianBlur(g,(0,0),2));d=np.clip(d,-15,15);ok=LD[f]["ok"];D.append(d[::2,::2]);OK.append(ok)
+    A=M[f]["mean"].astype(np.float32);bad=~np.isfinite(A);w=(~bad).astype(np.float32);g=np.where(bad,0,np.log(np.nan_to_num(A)+4)).astype(np.float32);B=lambda s:cv2.GaussianBlur(g,(0,0),s)/np.maximum(cv2.GaussianBlur(w,(0,0),s),.05)
+    d=np.clip(np.where(bad,0,100*(B(16)-B(2))),-15,15).astype(np.float32);ok=lashfree(f)&(cv2.dilate(bad.astype(np.uint8),np.ones((25,25)))[::2,::2]==0);D.append(d[::2,::2]);ok&=(np.mgrid[:540,:394][0]*2>LD[f]['lid'][::2][None]+40)&(np.mgrid[:540,:394][0]*2<760)&(np.mgrid[:540,:394][0]*2<LD[f]['lid'][::2][None]+330);OK.append(ok)
 P={}
 for k in V:
     if k not in good:continue

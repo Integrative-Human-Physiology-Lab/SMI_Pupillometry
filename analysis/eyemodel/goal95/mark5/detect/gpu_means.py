@@ -37,6 +37,8 @@ def places(q):
 if __name__=="__main__":
     p=L.P["50006:14"][2];h=1.36+1.44*np.linspace(0,1,24);a=SH.cast(E.lift(p,h),np.array(E.G["L"]["far"],float),L.AX);b=cast(lift(T(p),T(h)),LP["far"]).cpu().numpy();print("GPU against old geometry: max difference %.4f px"%abs(a-b).max());t=time.time();O=[];nm=("near","far","both")
     dec=lambda j:(nm[int(j)//nc],round(float(TIP[int(j)%nc%len(TIP)]),2),int(RI[int(j)%nc//len(TIP)]))
+    # lash 14 also drawn out to its visible end (same slope of height): tip = height at the END of the old line kept as unknown
+    import os
     for k,q in L.P.items():
         A=T(places(q));Z=[score(x) for x in torch.split(A,24)];S,N=(torch.cat([z[i] for z in Z]) for i in(0,1));v,ch=loo(S,N);r=[]
         for only in(None,0,1,2):v1,_=loo(S,N,only);v1=v1.cpu().numpy();w=v1[1:][np.isfinite(v1[1:])];r.append((float(v1[0]),(1+(w>=v1[0]).sum())/(1+len(w)) if np.isfinite(v1[0]) and len(w)>200 else 1.,len(w)))
