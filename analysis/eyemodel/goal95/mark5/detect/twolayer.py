@@ -1,52 +1,35 @@
-# two layers, no lash tracing: log image = eye layer (moves with the iris spots) + dark layer (moves k * lash shift). Hold out one frame, predict it.
-# held-out frame uses only its iris-spot shift and the shift of the LASHES ABOVE; it is scored on the white of the eye below the lash line.
+# dark pattern on the clear white = layer fixed on the eye + layer that moves with the lid (fraction gx, gy of the lid's movement). Learnt on some frames, tested on a left-out block of frames. No lashes used
 import sys;sys.path[:0]=["detect","."]
-from feat import *
-from scipy.sparse import coo_matrix,vstack,identity
-from scipy.sparse.linalg import lsmr
-n=lambda f:(lambda a:a-cv2.GaussianBlur(a,(0,0),25))(cv2.GaussianBlur(np.minimum(im(42608+f),150).astype(np.float32),(0,0),2))
-def tr(f0,f,b,m=60):
-    x,y,w,h=b;a=n(f);X0=max(0,x-m);Y0=max(0,y-m);r=cv2.matchTemplate(a[Y0:y+h+m,X0:x+w+m],n(f0)[y:y+h,x:x+w],cv2.TM_CCOEFF_NORMED);_,s,_,p=cv2.minMaxLoc(r);return np.array([p[0]+X0-x,p[1]+Y0-y],float)
-G={"13-17":dict(fr=[13,14,15,16,17],iris=(81,594,65,50),lash=(277,356,130,75),roi=(280,430,300,190)),"8-11":dict(fr=[8,9,10,11],iris=(115,650,65,50),lash=(290,440,130,75),roi=(290,530,300,170))}
-st=2
-for g,q in G.items():
-    fr=q["fr"];f0=11 if 11 in fr else 13;eye={f:tr(f0,f,q["iris"]) for f in fr};lid={f:tr(f0,f,q["lash"]) for f in fr};x0,y0,w,h=q["roi"]
-    gx,gy=np.meshgrid(np.arange(x0,x0+w,st),np.arange(y0,y0+h,st));P=np.c_[gx.ravel(),gy.ravel()].astype(float);pad=80;W=(w+2*pad)//st;H=(h+2*pad)//st;N=W*H
-    L={}
-    for f in fr:
-        a=cv2.GaussianBlur(im(42608+f).astype(np.float32),(0,0),1.5);v=a[gy,gx].ravel();lash=cv2.imread(f"v/lashnet/{42608+f}.png",0)[gy,gx];hot=cv2.dilate((a>165).astype(np.uint8),np.ones((9,9)))[gy,gx]
-        # below the lash line: from the lowest lash pixel of each column downwards
-        ok=np.zeros(gx.shape,bool)
-        for c in range(gx.shape[1]):
-            i=np.where(lash[:,c]>110)[0];ok[(i.max()+4 if len(i) else 0):,c]=True
-        L[f]=(np.log(np.maximum(v,5)),(ok&(hot==0)).ravel())
-    def interp(shift,off):
-        u=(P-shift-[x0-pad,y0-pad])/st;i=np.floor(u).astype(int);t=u-i;r=np.arange(len(P));R=[];C=[];V=[]
-        for dx in(0,1):
-            for dy in(0,1):R.append(r);C.append(np.clip(i[:,1]+dy,0,H-1)*W+np.clip(i[:,0]+dx,0,W-1)+off);V.append((t[:,0] if dx else 1-t[:,0])*(t[:,1] if dy else 1-t[:,1]))
-        return coo_matrix((np.concatenate(V),(np.concatenate(R),np.concatenate(C))),shape=(len(P),2*N)).tocsr()
-    I=np.arange(N).reshape(H,W);D=[]
-    for off,w_ in((0,.12),(N,.12)):
-        for a,b in((I[:,1:],I[:,:-1]),(I[1:],I[:-1])):
-            m=a.size;D.append(w_*coo_matrix((np.r_[np.ones(m),-np.ones(m)],(np.r_[np.arange(m),np.arange(m)],np.r_[a.ravel()+off,b.ravel()+off])),shape=(m,2*N)).tocsr())
-    D.append(.05*coo_matrix((np.ones(N),(np.arange(N),np.arange(N)+N)),shape=(N,2*N)).tocsr());DD=vstack(D)
-    def fit(tr_,k,two=True):
-        A=[];b=[]
-        for f in tr_:
-            y,ok=L[f];M=interp(eye[f],0)+(interp(k*lid[f],N) if two else 0*interp(eye[f],0));A.append(M[ok]);b.append(y[ok]-4.6)
-        return lsmr(vstack(A+[DD]),np.concatenate(b+[np.zeros(DD.shape[0])]),maxiter=250)[0]
-    def err(z,f,k,two=True):
-        y,ok=L[f];M=interp(eye[f],0)+(interp(k*lid[f],N) if two else 0*interp(eye[f],0));return M@z+4.6,y,ok
-    print("\n",g,"eye",{f:eye[f].tolist() for f in fr},"lashes",{f:lid[f].tolist() for f in fr});K=(0.,.4,.6,.8,1.,1.2);S={}
-    for f in fr:
-        t=[x for x in fr if x!=f];o={}
-        for k in K:p,y,ok=err(fit(t,k),f,k);o[k]=100*np.abs(p-y)[ok].mean()
-        p,y,ok=err(fit(t,1,False),f,1,False);one=100*np.abs(p-y)[ok].mean()
-        cp=[]
-        for ref in(eye,lid):
-            c_=[]
-            for t_ in t:
-                a=np.log(np.maximum(cv2.GaussianBlur(im(42608+t_).astype(np.float32),(0,0),1.5),5));d=ref[f]-ref[t_];v=cv2.remap(a,(gx-d[0]).astype(np.float32),(gy-d[1]).astype(np.float32),1).ravel();c_.append(100*np.abs(v-y)[ok].mean())
-            cp.append(min(c_))
-        S[f]=[one]+[o[k] for k in K]+cp;print("hold out",f,"n",int(ok.sum()),"err %%: eye layer only %.2f | two layers k=%s: %s | best copied frame, moved with eye %.2f, with lashes %.2f"%(one,K,np.round([o[k] for k in K],2).tolist(),*cp),flush=True)
-    print(" mean",np.mean(list(S.values()),0).round(2).tolist())
+from layer import *
+import layer,lash_all as L
+def lidmove(a):
+    f0,f=a
+    if f==f0:return f,(0.,0.)
+    m=L.fld(f0,f)
+    if m is None:return f,None
+    d=layer.Dt[f0];x,y=np.clip(d["xy"].astype(int),0,[786,1079]).T;return f,(float(np.nanmedian(m[0][y,x]-L.x_[y,x])),float(np.nanmedian(m[1][y,x]-L.y_[y,x])))
+def sh(a,dx,dy):return cv2.warpAffine(a,np.float32([[1,0,dx/2],[0,1,dy/2]]),(394,540),flags=1)
+def solve(D,K,E,M,it=8,use=(1,1),lam=1.5):
+    B=np.zeros((540,394),np.float32);S=B.copy()
+    for _ in range(it if all(use) else 1):
+        if use[0]:n=sum(sh((D[i]-sh(S,*M[i]))*K[i],-E[i][0],-E[i][1]) for i in range(len(D)));w=sum(sh(K[i],-E[i][0],-E[i][1]) for i in range(len(D)));B=n/(w+lam)
+        if use[1]:n=sum(sh((D[i]-sh(B,*E[i]))*K[i],-M[i][0],-M[i][1]) for i in range(len(D)));w=sum(sh(K[i],-M[i][0],-M[i][1]) for i in range(len(D)));S=n/(w+lam)
+    return B,S
+def r2(D,K,P):e=sum((((d-p)**2)*k).sum() for d,k,p in zip(D,K,P));return 1-e/sum(((d**2)*k).sum() for d,k in zip(D,K))
+def clip(c):
+    ini();fr=[f for f in layer.Dt if CL[f]==c];f0=fr[len(fr)//2];U=dict(lidmove((f0,f)) for f in fr);fr=[f for f in fr if U[f] is not None];p=np.array([ZP[f] for f in fr],float);p0=np.nanmedian(p,0) if np.isfinite(p).any() else np.zeros(2);E=np.where(np.isfinite(p),p-p0,0);U=np.array([U[f] for f in fr]);U=U-np.median(U,0);D=[layer.Dt[f]["D"].astype(np.float32) for f in fr];K=[cv2.erode(layer.Dt[f]["ok"].astype(np.uint8),np.ones((5,5))).astype(np.float32) for f in fr];n=len(fr);bl=np.arange(n)*4//n;out=dict(c=c,n=n,U=U,E=E,fr=fr,p0=p0);T=lambda X,i:[X[j] for j in i]
+    def test(M,use,k):
+        a,b=np.flatnonzero(bl!=k),np.flatnonzero(bl==k);B,S=solve(T(D,a),T(K,a),E[a],M[a],use=use);return r2(T(D,b),T(K,b),[sh(B,*E[i])+sh(S,*M[i]) for i in b])
+    GX,GY=(-.5,0,.5,1,1.5),(-.5,0,.5,1,1.5,2);R={};R["eye only"]=[test(U,(1,0),k) for k in range(4)]
+    for gx in GX:
+        for gy in GY:M=U*[gx,gy];R[gx,gy]=[test(M,(1,1),k) for k in range(4)];R["lid only",gx,gy]=[test(M,(0,1),k) for k in range(4)]
+    rng=np.random.default_rng(0);R["nulls"]=[[test(U[rng.permutation(n)]*[g[0],g[1]],(1,1),k) for k in range(4)] for g in ((1,1),(1,1),(1,.5),(.5,1),(.5,.5))];out["R"]=R;return out
+if __name__=="__main__":
+    t=time.time()
+    with Pool(3) as P:O=P.map(clip,range(5),chunksize=1)
+    pickle.dump(O,open("detect/twolayer.pkl","wb"));print("%.0f s; numbers = share of the dark pattern explained on left-out blocks"%(time.time()-t))
+    for o in O:
+        R=o["R"];g=[k for k in R if isinstance(k,tuple) and len(k)==2];m={k:np.mean(R[k]) for k in g};b=max(m,key=m.get);l=[k for k in R if k[0]=="lid only"];lm={k:np.mean(R[k]) for k in l};lb=max(lm,key=lm.get)
+        # choose the fraction on 3 blocks' own tests, report the 4th
+        hon=[R[max(g,key=lambda k:np.mean(np.delete(R[k],q)))][q] for q in range(4)]
+        print("clip",o["c"]+1,"n",o["n"],"lid moves x %.0f y %.0f px (5-95%%), eye x %.0f y %.0f"%(*np.ptp(np.percentile(o["U"],[5,95],0),0),*np.ptp(np.percentile(o["E"],[5,95],0),0)),"| eye only %.3f"%np.mean(R["eye only"]),"| both, best (gx,gy)",b,"%.3f"%m[b],"(fraction chosen on other blocks %.3f)"%np.mean(hon),"| lid only",lb[1:],"%.3f"%lm[lb],"| wrong lid moves",np.round(np.mean(R["nulls"],1),3).tolist(),"| per block eye",np.round(R["eye only"],2).tolist(),"both",np.round(R[b],2).tolist())
