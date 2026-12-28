@@ -24,6 +24,13 @@ def clumps(H,c,I):
     N={}
     for k,P in named(c,I).items():
         P=np.vstack(P);on=[i for i,h in enumerate(H) if (D(low(h["q"]),P).min(1)<9).mean()>.6];N[k]=on
+    if c==4 and "K" in N:          # Valentin 2026-12-28: K and the trident only cross in the picture, never join (they move 9-13 px apart in the blink). Trident = the long lines of trident5.json
+        T5=json.load(open("detect/trident5.json"));TP=np.vstack([Q.fwd(np.array(q)-[900,0],f) for f in I[8:24:5] for q in T5[str(f)].values()]);N["T"]=[i for i,h in enumerate(H) if i not in N["K"] and (D(h["q"],TP).min(1)<7).mean()>.7]
+        KP=np.vstack([Q.fwd(np.array(g["p"])-[900,0],f) for f in(42713,42717,42721) for g in json.load(open(f"_test/k_{f}.json"))["g"]])
+        for i,h in enumerate(H):
+            if i in N["T"]:continue
+            on=lambda q:(D(q,TP).min(1)<6)&(D(q,KP).min(1)>8);h["all"]=[q for q in h["all"] if on(q).sum()*2<25] or [min(h["all"],key=lambda q:on(q).sum())];h["q"]=max(h["all"],key=len)
+            if i not in N["K"] and (D(h["q"],KP).min(1)<9).mean()>.6 and h["q"][:,0].mean()>550:N["K"].append(i)
     return lab,N
 CO=[(60,230,60),(255,150,40),(255,80,220),(230,230,40),(120,120,255),(40,160,160),(200,120,255),(120,255,190)]
 def paint(f,H,lab,N,lines=True):
@@ -36,10 +43,10 @@ def paint(f,H,lab,N,lines=True):
         cv2.putText(o,"fast lid move: lines from this frame only, clumps unknown",(20,1040),0,.75,(80,255,255),2);return o
     u=[l for l in dict.fromkeys(lab) if lab.count(l)>1];u.sort(key=lambda l:min(h["q"][:,0].mean() for h,t in zip(H,lab) if t==l));nm={i:k for k,v in N.items() for i in v}
     for i,(h,l) in enumerate(zip(H,lab)):
-        col=(60,60,255) if nm.get(i)=="K" else (40,210,255) if nm.get(i)=="3+4" else CO[u.index(l)%8] if l in u else (190,190,190);w=2 if (i in nm or l in u) else 1
+        col=(60,60,255) if nm.get(i)=="K" else (40,210,255) if nm.get(i)=="3+4" else (217,122,255) if nm.get(i)=="T" else CO[u.index(l)%8] if l in u else (190,190,190);w=2 if (i in nm or l in u) else 1
         for q in h["all"]:p=Q.back(q,f);p=p[(p[:,0]<786)&(p[:,0]>=0)];len(p)>2 and cv2.polylines(o,[np.round(p*16).astype(np.int32)],False,col,w,16,4)
     for k,v in N.items():
-        if v:e=np.mean([Q.back(H[i]["q"],f)[-1] for i in v],0);cv2.putText(o,k,(int(e[0]),int(e[1])+34),0,.9,(60,60,255) if k=="K" else (40,210,255),2,16)
+        if v:e=np.mean([Q.back(H[i]["q"],f)[-1] for i in v],0);cv2.putText(o,k,(int(e[0]),int(e[1])+34),0,.9,(60,60,255) if k=="K" else (217,122,255) if k=="T" else (40,210,255),2,16)
     return o
 if __name__=="__main__":
     from sd_label2 import lines,FR
