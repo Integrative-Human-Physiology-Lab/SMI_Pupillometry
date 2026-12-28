@@ -1,23 +1,18 @@
-# stand-alone page: the seven-lash group in 3D on the eye, drag to turn, slider for the frame
-import sys;sys.path[:0]=["detect","."]
-import io,contextlib
-with contextlib.redirect_stdout(io.StringIO()):
-    from open3d import *
-MD=json.load(open("detect/arc_models.json"));O_={}
-Mall=json.load(open("detect/open3d.json"))["M"]
-Y0,_=lift(np.array([[400.,500.]]),np.array([0.]));Y1,_=lift(np.array([[400.,500.]]),np.array([3.]));vd=(Y1-Y0)[0];vd/=np.linalg.norm(vd)
-for nm,(X,M) in MD.items():
-    M={int(k):np.array(v) for k,v in M.items()};M[11]=np.zeros(6);O_[nm]={f:{a:((Ro.from_rotvec(M[f][:3]).apply(np.array(x)-T)+M[f][3:])[::1]*[-1,1,-1]).round(3).tolist() for a,x in X.items()} for f in sorted(M)}
-S=json.load(open("detect/stripes2.json"));sh={}
-for f in(5,8,11,13,15,17,40):sh[f]={k:((lift(rs(np.array(v[str(f)],float),12),np.zeros(12))[0]-T)*[-1,1,-1]).round(3).tolist() for k,v in S.items() if str(f) in v}
-D=dict(m=O_,s=sh)
-open("group3d.html","w",encoding="utf8").write("""<!doctype html><meta charset=utf8><title>Clip 2 group in 3D</title><style>body{margin:0;background:#15171c;color:#eee;font:16px system-ui}#t{position:absolute;left:16px;top:12px;max-width:640px}label{margin-right:18px}button{font:inherit;margin-right:6px}canvas{display:block}</style><div id=t><b>Clip 2, your group in 3D</b> &nbsp;<span id=n></span><br>Drag to turn, wheel to zoom.<br><label>Frame <input id=f type=range min=0 max=6 value=1></label><button id=c>Camera view</button><button id=d>From the side</button><button id=u>From above</button><br><label><input id=w type=checkbox> second possible shape (heights differ)</label><br><small>Yellow: lashes, thick end = tip. Blue: shadow stripes S1 to S4 on the eye. Each lash is one smooth bend. Grid = the eye. Lash 72 is still wrong: it curls back.</small></div><canvas id=v></canvas><script>
-const D="""+json.dumps(D)+""",C=v.getContext('2d'),K=Object.keys(D.m),F=Object.keys(D.m[K[0]]);let a=0,b=0,z=55,g=null;const cen=[9,.3,9];
-function P(p){let x=p[0]-cen[0],y=p[1]-cen[1],q=p[2]-cen[2],X=x*Math.cos(a)-q*Math.sin(a),Z=x*Math.sin(a)+q*Math.cos(a),Y=y*Math.cos(b)+Z*Math.sin(b);return[v.width/2+X*z,v.height/2+40-Y*z,-y*Math.sin(b)+Z*Math.cos(b)]}
-function L(q,c,w0,w1){for(let i=1;i<q.length;i++){const A=P(q[i-1]),B=P(q[i]);C.beginPath();C.strokeStyle=c;C.lineWidth=w0+(w1-w0)*i/q.length;C.moveTo(A[0],A[1]);C.lineTo(B[0],B[1]);C.stroke()}}
-function dr(){v.width=innerWidth;v.height=innerHeight;const f=F[+document.getElementById('f').value];n.textContent='frame '+f;C.lineCap='round';
-for(let i=-80;i<=80;i+=10){let r=[],t=[];for(let j=-90;j<=90;j+=5){const e=i*Math.PI/180,h=j*Math.PI/180;r.push([12*Math.cos(e)*Math.sin(h),12*Math.sin(e),12*Math.cos(e)*Math.cos(h)]);t.push([12*Math.cos(h)*Math.sin(e),12*Math.sin(h),12*Math.cos(h)*Math.cos(e)])}L(r,'#3a4250',1,1);L(t,'#3a4250',1,1)}
-const m=D.m[K[w.checked?1:0]][f];for(const k in D.s[f]){L(D.s[f][k],'#6aa5ff',4,4);const p=P(D.s[f][k][11]);C.fillStyle='#9cc4ff';C.font='15px system-ui';C.fillText(k,p[0]+4,p[1]+14)}
-for(const k in m){L(m[k],'#ffd84a',2,7);const p=P(m[k][0]);C.fillStyle='#ffe99a';C.fillText(k,p[0]-8,p[1]-8)}}
-v.onpointerdown=e=>{g=[e.clientX,e.clientY,a,b];v.setPointerCapture(e.pointerId)};v.onpointermove=e=>{if(g){a=g[2]+(e.clientX-g[0])/200;b=g[3]+(e.clientY-g[1])/200;dr()}};v.onpointerup=()=>g=null;v.onwheel=e=>{e.preventDefault();z*=e.deltaY<0?1.1:.9;dr()};
-document.getElementById('f').oninput=w.onchange=onresize=dr;c.onclick=()=>{a=b=0;dr()};d.onclick=()=>{a=1.3;b=0;dr()};u.onclick=()=>{a=0;b=1.4;dr()};dr()</script>""")
+# 3D view of the lash-following clump fit in the rig geometry (camera, lamps, ball 12.8): real picture draped on eye and lid, clumps at fitted heights, shadows of both lamps, light rays, 4 solutions, shadow removal. solution s = fit s of 4, each without 2 lid heights
+import sys,os,base64,json;sys.path.insert(0,"detect");os.environ["ROOT"]="1";sys.argv=["x","8","32","150"]
+s=open("detect/clump_opt_root.py").read();exec(s[:s.index("t=time.time();r=fit(")])
+LB,G,r=pickle.load(open("detect/clump_opt_8root.pkl","rb"));PAR=[T(p)[None] for p in r[3]];DA=setup(0,0);AXS=np.stack([-E.RT,E.UP,-E.FW]).astype(np.float32);tv=lambda X:np.asarray(X.detach().cpu().numpy()@AXS.T,np.float32)
+b64=lambda a:base64.b64encode(np.ascontiguousarray(a).tobytes()).decode();OUT=[];st=4;gy,gx=np.mgrid[0:1080:st,0:787:st];hh_,ww_=gy.shape;rng=np.random.default_rng(0)
+for i in use:
+    m=L.M[L.FR[i]]["mean"].astype(np.float32);sm=cv2.GaussianBlur(np.nan_to_num(m),(0,0),1.2);g=sm[::st,::st];bad=~np.isfinite(m[::st,::st]);l=np.interp(gx[0],np.arange(787),L.lid[i]);ab=(gy<l[None]);h=np.where(ab,1.36+np.clip((l[None]-gy)*MM,0,3)*.12,0.);bad|=(gy<l[None]-190)|(gy>l[None]+330)
+    ey=(~bad)&(gy>l[None]+60);lo,hi=np.percentile(g[ey],[1,99.5]);cs=lambda q:((q-lo+.25*(hi-lo))/(1.35*(hi-lo))*255).clip(0,255).astype(np.uint8);P=T(np.stack([gx,gy],-1).reshape(-1,2));V=tv(lift(P,T(h.reshape(-1))));d=blur(T(np.nan_to_num(L.D[i]).astype(np.float32))[None,None],1.)[0,0,::2,::2][MK[i]];nm=float((d-d.mean()).norm());o=dict(frame=int(L.FR[i]),v=b64(V),g=b64(cs(g)),bad=b64(bad.astype(np.uint8)),sol=[]);J4=[]
+    p,dd,w,gr,sd=DA[i]
+    k=torch.as_tensor(np.sort(rng.choice(len(p),min(2600,len(p)),replace=False)),device=dv)
+    for q,par in enumerate(PAR):
+        J=model(par,DA,[i])[0,0];J4.append(J.cpu().numpy()*nm);a=par[0];hq=(1.36+a[gr,0]*dd+a[gr,1]*dd**2+a[gr,2]*sd+dd*float(np.sin(np.radians(4.7*z[i])))).clamp(.1,9.);X=lift(p,hq);S=[]
+        for lp in("near","far"):c=cast(X,LP[lp])+hq[:,None]*a[gr][:,3:5]*57.4*.1;S.append(tv(lift(c,torch.full((len(c),),.12,device=dv)))[k.cpu().numpy()])
+        clean=g*np.exp(cv2.resize(J4[-1].astype(np.float32),(ww_,hh_))/100.);sh=cv2.resize(J4[-1].astype(np.float32),(ww_,hh_));e=float(expl(par,DA,[i])[0,0]);o["sol"].append(dict(x=b64(tv(X)[k.cpu().numpy()]),n=b64(S[0]),f=b64(S[1]),c=b64(cs(clean)),unseen=i in FOLD[q],share=round(e,3)))
+    o["cl"]=b64((gr[k].cpu().numpy()).astype(np.uint8));J4=np.stack(J4);mk=MK[i].cpu().numpy();cc=np.corrcoef(J4[:,mk]);o["agree"]=round(float(cc[np.triu_indices(4,1)].mean()),2);OUT.append(o);print(L.FR[i],"share explained per solution",[x["share"] for x in o["sol"]],"the four predicted shadow patterns agree r %.2f"%o["agree"],flush=True)
+cp=tv((POS-C)[None])[0];H=dict(W=ww_,H=hh_,cam=cp.tolist(),near=tv(LP["near"][None])[0].tolist(),far=tv(LP["far"][None])[0].tolist(),gaze=(np.asarray(L.AX,float).reshape(-1,3)[0]@AXS.T).tolist(),lids=OUT)
+print("lamps",H["near"],H["far"],"camera",H["cam"],"heights solution 1, clump mean mm",[round(float(1.36+PAR[0][0,q,0]*2),1) for q in range(G)])
+tp=open("detect/view3d_template.html",encoding="utf8").read();open("nets/view3d.html","w",encoding="utf8").write(tp.replace("/*DATA*/",json.dumps(H)))
