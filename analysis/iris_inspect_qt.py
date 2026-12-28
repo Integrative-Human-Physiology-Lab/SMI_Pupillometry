@@ -598,6 +598,9 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
         gb_=np.clip(np.round(_undo(gray,illum,model_ambient,model_undo_below)),0,255).astype(np.uint8)
     def _bound(method):
         """Boundary points by one method -> (pts, weak-edge mask, clean flag) or None."""
+        if method=="shadow-proof":                  # local half level per ray (edge_shadow_proof.py)
+            import edge_shadow_proof as _SP
+            return (*_SP.edge(gb_,cx,cy,ax[0]/2.0,ax[1]/2.0,np.radians(ang),glint_th=glint_th),True)
         if method in ("gradient","log-gradient"):   # edge-based boundary (no brightness threshold)
             p_,g_=grad_edge_boundary(gb_,cx,cy,ax[0]/2.0,ax[1]/2.0,np.radians(ang),glint_th=glint_th,win=int(grad_win),
                                      min_grad=grad_min,log=(method=="log-gradient"))
@@ -714,7 +717,7 @@ def analyze(gray, det, dark_off, glint_th, glare_pad=3, lid_mode="edge", reject_
         import edge_reliability as _ER
         B2_=_bound("intensity" if boundary=="gradient" else "gradient"); a2_=None
         if B2_ is not None: a2_=dict(pts=B2_[0],miss=_occluded(B2_[0],B2_[1]))
-        ex_=_ER.expected_px(raw,dict(pts=pts,miss=miss,cx=cx,cy=cy,up=up,alt=a2_),lid_eval)
+        ex_=_ER.expected_px(raw,dict(pts=pts,miss=miss,cx=cx,cy=cy,up=up,alt=a2_,method=boundary),lid_eval)
         if ex_ is not None:
             o['rel_drop']=(ex_>float(rel_max))&~miss; miss=miss|o['rel_drop']
             t_=(np.degrees(np.arctan2(pts[:,1]-cy,pts[:,0]-cx))%360).astype(int)%360; o['_rel_bins']=np.zeros(360,bool); o['_rel_bins'][t_[o['rel_drop']]]=True
@@ -946,6 +949,9 @@ class Main(W.QMainWindow):
         # 3 · BOUNDARY: how the pupil edge points are found (each method has its own parameters)
         g3=section("3 · BOUNDARY"); f3=W.QFormLayout(g3)
         self.cbBound=W.QComboBox(); self.cbBound.addItems(["gradient","intensity","log-gradient"]); self.cbBound.setCurrentText("gradient"); self.cbBound.currentTextChanged.connect(self.redraw)
+        self.cbProof=W.QCheckBox("shadow-proof edge (green = shadow-proof, orange = normal gradient edge)"); self.cbProof.setChecked(False); self.cbProof.stateChanged.connect(self.redraw)
+        self.cbProof.setToolTip("Edge = half way between pupil and iris brightness AT EACH ANGLE, so a lid / lash shadow moves it less.\nChanges the measures; the picture itself is not changed.")
+        self._add(f3,None,self.cbProof)
         self._add(f3,"method",self.cbBound)        # hidden (2026-12-20): BOTH methods are always measured and shown
         self.slWin,self.lblWin=self._srow(f3,"gradient (green): search ± px",5,80,28)
         self.slMinG,self.lblMinG=self._srow(f3,"gradient (green): min edge strength",1,100,15,lambda v:"%.1f"%(v/10.0))
@@ -1273,10 +1279,11 @@ class Main(W.QMainWindow):
         self.slBlinkPad.blockSignals(True); self.slBlinkPad.setValue(int(pa.get("blink_margin",2))); self.lblBlinkPad.setText(str(self.slBlinkPad.value())); self.slBlinkPad.blockSignals(False)
         if (pa.get("blink_source","calib")=="new")!=self.cbNewBlinks.isChecked():   # changed: re-apply (no-op without a calibration)
             self.cbNewBlinks.blockSignals(True); self.cbNewBlinks.setChecked(pa.get("blink_source","calib")=="new"); self.cbNewBlinks.blockSignals(False); self._applyBlinkSource()
-        for w_ in (self.cbRel,self.cbRelDrop,self.slRel): w_.blockSignals(True)
+        for w_ in (self.cbRel,self.cbRelDrop,self.slRel,self.cbProof): w_.blockSignals(True)
+        self.cbProof.setChecked(bool(pa.get("shadow_proof_edge",False)))
         self.cbRel.setChecked(bool(pa.get("show_reliability",True))); self.cbRelDrop.setChecked(bool(pa.get("reliability_drop",False)))
         if "reliability_max_px" in pa: self.slRel.setValue(int(round(pa["reliability_max_px"]*10))); self.lblRelT.setText("%.1f px"%pa["reliability_max_px"])
-        for w_ in (self.cbRel,self.cbRelDrop,self.slRel): w_.blockSignals(False)
+        for w_ in (self.cbRel,self.cbRelDrop,self.slRel,self.cbProof): w_.blockSignals(False)
         self.cbShowAlt.setChecked(pa.get("show_other_boundary",True)); self.cbShowCtrs.setChecked(pa.get("show_centers",False))
         self.cbHeVer.setCurrentIndex(1 if str(pa.get("he_filter","2008")).startswith("2009") else 0)
         self.cbLimb.setChecked(pa.get("detect_limbus",True)); self.cbShowLimb.setChecked(pa.get("show_limbus",True))
@@ -1420,7 +1427,7 @@ class Main(W.QMainWindow):
             if on is not None and on*self.fps<=f<=(off if off is not None else 1e9)*self.fps: S[r,0]=(255,200,0)
             bk=self._blinkAt(int(f)); S[r,1]={0:(34,34,34),1:(255,150,20),2:(220,40,40),3:(250,200,200)}[bk]
         img[head:head+hh,gap:gap+strip]=cv2.resize(S,(strip,hh),interpolation=cv2.INTER_NEAREST)
-        for k,name in enumerate(("gradient","intensity")):
+        for k,name in enumerate(("shadow-proof","gradient") if self.cbProof.isChecked() else ("gradient","intensity")):
             A=np.full((N,NANG,3),48,np.uint8); A[fr<0]=18
             for r,f in enumerate(fr):
                 d=self._wf.get(int(f))
@@ -1543,7 +1550,7 @@ class Main(W.QMainWindow):
         return dict(dark_off=self.slDark.value(),glint_th=self.slGl.value(),glare_pad=self.slGlare.value(),
                     lid_mode=self._mode(),reject_pct=self.slRej.value(),flatten=self.cbFlat.isChecked(),
                     flat_strength=self.slFlat.value()/100.0,manual_up=self._lidFor(g),flat_scope=scope,
-                    conf_thr=self.slConf.value(),depth_scale=self.slDepth.value(),boundary=self.cbBound.currentText(),
+                    conf_thr=self.slConf.value(),depth_scale=self.slDepth.value(),boundary="shadow-proof" if self.cbProof.isChecked() else self.cbBound.currentText(),
                     track_manual=False,track_base=0.0,      # lid tracking is done here (_lidFor), not by slit_fit
                     grad_win=self.slWin.value(),grad_min=self.slMinG.value()/10.0,
                     limbus=self.cbLimb.isChecked(),he_shape=self._heShape(),
@@ -2346,9 +2353,9 @@ class Main(W.QMainWindow):
                     if 0<=y<vis.shape[0]: cv2.circle(vis,(x,y),1,(255,0,255),-1)
             q="" if a.get('clean',True) else "   [low quality]"
             al_=a.get('alt') or {}; f_=lambda v: "%.1f"%v if v is not None and np.isfinite(v) else "--"
-            self.lblNC.setText("non-circularity: gradient %s %% | intensity %s %%%s"%(f_(a['nc']),f_(al_.get('nc')),q))
+            self.lblNC.setText("non-circularity: %s %s %% | %s %s %%%s"%(a['method'],f_(a['nc']),al_.get('method','intensity'),f_(al_.get('nc')),q))
             self.lblDia.setText("diameter: %s px"%("%.0f"%a['dia'] if np.isfinite(a['dia']) else "--"))
-            self.lblCov.setText("coverage: gradient %.0f %% | intensity %s %%  (red=missing)"%(a['cov'],"%.0f"%al_['cov'] if al_.get('cov') is not None else "--"))
+            self.lblCov.setText("coverage: %s %.0f %% | %s %s %%  (red=missing)"%(a['method'],a['cov'],al_.get('method','intensity'),"%.0f"%al_['cov'] if al_.get('cov') is not None else "--"))
             self.lblHi.setText("high-confidence: %.0f %%  (white ring = low)"%a.get('hiconf',0))
             L=a.get('limbus')
             self.lblLimb.setText("limbus: R %.0f px  (iris/pupil %.2f)  %s"%(L['R'],L['R']/a['Rr'],"CALIBRATED (pooled + eye track)" if L.get('calibrated') else "per-frame fit (no calibration here)") if L is not None else
@@ -2627,6 +2634,7 @@ class Main(W.QMainWindow):
     def _paramsDict(self):
         """EVERY GUI setting (analysis + display + manual lid) as one dict: live sync, the per-clip record, restore."""
         rel_={"reliability_drop":True,"reliability_max_px":self.slRel.value()/10.0} if self.cbRelDrop.isChecked() else {}   # only written when ON: old records stay equal
+        if self.cbProof.isChecked(): rel_["shadow_proof_edge"]=True
         return {**self._modelParams(),**rel_,"show_reliability":self.cbRel.isChecked(),"dark_offset":self.slDark.value(),"glint_thresh":self.slGl.value(),"glare_mask_px":self.slGlare.value(),"defect_mask_px":self.slDefect.value(),
                       "eyelid_mode":self._mode(),"shadow_reject_pct":self.slRej.value(),
                       "flatten":self.cbFlat.isChecked(),"flatten_strength_pct":self.slFlat.value(),"flatten_scope":self.cbScope.currentText(),

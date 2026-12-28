@@ -21,15 +21,16 @@ def basis(X, which=None):
     if which == "gap": f = f[:, :2]
     if which == "contrast": return np.c_[np.ones(len(X)), X[:, 6] / 50, (X[:, 6] / 50) ** 2]
     n = f.shape[1]; return np.c_[np.ones(len(f)), f, np.stack([f[:, i] * f[:, j] for i in range(n) for j in range(i, n)], 1)]
-_M = None
+_M = {}
+MODELS = {"gradient": MODEL, "shadow-proof": MODEL.replace("model.json", "model_shadow_proof.json")}
 def expected_px(raw, a, lid_eval):
     """expected error (px) of every edge point; None when no model is on disk"""
-    global _M
-    if _M is None: _M = np.array(json.load(open(MODEL))["coef"]) if os.path.exists(MODEL) else False
-    return None if _M is False else np.clip(basis(features(raw, a, lid_eval)) @ _M, .3, 12.)
+    k = a.get("method", "gradient")
+    if k not in _M: f = MODELS.get(k); _M[k] = np.array(json.load(open(f))["coef"]) if f and os.path.exists(f) else None
+    return None if _M[k] is None else np.clip(basis(features(raw, a, lid_eval)) @ _M[k], .3, 12.)
 # ------------------------------------------------------------------ training
 PH = os.path.join(HERE, "eyemodel", "goal95_physics"); OUT = "D:/Komisaruk_Lab/Iris Study/EDGE_RELIABILITY/"; _S = {}
-SET = dict(dark_off=25, glint_th=200, glare_pad=28, defect_pad=6, lid_mode="margin", grad_win=28, grad_min=1.5, spike_px=4., lid_band=2., min_conf=.55, limbus=False, lower="off")
+SET = dict(dark_off=25, glint_th=200, glare_pad=28, defect_pad=6, lid_mode="margin", grad_win=28, grad_min=1.5, spike_px=4., lid_band=2., min_conf=.55, limbus=False, lower="off", boundary=os.environ.get("BOUNDARY", "gradient")); SFX = "" if SET["boundary"] == "gradient" else "_shadow_proof"
 def _run(tag, i):
     import iris_inspect_qt as Q; from pupil_detectors import Detector2D
     if tag not in _S: _S[tag] = np.load(_S["DAT"] + ("cover_BNL.npy" if tag == "BNL" else f"local_cache_{tag}.npy"), mmap_mode="r")
@@ -80,9 +81,9 @@ if __name__ == "__main__":
     if sys.argv[1] == "build":
         import random; J = jobs(DAT); random.Random(0).shuffle(J); J = J[:int(sys.argv[2])] if len(sys.argv) > 2 else J
         with Pool(12, _init, (DAT,)) as p: D = p.map(moment, J, chunksize=4)
-        print(Counter(d if isinstance(d, str) else "used" for d in D)); D = [d for d in D if not isinstance(d, str)]; np.save(OUT + "points.npy", np.array(D, object), allow_pickle=True); print(Counter(d["tag"] for d in D))
+        print(Counter(d if isinstance(d, str) else "used" for d in D)); D = [d for d in D if not isinstance(d, str)]; np.save(OUT + f"points{SFX}.npy", np.array(D, object), allow_pickle=True); print(Counter(d["tag"] for d in D))
     else:
-        D = list(np.load(OUT + "points.npy", allow_pickle=True)); P = np.array([PERS(d["tag"]) for d in D]); lam = 3e-3; near = [d["gap"] < 70 for d in D]
+        D = list(np.load(OUT + f"points{SFX}.npy", allow_pickle=True)); P = np.array([PERS(d["tag"]) for d in D]); lam = 3e-3; near = [d["gap"] < 70 for d in D]
         def fit(T, w_):
             G = np.zeros((basis(D[0]["X"][:2], w_).shape[1],) * 2); h = 0; n = Counter(P[T])
             for i in T: w = 1. / len(D[i]["e"]) / n[P[i]]; b = basis(D[i]["X"], w_); G += w * b.T @ b; h = h + w * b.T @ np.clip(np.abs(D[i]["e"]), 0, 12)
@@ -99,4 +100,4 @@ if __name__ == "__main__":
         for lo, hi in ((0, 1), (1, 1.5), (1.5, 2), (2, 3), (3, 4), (4, 6), (6, 13)):
             m = (s >= lo) & (s < hi)
             if m.sum() > 30: print("  said %.1f-%.1f px: %6d points, really %.2f mean, %.2f median, %2.0f %% off by > 3 px" % (lo, hi, m.sum(), e[m].mean(), np.median(e[m]), 100 * (e[m] > 3).mean()))
-        json.dump(dict(coef=fit(np.arange(len(D)), None).tolist(), names=NAMES, moments=len(D), people=len(np.unique(P)), made="2026-12-28"), open(MODEL, "w")); print("model saved")
+        json.dump(dict(coef=fit(np.arange(len(D)), None).tolist(), names=NAMES, moments=len(D), people=len(np.unique(P)), made="2026-12-28"), open(MODELS[SET["boundary"]], "w")); print("model saved")
