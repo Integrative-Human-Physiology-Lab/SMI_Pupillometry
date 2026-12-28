@@ -1,0 +1,1 @@
+import fs from 'fs';const s=fs.readFileSync('page.html','utf8'),i=s.indexOf('function cast('),j=s.indexOf('function lash()');const GE=JSON.parse(fs.readFileSync('geom.json'));const cast=new Function('GE','cp',s.slice(i,j)+';return cast')(GE,()=>4);console.log(JSON.stringify(cast([[1212,534],[1217,624],[1249,684]],1,2,5,'near')))
