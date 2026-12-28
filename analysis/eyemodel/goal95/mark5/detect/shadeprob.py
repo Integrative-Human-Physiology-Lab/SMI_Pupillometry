@@ -2,7 +2,7 @@
 import sys;sys.path[:0]=["detect","."]
 from twolayer3 import *
 from scipy.optimize import minimize
-OPT=[(x,y) for x in(.5,1,1.5) for y in(.8,1,1.2,1.4,1.7,2)];TH=2.
+BG[3]=(1,1);OPT=[(x,y) for x in(.5,1,1.5) for y in(.8,1,1.2,1.4,1.7,2)];TH=2.
 def fitp(p,y):
     f=lambda q:np.mean(np.logaddexp(0,q[0]+q[1]*p)-y*(q[0]+q[1]*p));return minimize(f,[-3,.5]).x
 def auc(p,y):
@@ -14,7 +14,7 @@ def run(a):
         # inner folds inside the learning frames: weights + calibration
         hv=np.arange(len(a))*3//len(a);Z={g:[] for g in OPT};Y=[]
         for h in range(3):
-            te=a[hv==h];tr=np.array([i for i in a if abs(fa[te]-fr[i]).min()>5])
+            te=a[hv==h];tr=np.array([i for i in a if abs(fa[te]-fr[i]).min()>2])
             if len(tr)<5:continue
             for i in te:k_=K[i][::3,::3]>0;Y.append(D[i][::3,::3][k_])
             for g in OPT:
