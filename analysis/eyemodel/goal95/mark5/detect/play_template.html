@@ -1,0 +1,86 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Lash shadow bench</title>
+<style>
+:root{--bg:#14171a;--pn:#1d2226;--ln:#343c42;--tx:#e8ecee;--mu:#9aa6ad;--ac:#4db3ff;--wa:#ff9b3d}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.4 "Segoe UI",sans-serif}
+header{padding:10px 16px;border-bottom:1px solid var(--ln);display:flex;gap:18px;align-items:baseline;flex-wrap:wrap}h1{font-size:18px;margin:0}
+.sc{font-variant-numeric:tabular-nums}.sc b{font-size:22px}.mu{color:var(--mu)}
+main{display:grid;grid-template-columns:minmax(0,1fr) 350px;gap:14px;padding:12px 16px}
+.views{display:grid;grid-template-columns:1fr 1fr;gap:12px}figure{margin:0}canvas{width:100%;display:block;border-radius:6px;background:#000;cursor:pointer}
+figcaption{padding:4px 0;color:var(--mu)}.strip{display:grid;grid-template-columns:repeat(8,1fr);gap:6px;margin-top:10px}
+.strip button{padding:0;border:2px solid transparent;background:none;border-radius:6px;color:var(--mu);font-size:12px}.strip button.on{border-color:var(--ac);color:var(--tx)}
+aside{display:flex;flex-direction:column;gap:10px}.pn{background:var(--pn);border:1px solid var(--ln);border-radius:8px;padding:10px 12px}.pn h2{font-size:15px;margin:0 0 6px}
+.r{display:grid;grid-template-columns:104px 1fr 54px;gap:8px;align-items:center;margin:3px 0}.r span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--ac)}button.b,select{background:#2a3136;color:var(--tx);border:1px solid var(--ln);border-radius:6px;padding:5px 9px;font:inherit;cursor:pointer}button.b:hover{background:#364047}button.b.on{background:var(--ac);color:#06121b}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--ac);outline-offset:2px}.bt{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}.chips{display:flex;flex-wrap:wrap;gap:4px}.chips button{min-width:30px;height:26px;border-radius:5px;border:2px solid transparent;color:#000;font-weight:600;cursor:pointer}.chips button.sel{border-color:#fff}.chips button.off{opacity:.25}
+textarea{width:100%;height:54px;background:#101315;color:var(--tx);border:1px solid var(--ln);border-radius:6px;padding:6px;font:inherit}
+</style>
+<header><h1>Lash shadow bench</h1><span class="sc">This lid height <b id="s1">–</b></span><span class="sc">All 8 <b id="s8">–</b></span><span class="mu" id="ref"></span></header>
+<main><section>
+<div class="views"><figure><canvas id="A" width="687" height="520"></canvas><figcaption>Real eye. Colours = lash clumps. Click one to select it. Small lines: where each part of it throws its shadow.</figcaption></figure>
+<figure><canvas id="B" width="687" height="520"></canvas><figcaption id="cap"></figcaption></figure></div>
+<div class="bt" id="modes" style="margin-top:8px"></div>
+<div class="strip" id="strip"></div>
+<div class="r" style="grid-template-columns:104px 1fr 90px;margin-top:8px"><span>Lid height</span><input id="lid" type="range" min="0" max="7" step="1" value="3" aria-label="Lid height"><button class="b" id="play">Play</button></div>
+<p class="mu" style="max-width:85ch">The score is the share of the real streak pattern that the shadow explains. 100 % would be perfect, below 0 is worse than no shadow. This is the maths of the fit, not the Unity scene. Averaged pictures of BN 07/06, left eye. Iris and lashes are left out of the score.</p>
+</section><aside>
+<div class="pn"><h2>Clump <span id="cn"></span></h2><div class="chips" id="chips"></div><div id="cs" style="margin-top:6px"></div>
+<div class="bt"><button class="b" id="tog">Switch off</button><button class="b" id="solo">Only this one</button><button class="b" id="all">All on</button><button class="b" id="hid">Add a hidden lash copy</button></div></div>
+<div class="pn"><h2>Light</h2><div id="ls"></div></div>
+<div class="pn"><h2>Seen from above</h2><canvas id="T" width="330" height="190" style="cursor:default"></canvas><div class="mu">Selected clump, light rays and shadow on the eye.</div></div>
+<div class="pn"><h2>Your idea</h2><textarea id="note" placeholder="What do you see? What should I try?"></textarea><div class="bt"><button class="b" id="save">Save idea + settings</button><button class="b" id="best">Program's best answer</button><button class="b" id="flat">Start from zero</button></div><div class="mu" id="msg"></div></div>
+</aside></main>
+<script>const D=/*DATA*/;</script>
+<script>
+const $=i=>document.getElementById(i),dec=(s,T)=>new T(Uint8Array.from(atob(s),c=>c.charCodeAt(0)).buffer),HH=D.HH,WW=D.WW,NP=HH*WW,Y0=380,X0=100,VW=687,VH=520,PX=57.4;
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],add=(a,b,k=1)=>[a[0]+k*b[0],a[1]+k*b[1],a[2]+k*b[2]],unit=a=>{const n=Math.hypot(...a);return a.map(v=>v/n)};
+D.H.forEach(h=>{h.p=dec(h.p,Float32Array);for(const k of["dd","w","sd","lid","y"])h[k]=dec(h[k],Float32Array);h.g=dec(h.g,Uint8Array);h.m=dec(h.m,Uint8Array);h.nm=h.m.reduce((a,b)=>a+b,0)});
+const COL=["#e6b800","#56b4e9","#2fbf8f","#ff7f50","#cc79a7","#b5e655","#8f9bff","#ffb3c6","#00d5d5","#d08b45","#c9a0ff","#ffe08a","#7fd07f","#ff6b8a"];
+const sp=x=>Math.log1p(Math.exp(x)),mk=()=>D.par.map((p,g)=>({g,on:true,rise:p[0],bend:p[1],side:p[2],nx:p[3],ny:p[4],s:sp(p[5]),h0:1.36,dx:0,dy:0,hid:false}));
+let E=mk(),sel=2,cur=3,mode="both",L={nose:1,nd:0,temple:0,extra:0,az:0,el:30,d:60},R=[];
+const c0=add(D.POS,D.C,-1),c2=dot(c0,c0);
+function lift(x,y,h){const sx=D.W_-1-(x+665),sy=D.H_-y,a=(sx-D.W_/2)/D.FF,b=(sy-D.H_/2)/D.FF,v=unit([0,1,2].map(i=>D.FW[i]+D.RT[i]*a+D.UP[i]*b)),q=dot(v,c0),r=D.RB+h;return add(c0,v,-q-Math.sqrt(Math.max(q*q-c2+r*r,1e-3)))}
+function cam(X){const c=add(X,c0,-1),z=dot(c,D.FW);return[D.W_-1-(D.W_/2+D.FF*dot(c,D.RT)/z)-665,D.H_-(D.H_/2+D.FF*dot(c,D.UP)/z)]}
+function castX(X,P){const v=unit(add(X,P,-1)),q=dot(v,P),d=q*q-dot(P,P)+D.RB*D.RB;return d>0?add(P,v,-q-Math.sqrt(d)):null}
+const far=[-63.91,1.69,-63.15];
+function lamps(){const o=[];if(L.nose>0)o.push([[0,1,2].map(i=>D.N[i]+(far[i]-D.N[i])*L.nd),L.nose]);if(L.temple>0)o.push([D.T,L.temple]);if(L.extra>0){const a=L.az*Math.PI/180,e=L.el*Math.PI/180;o.push([[-L.d*Math.sin(a)*Math.cos(e),L.d*Math.sin(e),-13.85-L.d*Math.cos(a)*Math.cos(e)],L.extra])}return o}
+const ker=s=>{const n=/*KER*/;const k=[];let t=0;for(let i=-n;i<=n;i++){const v=Math.exp(-.5*(i/s)**2);k.push(v);t+=v}return k.map(v=>v/t)},K1=ker(1.2),K2=ker(4.3);
+function blur(I,k){const n=k.length>>1,a=new Float32Array(NP),b=new Float32Array(NP);for(let y=0;y<HH;y++)for(let x=0;x<WW;x++){let s=0;const i=y*WW;for(let j=Math.max(-n,-x);j<=Math.min(n,WW-1-x);j++)s+=I[i+x+j]*k[j+n];a[i+x]=s}for(let y=0;y<HH;y++){const lo=Math.max(-n,-y),hi=Math.min(n,HH-1-y);for(let j=lo;j<=hi;j++){const w=k[j+n],i=y*WW,q=(y+j)*WW;for(let x=0;x<WW;x++)b[i+x]+=a[q+x]*w}}return b}
+const hgt=(e,dd,sd,z)=>Math.min(9,Math.max(.1,e.h0+e.rise*dd+e.bend*dd*dd+e.side*sd+dd*Math.sin(4.7*z*Math.PI/180)));
+function shadowPt(e,h,j,P){const H=hgt(e,h.dd[j],h.sd[j],h.z),X=lift(h.p[2*j]+e.dx,h.p[2*j+1]+e.dy,H),S=castX(X,P);if(!S)return null;const c=cam(S);return[c[0]+H*e.nx*PX*.1,c[1]+H*e.ny*PX*.1,X,S]}
+function calc(n){const h=D.H[n],I=new Float32Array(NP),la=lamps(),by={};E.forEach(e=>{if(e.on)(by[e.g]??=[]).push(e)});
+ for(let j=0;j<h.n;j++){const es=by[h.g[j]];if(es)for(const e of es)for(const[P,b]of la){const c=shadowPt(e,h,j,P);if(!c)continue;const x=c[0]/4,y=c[1]/4;if(x<0||y<0||x>=WW-1||y>=HH-1)continue;const u=x|0,v=y|0,fx=x-u,fy=y-v,w=e.s*h.w[j]*b,i=v*WW+u;I[i]+=w*(1-fx)*(1-fy);I[i+1]+=w*fx*(1-fy);I[i+WW]+=w*(1-fx)*fy;I[i+WW+1]+=w*fx*fy}}
+ const a=blur(I,K1),b=blur(I,K2);let m=0;for(let i=0;i<NP;i++){a[i]-=b[i];if(h.m[i])m+=a[i]}m/=h.nm;let s=0;const J=new Float32Array(NP);for(let i=0;i<NP;i++)if(h.m[i]){J[i]=a[i]-m;s+=2*J[i]*h.y[i]-J[i]*J[i]}return{J,s}}
+const MODES={left:["What is left","Orange = real dark streak my shadow does NOT explain. Blue = shadow I predict where there is none. Dark = agrees."],real:["Real streaks","The real dark streaks (orange), measured."],model:["Model shadow","The shadow the clumps throw (blue)."],both:["Both on the photo","Orange = real streaks, blue = model shadow, on the real photo."],rem:["Shadow removed","The real photo with the model shadow taken out. Flip with 'Photo' to compare."],photo:["Photo","The real photo, untouched."]};
+const im=D.H.map(h=>["img","raw"].map(k=>{const i=new Image;i.src="data:image/jpeg;base64,"+h[k];i.onload=()=>draw();return i}));
+const tmp=document.createElement("canvas");tmp.width=WW;tmp.height=HH;
+function layer(ctx,n,fn,w,hh){const g=tmp.getContext("2d"),d=g.createImageData(WW,HH),h=D.H[n],k=255/(4.2/Math.sqrt(h.nm));for(let i=0;i<NP;i++)if(h.m[i]){const c=fn(i,k);d.data.set(c,4*i)}g.putImageData(d,0,0);ctx.imageSmoothingEnabled=true;ctx.drawImage(tmp,X0/4,Y0/4,VW/4,VH/4,0,0,w,hh)}
+const cl=v=>Math.max(0,Math.min(255,v));
+const lay={left:(n)=>(i,k)=>{const v=(D.H[n].y[i]-R[n].J[i])*k;return v>0?[255,155,61,cl(v)]:[77,160,255,cl(-v)]},real:n=>(i,k)=>[255,155,61,cl(D.H[n].y[i]*k)],model:n=>(i,k)=>[77,160,255,cl(R[n].J[i]*k)]};
+function view(ctx,n,md,w,hh){ctx.fillStyle="#0b0d0f";ctx.fillRect(0,0,w,hh);const ph=()=>ctx.drawImage(im[n][md=="both"?0:1],X0,Y0,VW,VH,0,0,w,hh);
+ if(md=="photo"||md=="both")ph();if(md=="both"){layer(ctx,n,lay.real(n),w,hh);layer(ctx,n,lay.model(n),w,hh)}else if(lay[md])layer(ctx,n,lay[md](n),w,hh);
+ if(md=="rem"){ph();const d=ctx.getImageData(0,0,w,hh),h=D.H[n];for(let y=0;y<hh;y++)for(let x=0;x<w;x++){const u=(X0+x*VW/w)/4,v=(Y0+y*VH/hh)/4,a=u|0,b=v|0,i=b*WW+a;if(a<WW-1&&b<HH-1&&h.m[i]){const fx=u-a,fy=v-b,J=(R[n].J[i]*(1-fx)+R[n].J[i+1]*fx)*(1-fy)+(R[n].J[i+WW]*(1-fx)+R[n].J[i+WW+1]*fx)*fy,f=Math.exp(J*h.nrm/100),q=4*(y*w+x);for(let c=0;c<3;c++)d.data[q+c]=cl(d.data[q+c]*f)}}ctx.putImageData(d,0,0)}}
+const pc=v=>(100*v).toFixed(0)+" %",thumbs=[];
+function draw(){if(!R.length)return;const h=D.H[cur],a=$("A").getContext("2d");a.drawImage(im[cur][0],X0,Y0,VW,VH,0,0,VW,VH);const la=lamps();
+ E.forEach((e,q)=>{if(!e.on)return;a.fillStyle=COL[e.g%14];for(let j=0;j<h.n;j++)if(h.g[j]==e.g){a.globalAlpha=(q==sel?.85:.32)*Math.min(1,h.w[j]*2);a.fillRect(h.p[2*j]+e.dx-X0-1,h.p[2*j+1]+e.dy-Y0-1,2,2)}});a.globalAlpha=1;
+ const e=E[sel],js=[];for(let j=0;j<h.n;j++)if(h.g[j]==e.g&&h.w[j]>.3)js.push(j);a.lineWidth=1;for(let q=0;q<js.length;q+=Math.max(1,js.length/26|0)){const j=js[q];for(const[P]of la){const c=shadowPt(e,h,j,P);if(!c)continue;a.strokeStyle="rgba(255,255,255,.55)";a.beginPath();a.moveTo(h.p[2*j]+e.dx-X0,h.p[2*j+1]+e.dy-Y0);a.lineTo(c[0]-X0,c[1]-Y0);a.stroke();a.fillStyle="#4db3ff";a.fillRect(c[0]-X0-2,c[1]-Y0-2,4,4)}}
+ view($("B").getContext("2d"),cur,mode,VW,VH);$("cap").textContent=MODES[mode][1];thumbs.forEach((t,n)=>{view(t.c.getContext("2d"),n,mode,172,130);t.l.textContent=pc(R[n].s);t.b.classList.toggle("on",n==cur)});
+ $("s1").textContent=pc(R[cur].s);$("s8").textContent=pc(R.reduce((q,r)=>q+r.s,0)/8);top_(js,la)}
+function top_(js,la){const g=$("T").getContext("2d"),h=D.H[cur],e=E[sel],S=13,cx=205,cy=265,q=X=>[cx+X[0]*S,cy+X[2]*S];g.fillStyle="#0b0d0f";g.fillRect(0,0,330,190);g.strokeStyle="#c9d1d6";g.lineWidth=2;g.beginPath();g.arc(cx,cy,D.RB*S,Math.PI,0);g.stroke();
+ let dx=0,n=0;const pts=[];for(let k=0;k<js.length;k+=Math.max(1,js.length/14|0))pts.push(js[k]);for(const j of pts)for(const[P]of la){const c=shadowPt(e,h,j,P);if(!c)continue;const a=q(c[2]),b=q(c[3]),u=unit(add(P,c[2],-1)),t=q(add(c[2],u,9));g.strokeStyle="rgba(255,220,120,.5)";g.lineWidth=1;g.beginPath();g.moveTo(...t);g.lineTo(...b);g.stroke();g.fillStyle=COL[e.g%14];g.fillRect(a[0]-2,a[1]-2,5,5);g.fillStyle="#4db3ff";g.fillRect(b[0]-2,b[1]-2,4,4);n++}g.fillStyle="#9aa6ad";g.font="12px Segoe UI";g.fillText("eye",cx-10,182);g.fillText("camera is up",250,14)}
+let tm=0;function upd(){cancelAnimationFrame(tm);tm=requestAnimationFrame(()=>{R=D.H.map((_,n)=>calc(n));draw()})}
+function row(box,n,lo,hi,st,get,set,fm){const r=document.createElement("label");r.className="r";r.innerHTML=`<span>${n}</span><input type="range" min="${lo}" max="${hi}" step="${st}"><span></span>`;const i=r.children[1],o=r.children[2],f=()=>{i.value=get();o.textContent=fm(get())};i.oninput=()=>{set(+i.value);o.textContent=fm(get());upd()};box.append(r);f();return f}
+const mm=v=>v.toFixed(1)+" mm",f2=v=>v.toFixed(2);let CF=[],LF=[];
+[["Height at lid","h0",.2,5,.05,mm],["Lifts off","rise",-.6,2,.01,f2],["Bend","bend",-.2,.2,.005,f2],["Sideways tilt","side",-.6,.6,.01,f2],["Darkness","s",0,1.5,.01,f2],["Move sideways","dx",-150,150,1,v=>v+" px"],["Move up/down","dy",-60,120,1,v=>v+" px"]].forEach(([n,k,a,b,s,f])=>CF.push(row($("cs"),n,a,b,s,()=>E[sel][k],v=>E[sel][k]=v,f)));
+[["Nose LED","nose",0,1.5,.05,f2],["…its distance","nd",0,1,.02,v=>(36+v*54).toFixed(0)+" mm"],["Temple LED","temple",0,1.5,.05,f2],["Extra light","extra",0,1.5,.05,f2],["…left/right","az",-80,80,1,v=>v+"°"],["…up/down","el",-60,80,1,v=>v+"°"],["…distance","d",20,150,1,v=>v+" mm"]].forEach(([n,k,a,b,s,f])=>LF.push(row($("ls"),n,a,b,s,()=>L[k],v=>L[k]=v,f)));
+function chips(){$("chips").replaceChildren(...E.map((e,q)=>{const b=document.createElement("button");b.textContent=e.hid?"H"+(q-13):q+1;b.style.background=COL[e.g%14];b.className=(q==sel?"sel ":"")+(e.on?"":"off");b.onclick=()=>pick(q);return b}));$("cn").textContent=E[sel].hid?"H"+(sel-13)+" (hidden copy)":sel+1;$("tog").textContent=E[sel].on?"Switch off":"Switch on"}
+function pick(q){sel=q;chips();CF.forEach(f=>f());draw()}
+$("tog").onclick=()=>{E[sel].on=!E[sel].on;chips();upd()};$("solo").onclick=()=>{E.forEach((e,q)=>e.on=q==sel);chips();upd()};$("all").onclick=()=>{E.forEach(e=>e.on=true);chips();upd()};
+$("hid").onclick=()=>{E.push({...E[sel],hid:true,on:true,dx:E[sel].dx+30,nx:0,ny:0});pick(E.length-1);upd()};
+$("best").onclick=()=>{E=mk();L={nose:1,nd:0,temple:0,extra:0,az:0,el:30,d:60};LF.forEach(f=>f());pick(Math.min(sel,13));upd()};$("flat").onclick=()=>{E=mk();E.forEach(e=>Object.assign(e,{rise:.5,bend:0,side:0,nx:0,ny:0,s:.15}));pick(Math.min(sel,13));upd()};
+$("A").onclick=ev=>{const r=ev.target.getBoundingClientRect(),x=(ev.clientX-r.left)*VW/r.width+X0,y=(ev.clientY-r.top)*VH/r.height+Y0,h=D.H[cur];let b=1e9,k=-1;E.forEach((e,q)=>{if(e.on)for(let j=0;j<h.n;j++)if(h.g[j]==e.g){const d=(h.p[2*j]+e.dx-x)**2+(h.p[2*j+1]+e.dy-y)**2;if(d<b){b=d;k=q}}});if(k>=0&&b<900)pick(k)};
+for(const k in MODES){const b=document.createElement("button");b.className="b"+(k==mode?" on":"");b.textContent=MODES[k][0];b.onclick=()=>{mode=k;[...$("modes").children].forEach(c=>c.classList.toggle("on",c==b));draw()};$("modes").append(b)}
+D.H.forEach((_,n)=>{const b=document.createElement("button"),c=document.createElement("canvas"),l=document.createElement("span");c.width=172;c.height=130;b.append(c,l);b.onclick=()=>go(n);b.title="Lid height "+(n+1);$("strip").append(b);thumbs.push({b,c,l})});
+function go(n){cur=n;$("lid").value=n;draw()}$("lid").oninput=e=>go(+e.target.value);let pl=0;$("play").onclick=()=>{if(pl){clearInterval(pl);pl=0;$("play").textContent="Play"}else{let d=1;pl=setInterval(()=>{if(cur+d>7||cur+d<0)d=-d;go(cur+d)},350);$("play").textContent="Stop"}};
+$("save").onclick=()=>{const a=document.createElement("a"),t=new Date().toISOString().slice(0,19).replace(/[:T]/g,"-");a.href=URL.createObjectURL(new Blob([JSON.stringify({note:$("note").value,score:R.map(r=>r.s),lid:cur,mode,light:L,clumps:E},null,1)],{type:"application/json"}));a.download="lash_idea_"+t+".json";a.click();$("msg").textContent="Saved to your Downloads folder. Tell me in chat and I'll read it."};
+$("ref").textContent="Program's best on all 8: "+pc(D.H.reduce((q,h)=>q+h.ex,0)/8);chips();upd();
+</script></html>
