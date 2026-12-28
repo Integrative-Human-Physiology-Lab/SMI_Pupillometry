@@ -23,7 +23,7 @@ if __name__=="__main__":
         t=q[0]["t"];V=[]
         for o in q:   # centre and mean size of each frame taken off with the part of the edge far from the lid
             v=o["v"];g=np.isfinite(v)&(o["gap"]>60)
-            if g.sum()<200:V.append(v*np.nan);continue
+            if g.sum()<110:V.append(v*np.nan);continue
             A=np.c_[np.ones(len(t)),np.cos(t),np.sin(t)];c=np.linalg.lstsq(A[g],v[g],rcond=None)[0];V.append(v-A@c)
         V=np.array(V);G_=np.array([o["gap"] for o in q]);ref=np.nanmedian(np.where(G_>80,V,np.nan),0);n=(np.isfinite(V)&(G_>80)).sum(0);ref[n<5]=np.nan;S.append((k,V-ref,G_))
     B=np.array([6,12,18,25,35,50,70,100,150,400]);Q=lambda e,g:[float(np.nanmedian(e[(g>=a)&(g<b)])) if (np.isfinite(e)&(g>=a)&(g<b)).sum()>30 else np.nan for a,b in zip(B[:-1],B[1:])]
