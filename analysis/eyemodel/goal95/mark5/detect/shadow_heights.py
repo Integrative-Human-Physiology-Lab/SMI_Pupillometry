@@ -3,10 +3,11 @@ import sys,os;sys.path.insert(0,"detect")
 import pickle,numpy as np,cv2;from multiprocessing import Pool
 import fan_eye as E,fan_shadow as FS
 LD=None;GP=5;TIP=np.arange(1.5,7.01,.1);RISE=(1.,2.);LN=FS.NAMES;PL=float(os.environ.get("PLANT","0"));CC=np.array([0,0,-5.96])
-def cast(X,L):   # eye = 12 mm ball plus the corneal bulge
+def cast(X,L,ax=np.array([0,0,-1.])):   # ax (3,) or like X: where the eye looks
+    CC=5.96*np.asarray(ax,float)   # eye = 12 mm ball plus the corneal bulge
     v=X-L;v/=np.linalg.norm(v,axis=-1)[...,None]
-    def sp(c,r):o=L-c;b=(v*o).sum(-1);q=b*b-(o@o-r*r);return np.where(q>0,-b-np.sqrt(np.maximum(q,0)),np.nan)
-    t=sp(np.zeros(3),12.);tc=sp(CC,7.89);P=L+tc[...,None]*v-CC;cor=np.isfinite(tc)&(-P[...,2]>0)&(np.hypot(P[...,0],P[...,1])<6)&~(t<tc);t=np.where(cor,tc,t);o=E.cam(L+t[...,None]*v);bad=~np.isfinite(t)|(t<np.linalg.norm(X-L,axis=-1));o[bad]=-999;return o
+    def sp(c,r):o=L-c;b=(v*o).sum(-1);q=b*b-((o*o).sum(-1)-r*r);return np.where(q>0,-b-np.sqrt(np.maximum(q,0)),np.nan)
+    t=sp(np.zeros(3),12.);tc=sp(CC,7.89);P=L+tc[...,None]*v-CC;hh=(P*ax).sum(-1);cor=np.isfinite(tc)&(hh>0)&(np.sqrt(np.maximum((P*P).sum(-1)-hh**2,0))<6)&~(t<tc);t=np.where(cor,tc,t);o=E.cam(L+t[...,None]*v);bad=~np.isfinite(t)|(t<np.linalg.norm(X-L,axis=-1));o[bad]=-999;return o
 def rs(p,n=24):d=np.r_[0,np.cumsum(np.hypot(*np.diff(p,axis=0).T))];s=np.linspace(0,d[-1],n);return np.c_[np.interp(s,d,p[:,0]),np.interp(s,d,p[:,1])]
 def run(c):
     LD=pickle.load(open("detect/layer_data.pkl","rb"));V=pickle.load(open("detect/fan_data.pkl","rb"))[c];good=pickle.load(open("clean/detect/fan_data.pkl","rb"))[c];ks=[k for k in V if k in good];E.BALL[:]=np.array(E.G["T"][c])+[-2.78,0,0];fr=[f for f in sorted({f for k in ks for f in V[k]}) if LD.get(f) is not None and sum(f in V[k] for k in ks)>=.5*len(ks)];n=len(fr);F_=np.array(fr);u=np.linspace(0,1,24)
