@@ -28,7 +28,7 @@ def curve_T(q, ok, half, sig, rho, grid):
     for k in range(q.shape[0]):
         a, b = q[k, :-1], q[k, 1:]; use = ok[k, :-1] & ok[k, 1:] & ((b - a).norm(dim=-1) < 80)
         if not bool(use.any()): continue
-        a, b = a[use], b[use]; m = 4 * sig[k].max().detach() + half[k].max().detach() + 2; lo, hi = torch.minimum(a, b).min(0).values - m, torch.maximum(a, b).max(0).values + m; i = torch.nonzero((grid > lo).all(1) & (grid < hi).all(1))[:, 0]
+        a, b = a[use], b[use]; m = 4 * torch.nan_to_num(sig[k]).max().detach() + torch.nan_to_num(half[k]).max().detach() + 2; lo, hi = torch.minimum(a, b).min(0).values - m, torch.maximum(a, b).max(0).values + m; i = torch.nonzero((grid > lo).all(1) & (grid < hi).all(1))[:, 0]
         if len(i) == 0: continue
         g = grid[i][:, None]; ab = b - a; u = (((g - a) * ab).sum(-1) / ((ab * ab).sum(-1) + 1e-9)).clamp(0, 1); dist = (g - a - u[..., None] * ab).norm(dim=-1)
         f = lambda v: v[k, :-1][use] * (1 - u) + v[k, 1:][use] * u; h, s, r = f(half), f(sig), f(rho); o = r * 0.5 * (torch.erf((dist + h) / (rt2 * s)) - torch.erf((dist - h) / (rt2 * s))); logT = logT.index_add(0, i, torch.log1p(-o.max(1).values.clamp(max=0.98)))
