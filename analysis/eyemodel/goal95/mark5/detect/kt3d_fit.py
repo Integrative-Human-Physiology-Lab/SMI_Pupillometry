@@ -1,8 +1,8 @@
 # rigid curved 3D clump from lid motion: six identified lashes, per frame a rigid pose, camera of the rig model (F 4764.1 px)
-import json,numpy as np,torch,sys,itertools,warnings;warnings.filterwarnings("ignore")
+import os,json,numpy as np,torch,sys,itertools,warnings;warnings.filterwarnings("ignore")
 from scipy.special import comb
 torch.set_default_dtype(torch.float64);torch.set_num_threads(3)
-R=json.load(open("detect/kt3d_ridge.json"));NM="ABCDEF";F=4764.1;Z0=70.;K=5;ND=48;CEN=np.array([540.,560.])
+R=json.load(open("detect/kt3d_ridge_long.json" if os.environ.get("KT_LONG") else "detect/kt3d_ridge.json"));NM="ABCDEF";F=4764.1;Z0=70.;K=5;ND=48;CEN=np.array([540.,560.])
 FRS=[f for f in R if int(f)-42608 not in(12,18,28)];LO=[f for f in FRS if int(f)-42608>=29];HI=[f for f in FRS if int(f)-42608<=17]
 def obs(f,h):
     if h=="F" and int(f)-42608==31:return np.zeros((0,2)),np.zeros(0)

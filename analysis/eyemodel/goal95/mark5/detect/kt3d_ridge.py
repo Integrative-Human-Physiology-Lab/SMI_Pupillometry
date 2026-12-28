@@ -13,17 +13,17 @@ def ridge(f,h,v=0):
     j=np.array(j[::-1]);o=np.zeros(len(j));cf=np.zeros(len(j))
     for i,a in enumerate(j):
         cf[i]=E[i,a]
-        if 0<a<m-1:y0,y1,y2=E[i,a-1:a+2];d=y0-2*y1+y2;o[i]=OFF[a]+.25*(.5*(y0-y2)/d if d<0 else 0)
+        if 0<a<m-1:y0,y1,y2=E[i,a-1:a+2];d=y0-2*y1+y2;o[i]=OFF[a]+.25*(np.clip(.5*(y0-y2)/d,-1,1) if d<0 else 0)      # at most one step (was unlimited: stray points)
         else:o[i]=np.nan;cf[i]=0
     return p,p+o[:,None]*n,o,cf
 if __name__=="__main__":
-    out={};print("frame: offset page line -> measured centre, rms px | share clear")
+    import os;VER={"A":1,"F":1} if os.environ.get("KT_LONG") else {};out={};print("frame: offset page line -> measured centre, rms px | share clear")
     for f in HR:
         out[f]={};s=[]
         for h in NM:
-            p,q,o,c=ridge(f,h);ok=c>.05;out[f][h]=dict(p=q.tolist(),c=c.tolist());s.append("%s %.1f/%.0f%%"%(PRT[h],np.sqrt(np.nanmean(o[ok]**2)) if ok.any() else np.nan,100*ok.mean()))
+            p,q,o,c=ridge(f,h,VER.get(h,0));ok=c>.05;out[f][h]=dict(p=q.tolist(),c=c.tolist());s.append("%s %.1f/%.0f%%"%(PRT[h],np.sqrt(np.nanmean(o[ok]**2)) if ok.any() else np.nan,100*ok.mean()))
         print(int(f)-42608," ".join(s))
-    json.dump(out,open("detect/kt3d_ridge.json","w"),default=float)
+    json.dump(out,open("detect/kt3d_ridge_long.json" if VER else "detect/kt3d_ridge.json","w"),default=float)
     T=[]
     for f in("42614","42618","42624","42636","42640","42648"):
         g=cv2.imread(f"f/{f}.png",0)[:,:787];a=np.clip((g.astype(float)-8)*1.7,0,255).astype(np.uint8);al=np.vstack([np.array(out[f][h]["p"]) for h in NM]);x0,y0=(np.nanmin(al,0)-25).astype(int);x1,y1=(np.nanmax(al,0)+25).astype(int);x0,y0=max(x0,0),max(y0,0);a=cv2.resize(cv2.cvtColor(a[y0:y1,x0:x1],8),None,fx=3,fy=3,interpolation=cv2.INTER_CUBIC);b=a.copy()
