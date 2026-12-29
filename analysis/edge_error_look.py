@@ -1,0 +1,10 @@
+"""look at the real edge error near the lid: red = measured edge (GUI), cyan = where the open frames just before/after say it should be. one typical bad moment per person"""
+import numpy as np, cv2, sys
+from edge_correct_planted import dat
+d = dat(); D = list(np.load("D:/Komisaruk_Lab/Iris Study/EDGE_RELIABILITY/shadow_goal/points.npy", allow_pickle=True)); S = []; q = float(sys.argv[1]) if len(sys.argv) > 1 else 85
+for p in "BN CL DB KC LU ML NS WT".split():
+    M = [m for m in D if m["tag"][:2] == p and (m["gap"] < 45).sum() > 6] or [m for m in D if m["tag"][:2] == p]; v = np.array([m["e"][m["gap"] < 60].mean() if (m["gap"] < 60).sum() > 4 else 0. for m in M]); print(p, len(M), (v < -1).mean().round(2), (v > 1).mean().round(2)); m = M[int(np.argsort(v)[int(len(v) * (100 - q) / 100)])]; t = m["tag"]; I = np.asarray(np.load(d + ("cover_BNL.npy" if t == "BNL" else f"local_cache_{t}.npy"), mmap_mode="r")[m["f"]]); P = m["P"]; u = (P - m["c"]) / np.hypot(*(P - m["c"]).T)[:, None]; Q = P - m["e"][:, None] * u; n = P[m["gap"] < 70]; x0, y0 = np.maximum(n.min(0) - 45, 0).astype(int); x1, y1 = (n.max(0) + 45).astype(int); x1 = min(x1, I.shape[1]); y1 = min(y1, I.shape[0]); c = I[y0:y1, x0:x1]; k = 640 / c.shape[1]; lo, hi = np.percentile(c, [1, 97]); a = cv2.cvtColor(cv2.resize(np.clip((c.astype(float) - lo) / (hi - lo) * 255, 0, 255).astype(np.uint8), None, fx=k, fy=k, interpolation=cv2.INTER_CUBIC), cv2.COLOR_GRAY2BGR); b = a.copy()
+    for X, col in ((Q, (255, 255, 0)), (P, (60, 60, 255))):
+        for z in (X - [x0, y0]) * k: cv2.circle(b, tuple(int(i) for i in z), 2, col, -1, cv2.LINE_AA)
+    s = np.hstack([a, b])[:330]; s = np.vstack([s, np.zeros((330 - len(s), s.shape[1], 3), np.uint8)]); cv2.putText(s, f"{t} {m['e'][m['gap'] < 60].mean():+.1f} px", (8, 22), 0, .7, (255, 255, 255), 2, cv2.LINE_AA); S.append(s)
+h = np.vstack([np.hstack(S[i:i + 2]) for i in range(0, 8, 2)]); cv2.imwrite("D:/Komisaruk_Lab/Iris Study/EDGE_RELIABILITY/shadow_goal/error_look.png", h); print(h.shape)

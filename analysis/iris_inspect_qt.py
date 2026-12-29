@@ -1009,7 +1009,7 @@ class Main(W.QMainWindow):
         self.cbLidCurve.setToolTip("arc: one smooth arch through your clicks, may bend more on one side, never wiggles (default)\n"
                                    "parabola: least-squares through your clicks (smooth; a stray click barely bends it)\n"
                                    "spline: passes exactly through every click (follows any shape, also stray clicks)")
-        self.cbLidCurve.currentIndexChanged.connect(lambda *_: (self._fitManual(), self.redraw()))
+        self.cbLidCurve.currentIndexChanged.connect(self._curveChanged)
         self._add(f4,"   lid curve",self.cbLidCurve)
         self.bPair=W.QPushButton("✎ lash → shadow pairs"); self.bPair.setCheckable(True); self.bPair.toggled.connect(self._pairToggle)
         self.bPair.setToolTip("Click a point on a LASH (tip or a bend), then the SAME point on its SHADOW (on the eye).\n"
@@ -1036,6 +1036,10 @@ class Main(W.QMainWindow):
         self._add(f4,None,self.cbUseManual)
         self.cbTrackLid=W.QCheckBox("   track manual lid with eyelid"); self.cbTrackLid.setChecked(True); self.cbTrackLid.stateChanged.connect(self.redraw)
         self._add(f4,None,self.cbTrackLid)
+        self.cbFollowLid=W.QCheckBox("   follow fast moves too (blinks; line bends)"); self.cbFollowLid.setChecked(True); self.cbFollowLid.stateChanged.connect(self.redraw)
+        self.cbFollowLid.setToolTip("When the lid moves more than the normal tracking can follow (40 px), find it anywhere in the frame\n"
+                                    "and let the line bend with it (lid_follow.py). Frames the normal tracking handles are not changed.")
+        self._add(f4,None,self.cbFollowLid)
         # LOWER lid (2026-12-20): auto (He) / off / manual (click points like the upper lid; right-click undoes)
         self.cbLower=W.QComboBox(); self.cbLower.addItems(["auto [He]","off","manual","SAM"]); self.cbLower.currentIndexChanged.connect(self.redraw)
         self._add(f4,"lower lid",self.cbLower)
@@ -1660,6 +1664,7 @@ class Main(W.QMainWindow):
     # cannot drift. (The old method followed slit_fit's lash-base parabola, whose tilt jumps frame to frame
     # on this eye: the lid moved 27 px between two identical frames.) Weak match -> hold last good shift.
     LID_SEARCH=40        # px searched up/down (half that sideways)
+    LID_FOLLOW_SPAN=600  # px: a shorter hand line has too little shape to be found anywhere in the frame (wrong places, 2026-12-29)
     LID_MIN_SCORE=0.5    # normalized cross-correlation below this = lost (blink, occlusion)
     def _lidBand(self,g):
         xs=[p[0] for p in self.manual_pts]; xx=np.arange(int(min(xs)),int(max(xs))+1); yy=lid_eval(self.manual_up,xx)
@@ -1670,25 +1675,59 @@ class Main(W.QMainWindow):
         x0,y0,x1,y1=self._lidBand(g)
         if x1-x0<20 or y1-y0<20: self.lid_ref=None; return
         self.lid_ref=dict(patch=cv2.GaussianBlur(g,(0,0),1.5)[y0:y1,x0:x1].copy(),x0=x0,y0=y0,frame=self.fi)
-        self._lidShift=(0.0,0.0,1.0,False)
+        self._lidShift=(0.0,0.0,1.0,False); self._folRef(g); fo=self.lid_ref.get('fol') or {}
+        fo={'fol_'+k:v for k,v in fo.items()}
         try:
             os.makedirs(self.liveDir,exist_ok=True)
             np.savez(os.path.join(self.liveDir,"lid_ref.npz"),patch=self.lid_ref['patch'],x0=x0,y0=y0,frame=self.fi,
-                     video=str(self.path),pts=np.array(self.manual_pts,float),kind=self._lidKind())
+                     video=str(self.path),pts=np.array(self.manual_pts,float),kind=self._lidKind(),**fo)
             if self.path:
                 d=self._recDir(); os.makedirs(d,exist_ok=True)
                 np.savez(os.path.join(d,"lidref_f%06d.npz"%self.fi),patch=self.lid_ref['patch'],x0=x0,y0=y0,frame=self.fi,pts=np.array(self.manual_pts,float),kind=self._lidKind(),
-                         source=getattr(self,'_lidSource','hand'))   # 'auto_prefill' = review-queue prefill, not a hand tracing
+                         source=getattr(self,'_lidSource','hand'),**fo)   # 'auto_prefill' = review-queue prefill, not a hand tracing
         except Exception: pass
     def _loadLidRef(self,video):
         """Reuse the saved click-frame patch on restore, if it belongs to these exact points on this video."""
         try:
             z=np.load(os.path.join(self.liveDir,"lid_ref.npz"))
             if str(z['video'])==str(video) and np.allclose(z['pts'],np.array(self.manual_pts,float)):
-                self.lid_ref=dict(patch=z['patch'],x0=int(z['x0']),y0=int(z['y0']),frame=int(z['frame'])); self._lidShift=(0.0,0.0,1.0,False)
+                self.lid_ref=dict(patch=z['patch'],x0=int(z['x0']),y0=int(z['y0']),frame=int(z['frame']),**self._folLoad(z)); self._lidShift=(0.0,0.0,1.0,False)
                 return True
         except Exception: pass
         return False
+    def _folRef(self,g):
+        """the hand line's surroundings at its own frame, for lid_follow (fast moves, bending)."""
+        self._folCache={}
+        try:
+            import lid_follow as LF
+            px=[q[0] for q in self.manual_pts]; xs=np.arange(max(0,min(px)),min(g.shape[1]-1,max(px)),4.0)
+            self.lid_ref['fol']=LF.reference(g,xs,lid_eval(self.manual_up,xs)) if len(xs)*4>=self.LID_FOLLOW_SPAN else None
+        except Exception: self.lid_ref['fol']=None
+    @staticmethod
+    def _folLoad(z):
+        return dict(fol=dict(xs=z['fol_xs'],ys=z['fol_ys'],prof=z['fol_prof'],pol=float(z['fol_pol']))) if 'fol_xs' in z.files else {}
+    def _followLid(self,g):
+        """(curve, mean move, match) of the hand lid found anywhere in g, or None."""
+        import lid_follow as LF
+        L=self.lid_ref
+        if 'fol' not in L:                               # an older saved line: take its frame again (short clips only: no long decode)
+            L['fol']=None
+            if self.n<=6000:
+                g0=self.frame(L['frame'])
+                if g0 is not None: self._folRef(g0)
+        if L.get('fol') is None: return None
+        k=(L['frame'],float(np.sum(L['fol']['ys'])),self.fi,int(g[::37,::41].astype(np.int64).sum())); C_=self.__dict__.setdefault('_folCache',{})
+        if k not in C_:
+            if len(C_)>400: C_.clear()
+            y,q=LF.find(L['fol'],g); xs=L['fol']['xs']; j=np.unique(np.linspace(0,len(xs)-1,16).astype(int))
+            C_[k]=(LidCurve(np.c_[xs[j],y[j]]),float(np.mean(y-L['fol']['ys'])),q) if q>=LF.MIN_MATCH else None
+        return C_[k]
+    def _ptsShown(self):
+        """the clicks where the lid is NOW (moved / bent with it)."""
+        L=getattr(self,'lid_ref',None); c=getattr(self,'_lidBent',None)
+        if L is None or not self.cbTrackLid.isChecked() or L['frame']==self.fi: return list(self.manual_pts)
+        if c is not None: return [(x,float(lid_eval(c,x))) for x,_ in self.manual_pts]
+        dx,dy=self._lidShift[:2]; return [(x+dx,y+dy) for x,y in self.manual_pts]
     def _trackLid(self,g):
         r=self.lid_ref; S=self.LID_SEARCH; ph,pw=r['patch'].shape; H,Wd=g.shape
         sx0=max(0,r['x0']-S//2); sy0=max(0,r['y0']-S); sx1=min(Wd,r['x0']+pw+S//2); sy1=min(H,r['y0']+ph+S)
@@ -1699,15 +1738,38 @@ class Main(W.QMainWindow):
     def _lidFor(self,g,i=None):
         """The manual lid as it applies to frame g: the clicked curve moved by the tracked shift, or None if off.
 """
+        self._lidBent=None
         if not self._manualOn(): return None
         if not self.cbTrackLid.isChecked() or getattr(self,'lid_ref',None) is None or g is None: return self.manual_up
         t=self._trackLid(g)
+        S=self.LID_SEARCH; stuck=t is None or t[2]<self.LID_MIN_SCORE or abs(t[1])>=S-1 or abs(t[0])>=S//2-1   # lost, or at the end of its reach
+        unsure=not stuck and t[2]<0.8                    # a middling match can be false (blink): let the follower check it
+        if (stuck or unsure) and self.cbFollowLid.isChecked():
+            try: b=self._followLid(g)
+            except Exception: b=None
+            if b is not None and unsure and abs(b[1]-t[1])<=20: b=None      # they agree: keep the normal tracking
+            if b is not None: self._lidBent=b[0]; self._lidShift=(0.0,b[1],b[2],False); return b[0]
         if t is not None and t[2]>=self.LID_MIN_SCORE: self._lidShift=(t[0],t[1],t[2],False)
         else: self._lidShift=(self._lidShift[0],self._lidShift[1],t[2] if t else 0.0,True)    # lost: hold last good
         dx,dy=self._lidShift[:2]
         return lid_shift(self.manual_up,dx,dy)     # y(x-dx)+dy: the clicks shifted, same spline (legacy: same parabola)
     def _lidKind(self):
         return getattr(self.manual_up,'kind','poly') if self.manual_up is not None else None
+    def _curveChanged(self,*_):
+        """another curve type through the SAME clicks: the clicks still belong to the frame they were made on.
+        (Until 2026-12-29 changing it on another frame re-anchored the lid there, at the old place.)"""
+        nb=self._need_base; self._fitManual()
+        if self.lid_ref is not None and self.lid_ref.get('frame')!=self.fi: self._need_base=nb
+        self.redraw()
+    @staticmethod
+    def _fixReanchored(tl):
+        """settings saved with that bug: identical clicks, later ref_frame -> back to the frame they were clicked on (in memory)."""
+        first={}
+        for k in sorted(tl):
+            ml=(tl[k] or {}).get("manual_lid") or {}; P=ml.get("points")
+            if not P or ml.get("ref_frame") is None: continue
+            f=first.setdefault(json.dumps(P),ml["ref_frame"])
+            if ml["ref_frame"]!=f: ml["ref_frame"]=f
     def _fitManual(self):
         if not getattr(self,'_prefilling',False): self._lidSource="hand"   # any click/drag/restore = your lid
         mode=self.cbLidCurve.currentIndex() if getattr(self,'cbLidCurve',None) is not None else 0
@@ -1758,9 +1820,10 @@ class Main(W.QMainWindow):
         if not self.bPlaceLid.isChecked() and e.button()==C.Qt.LeftButton and self._manualOn() and self.manual_pts:
             dx,dy=(self._lidShift[:2] if (self.cbTrackLid.isChecked() and self.lid_ref is not None) else (0.0,0.0))
             xs=[q[0] for q in self.manual_pts]
-            if min(xs)-60<=ix-dx<=max(xs)+60 and abs(lid_eval(self.manual_up,ix-dx)+dy-iy)<25:
+            cb=getattr(self,'_lidBent',None); yl=lid_eval(cb,ix) if cb is not None else lid_eval(self.manual_up,ix-dx)+dy
+            if min(xs)-60<=ix-dx<=max(xs)+60 and abs(yl-iy)<25:
                 # grab the lid AS SHOWN on this frame (clicked curve + tracked shift)
-                self._lidDrag=(ix,iy,[(x+dx,y+dy) for x,y in self.manual_pts]); return
+                self._lidDrag=(ix,iy,self._ptsShown()); return
         if not self.bPlaceLid.isChecked():
             # click on the image -> select the angle of that point about the measurement centre (shown on the
             # r(theta) plot); right-click clears. Angle convention as the plot: 0 = right, 90 = down.
@@ -1770,6 +1833,7 @@ class Main(W.QMainWindow):
                 Pc=a['to_corr'](np.array([[ix,iy]]))[0] if 'to_corr' in a else np.array([ix,iy]); cc=a.get('cc',(a['cx'],a['cy']))
                 self.selAng=float(np.degrees(np.arctan2(Pc[1]-cc[1],Pc[0]-cc[0]))%360)     # angle in the profile's frame
             self.redraw(); return
+        self.manual_pts=self._ptsShown()                 # on another frame: correct the line as shown HERE
         if e.button()==C.Qt.RightButton:
             if self.manual_pts: self.manual_pts.pop()
         else: self.manual_pts.append((ix,iy))
@@ -2258,6 +2322,11 @@ class Main(W.QMainWindow):
     def togglePlay(self):
         self.playing=not self.playing; self.bPlay.setText("pause" if self.playing else "play")
         (self.timer.start if self.playing else self.timer.stop)()
+    def _greyMeasures(self,on):
+        """grey the pupil numbers on a frame marked full blink; their own colours come back on the next frame."""
+        if not hasattr(self,'_mStyles'):
+            self._mStyles={l:l.styleSheet() for l in (self.lblNC,self.lblDia,self.lblCov,self.lblHi,self.lblConf,self.lblGaze,self.lblOpen,self.lblAlt,self.lblCtr,self.lblLimb)}
+        for l,st in self._mStyles.items(): l.setStyleSheet(st+";color:#b0b5bb;" if on else st)
     def redraw(self,*_):
         for s,l,fmt in self._vals: l.setText(fmt(s.value()))
         self._syncEnabled()
@@ -2270,13 +2339,18 @@ class Main(W.QMainWindow):
         if self.cbModelShadow.isChecked() or self.cbModelGlint.isChecked() or self.cbModelApply.isChecked():
             a=self._applyModel(a,_kw)
         else: self.lblModel.setText("model: off")
+        # YOUR full-blink mark = no pupil here: hide the false detection and grey the numbers (2026-12-29, Valentin).
+        # Automatic blink labels keep showing the detection, so a wrong label can still be seen.
+        marked=getattr(self,'_mb',{}).get(self.fi)==2
+        if marked: a=dict(a,ok=False,reject="full blink, your mark")
+        self._greyMeasures(marked)
         self._lastA=a
         self._relUpdate(a)
         self._keepEl(a,self.fi)
         if self._manualOn() and self.cbTrackLid.isChecked() and self.lid_ref is not None:
             dx,dy,sc,lost=self._lidShift
             self.lblLidNote.setText(self.lblLidNote.text()+"\nTracking vs click frame %d: shift x %+.0f, y %+.0f px, match %.2f%s"
-                                    %(self.lid_ref['frame'],dx,dy,sc,"  LOST, holding last position" if lost else ""))
+                                    %(self.lid_ref['frame'],dx,dy,sc,"  LOST, holding last position" if lost else "  (fast move: found again, line bends)" if self._lidBent is not None else ""))
             self.lblLidNote.setStyleSheet("color:%s;font-size:11px;"%("#c0392b" if lost else "#6b7280"))
         else: self.lblLidNote.setStyleSheet("color:#6b7280;font-size:11px;")
         delta_mode=self.cbDelta.isChecked() and self.cbFlat.isChecked()
@@ -2343,9 +2417,11 @@ class Main(W.QMainWindow):
             drawcurve=a.get('mu') if a.get('mu') is not None else (self.manual_up if self._manualOn() else None)   # switched-off lid isn't drawn
             if drawcurve is not None:
                 xr=np.arange(int(a['cx']-1.3*a['Rr']),int(a['cx']+1.3*a['Rr']))
+                if self.manual_pts:                       # always cover every click, also when the pupil circle is lost or small (display only)
+                    px_=[q[0] for q in self.manual_pts]; xr=np.arange(max(0,int(min(min(px_),xr[0] if len(xr) else 1e9))),min(vis.shape[1],int(max(max(px_),xr[-1] if len(xr) else 0))+1))
                 for x,y in zip(xr,np.asarray(lid_eval(drawcurve,xr)).astype(int)):
                     if 0<=y<vis.shape[0]: cv2.circle(vis,(x,y),1,(255,0,255),-1)
-            for (mx,my) in self.manual_pts: cv2.circle(vis,(int(mx),int(my)),3,(255,120,200),-1)  # original anchor pts
+            for (mx,my) in self._ptsShown(): cv2.circle(vis,(int(mx),int(my)),3,(255,120,200),-1)  # original anchor pts
             for (mx,my) in getattr(self,'manual_lo_pts',[]): cv2.circle(vis,(int(mx),int(my)),4,(255,120,200),-1)  # lower-lid clicks
             if self.cbLower.currentText()=="manual" and self.manual_lo is not None:     # hand-placed lower lid: magenta
                 xr=np.arange(int(a['cx']-1.3*a['Rr']),int(a['cx']+1.3*a['Rr']))
@@ -2362,13 +2438,15 @@ class Main(W.QMainWindow):
                                  ("limbus: not calibrated at this frame (tracking gap); scale uses the recording R %.0f px"%a['limbus_R_rec'] if a.get('limbus_R_rec') else
                                   ("limbus: not found (He scale falls back to %.2f x pupil)"%IRIS_PER_PUPIL if self.cbLimb.isChecked() else "limbus: off")))
         else:
+            self.lblLimb.setText("limbus: --")
             self.lblNC.setText("non-circularity: --"); self.lblDia.setText("diameter: --"); self.lblCov.setText("coverage: -- (no pupil/blink)"); self.lblHi.setText("high-confidence: --")
             # no pupil (blink / partial blink): still show the hand-placed lid, so tracing works on these frames
             if self.manual_up is not None and self._manualOn():
-                xr=np.arange(0,vis.shape[1])
-                for x,y in zip(xr,np.asarray(lid_eval(self.manual_up,xr)).astype(int)):
+                mu_=self._lidBent if getattr(self,'_lidBent',None) is not None else a.get('mu') if a.get('mu') is not None else self.manual_up; px_=[q[0] for q in self.manual_pts] or [0,vis.shape[1]]
+                xr=np.arange(max(0,int(min(px_))),min(vis.shape[1],int(max(px_))+1))
+                for x,y in zip(xr,np.asarray(lid_eval(mu_,xr)).astype(int)):
                     if 0<=y<vis.shape[0]: cv2.circle(vis,(x,y),1,(255,0,255),-1)
-            for (mx,my) in self.manual_pts: cv2.circle(vis,(int(mx),int(my)),3,(255,120,200),-1)
+            for (mx,my) in self._ptsShown(): cv2.circle(vis,(int(mx),int(my)),3,(255,120,200),-1)
         self.lblConf.setText("confidence: %.2f%s"%(a['conf'],
             "   (locator: carried from frame %d)"%self._lastEl[0] if a.get('ok') and a.get('locator')=='carried' and getattr(self,'_lastEl',None) else
             ("   (%s)"%a['reject'] if a.get('reject') else "")))
@@ -2651,7 +2729,7 @@ class Main(W.QMainWindow):
                                     "points":[[round(float(x),1),round(float(y),1)] for x,y in self.manual_pts],
                                     "kind":self._lidKind(),"up_coef":[float(c) for c in lid_coef(self.manual_up)] if self.manual_up is not None else None,
                                     "ref_frame":self.lid_ref['frame'] if self.lid_ref is not None else None,
-                                    "track":{"dx":round(self._lidShift[0],1),"dy":round(self._lidShift[1],1),"match":round(self._lidShift[2],3),"lost":bool(self._lidShift[3])}}}
+                                    "track":{"dx":round(self._lidShift[0],1),"dy":round(self._lidShift[1],1),"match":round(self._lidShift[2],3),"lost":bool(self._lidShift[3]),"bent":getattr(self,"_lidBent",None) is not None}}}
     # ---- per-clip RECORD (GUI_RECORDS/<clip>/): nothing the user does is lost --------------------------------
     # settings_timeline.json : keyframes {frame: settings}. A change made while at frame f applies from f onward,
     #                          until the next keyframe; revisiting a frame restores the settings in effect there.
@@ -2674,7 +2752,7 @@ class Main(W.QMainWindow):
         self._tl={}; self._recLast=None; self._applying=False
         f=os.path.join(self._recDir(),"settings_timeline.json")
         if os.path.exists(f):
-            try: self._tl={int(k):v for k,v in json.load(open(f)).items()}
+            try: self._tl={int(k):v for k,v in json.load(open(f)).items()}; self._fixReanchored(self._tl)
             except Exception as e: self.lblStat.setText("timeline unreadable: %s"%e)
         self._mbLoad(); self._wfLoad(); self._pinsLoad(); self._recInfo()
     def _mbLoad(self):
@@ -2724,7 +2802,7 @@ class Main(W.QMainWindow):
             if rf is None: return False
             z=np.load(os.path.join(self._recDir(),"lidref_f%06d.npz"%int(rf)))
             if np.allclose(z['pts'],np.array(self.manual_pts,float)):
-                self.lid_ref=dict(patch=z['patch'],x0=int(z['x0']),y0=int(z['y0']),frame=int(z['frame'])); self._lidShift=(0.0,0.0,1.0,False); return True
+                self.lid_ref=dict(patch=z['patch'],x0=int(z['x0']),y0=int(z['y0']),frame=int(z['frame']),**self._folLoad(z)); self._lidShift=(0.0,0.0,1.0,False); return True
         except Exception: pass
         return False
     def _followTimeline(self,i):
