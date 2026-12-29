@@ -13,11 +13,15 @@ for f in FR:
     d=np.clip(np.where(bad,0,100*(B(16)-B(2))),-15,15).astype(np.float32);ok=lashfree(f)&(cv2.dilate(bad.astype(np.uint8),np.ones((25,25)))[::2,::2]==0);D.append(d[::2,::2]);ok&=(np.mgrid[:540,:394][0]*2>LD[f]['lid'][::2][None]+40)&(np.mgrid[:540,:394][0]*2<760)&(np.mgrid[:540,:394][0]*2<LD[f]['lid'][::2][None]+330);OK.append(ok)
 DC=[d.copy() for d in D];OKC=[o.copy() for o in OK]   # contrast that sets how dark a casting lash pixel is (unchanged)
 import os
-if os.environ.get("AREA")=="2":   # all the white that no lash covers; reflections out; lashes left out BEFORE the band filter, so that they leave no halo
+if os.environ.get("AREA") in("2","3"):   # all the white that no lash covers; reflections out; lashes left out BEFORE the band filter, so that they leave no halo
     for i_,f in enumerate(FR):
         A=M[f]["mean"].astype(np.float32);l=LD[f]["lid"];yy=np.arange(1080)[:,None];net=cv2.imread(f"v/lashnet2/{f}.png",0)[:,:787];iris=~np.isfinite(A);X=np.nan_to_num(A);hi=(X>1.18*cv2.medianBlur(X.clip(0,255).astype(np.uint8),101)).astype(np.uint8);hi=cv2.morphologyEx(hi,cv2.MORPH_OPEN,np.ones((5,5),np.uint8));el=lambda n:cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(n,n))
         lash=cv2.dilate((net>45).astype(np.uint8),el(15))>0;gl=cv2.dilate(hi,el(25))>0;bad=iris|lash|gl|(yy<l[None]+10);w=(~bad).astype(np.float32);g=np.where(bad,0,np.log(X+4)).astype(np.float32);B=lambda s:cv2.GaussianBlur(g,(0,0),s)/np.maximum(cv2.GaussianBlur(w,(0,0),s),.02)
         ok=~bad&(cv2.dilate(iris.astype(np.uint8),el(25))==0)&(yy>l[None]+25)&(yy<800)&(np.arange(787)[None]<770)&(cv2.GaussianBlur(w,(0,0),16)>.2);D[i_]=np.clip(np.where(bad,0,100*(B(16)-B(2))),-15,15).astype(np.float32)[::2,::2];OK[i_]=ok[::2,::2]
+        if os.environ["AREA"]=="3":   # only the streaks Valentin called shadows (A, B, C); his probable lashes 1 and 2 cut out, carried with the lid (.25 sideways, .75 down per px, measured)
+            sh=np.array([.25,.75])*(l[500]-LD[FR[2]]["lid"][500]);cut=np.zeros((1080,787),np.uint8)
+            for pl in([[418,636],[442,652],[468,672]],[[414,621],[440,622],[470,622]]):cv2.polylines(cut,[(np.array(pl)+sh).round().astype(np.int32)],False,1,17)
+            c0,c1=np.array([265,505])+sh[0];xx=np.arange(787)[None];OK[i_]=(ok&(cut==0)&(xx>c0)&(xx<c1))[::2,::2]
 P={}
 for k in V:
     if k not in good:continue
