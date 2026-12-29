@@ -1,10 +1,10 @@
-# every trick with status and step. d = built and kept, p = simpler version built, f = tried, no gain, n = not built yet, r = paper not read yet, x = left out on purpose. edit here, run, reload the page
+# every trick with status and step. d = used in the lash list shown, b = built or tested but not used in it, p = simpler version built, f = tried, no gain, n = not built yet, r = paper not read yet, x = left out on purpose. edit here, run, reload the page
 import json
-T="""Find the lashes|Line finding at several widths|WhiskEras (Steger)|d|3|
-Find the lashes|Join pieces with a narrowing cone|WhiskEras|d|3|
+T="""Find the lashes|Line finding at several widths|WhiskEras (Steger)|b|3|
+Find the lashes|Join pieces with a narrowing cone|WhiskEras|b|3|
 Find the lashes|Follow a line over a short break, mean angle of the last 15 points|WhiskEras|p|3|own simpler tracer
-Find the lashes|Shared root: a loose piece borrows the lower part|WhiskEras|d|3|30 % of borrowed roots wrong on planted lashes
-Find the lashes|Jump straight over a crossing|Whisk|d|3|
+Find the lashes|Shared root: a loose piece borrows the lower part|WhiskEras|b|3|30 % of borrowed roots wrong on planted lashes
+Find the lashes|Jump straight over a crossing|Whisk|b|3|
 Find the lashes|Freeze direction and bend before a crossing|ours, on Whisk|f|3|planted cuts: 0.52 of the joins found, straight 0.66
 Find the lashes|Strong points pull weak ones in|Meta strands|f|3|no clear gain
 Find the lashes|Remove used points only if nearly parallel|Meta strands|p|3|
@@ -14,7 +14,7 @@ Find the lashes|Grow ends where 3 or more openings show a line|Vid2Curve|d|3|73 
 Find the lashes|Cut a lash where support is weak|Meta strands|p|3|cuts 64 % of wrong turns, but also 21 % of good lines
 Find the lashes|Link tips one to one|Meta TipLink|p|3|small gain, right in 57 to 66 %; only with support across the gap
 Find the lashes|Charge for unexplained hair pixels|Vid2Curve|d|3|list explains 50 % of the traced lines, before 42 %
-Find the lashes|Score: whole lash found by one line|Meta strands|d|3|now used beside coverage by pieces
+Find the lashes|Score: whole lash found by one line|Meta strands|b|3|now used beside coverage by pieces
 Find the lashes|Finder trained on artificial lashes, 12 directions|ours|d|3|covers 81 to 85 % of the 42
 Find the lashes|Finder trained with skin creases|ours|f|3|covers 13 to 19 %
 Views (up and down arrows)|All 17 still-picture views read together|ours, your idea 87|p|3|0.96, against 0.78 for raw and 0.93 for the best single view; not in the finder yet
@@ -81,7 +81,7 @@ Crossings and identity|Surest lash first, then its neighbours|Whisk|n|6|
 Crossings and identity|Predict from the movement of the group|WhiskEras|p|6|helped little: 5 % of the drift is shared
 Crossings and identity|Reject impossible moves, rescue leftovers|WhiskEras|p|6|order kept, no shared line (today)
 Crossings and identity|Match the whole lash at once|Vid2Curve|p|6|in the joint placing (today)
-3D model|Error counted across the hair only|Vid2Curve|d|7|
+3D model|Error counted across the hair only|Vid2Curve|b|7|
 3D model|Tips count fully along the hair|Vid2Curve|n|7|
 3D model|Depth from the motion of one camera|Vid2Curve|p|7|gain of 28 Dec not repeated today
 3D model|Carry lashes through frames and re-align|Xu 2014|f|7|one more try with the full set
@@ -110,10 +110,10 @@ Video compression|Finder trained on several real compression strengths|Aliyev an
 Video compression|Training from easy to hard by mixing in the clean picture|CRDS 2024|n|3|
 Video compression|Extra training weight for fine lines|MetaBit 2022|n|3|
 Video compression|Restore the picture with a network first|CRDS, MetaBit|x|-|not for measuring: a network can move or invent faint lines
-How your recorder works|Exact decoder that shows every hidden step|H.264 standard, ours|d|7|whole recording, 24,119 frames: none differs from the normal decoder
-How your recorder works|Planted lashes through your recorder's real copies and rounding: does it cause the 1 px drift?|ours|d|7|only a part: 0.25 px between halves for faint lashes, real lashes 0.75
+How your recorder works|Exact decoder that shows every hidden step|H.264 standard, ours|b|7|whole recording, 24,119 frames: none differs from the normal decoder
+How your recorder works|Planted lashes through your recorder's real copies and rounding: does it cause the 1 px drift?|ours|b|7|only a part: 0.25 px between halves for faint lashes, real lashes 0.75
 How your recorder works|Edge smoothing is always on: apply the same smoothing to the drawn lash|ours, from the file|n|7|hits faint lashes, spares dark ones
-How your recorder works|Fading by grid position: is a lash fainter at some places of the 4-pixel grid?|ours; you: lashes fade in and out|d|3|yes, but only about 7 %; does not explain the fading
+How your recorder works|Fading by grid position: is a lash fainter at some places of the 4-pixel grid?|ours; you: lashes fade in and out|b|3|yes, but only about 7 %; does not explain the fading
 How your recorder works|Stored changes as lash detector: lighter and darker side by side|ours; you: seen by change|f|3|right sign in only 49 % of points: too little is stored
 How your recorder works|Where the recorder spends bits: map of real news|ours|p|3|71 % of blocks under a lash store nothing new
 How your recorder works|Quarter-pixel copying: a lash is carried in blocks that can move differently|ours|p|7|39 % of neighbouring points copied from places 0.5 px or more apart
@@ -121,14 +121,18 @@ How your recorder works|False streaks: full frames predict along 8 fixed directi
 How your recorder works|Picture gets better after each full frame: weight by place in the 60|ours|p|7|hint: faint lashes 13 % weaker in the first 10 frames; few frames
 How your recorder works|Same lash through a copy of the recorder: what survives?|ours|p|7|H.264 copy built with stand-in settings; now the real ones are known
 How your recorder works|Picture is soft before compression: measure the blur, put it in the fit|ours|n|7|fine detail ends near 3 pixels
-Human vision and your ideas|Lashes seen by change, lighter and darker|you|d|3|planted: 100 % found, by darkness 26 %
+Human vision and your ideas|Lashes seen by change, lighter and darker|you|b|3|planted: 100 % against 26 % by darkness; real video: 27 to 44 % against 37 to 47 %
 Human vision and your ideas|Lashes fade in and out: short pieces|you|d|3|coverage from 68 to 81-85 %
 Human vision and your ideas|Lash or shadow only from video|you|p|3|7-frame finder training on Kaggle
 Human vision and your ideas|Dims or hides at a crossing|Huang and Zaidi 2022|n|8|read; needs many frames
-Human vision and your ideas|Follow one lash, support spreads along it|Hess and Field; Roelfsema|n|3|read; average longer where a lash is alone
+Human vision and your ideas|Look along a longer stretch where a lash is alone, shorter beside a neighbour|Hess and Field; Roelfsema; Jeurissen|n|3|next in the tracker
 Human vision and your ideas|As rigid as possible, updated through a blink|human vision|n|7|
 Human vision and your ideas|Lashes slide against each other|you|p|5|drift of about 1 px found; sliding not proven
-Clumps and groups|Holes that keep their shape|you|d|5|scrambled video: none
+Human vision and your ideas|Start at the sure part; support does not fade along the lash|Mollard 2026|n|3|next in the tracker
+Human vision and your ideas|Direction as a third coordinate, so crossing lashes stay apart|May and Hess 2008|p|6|finder gives 12 directions; not linked in 3 coordinates yet
+Human vision and your ideas|Link pieces by shape, not by darkness|Geisler 2001, Hess review|n|6|
+Human vision and your ideas|The iris pattern stays visible under a shadow, not under a lash|Huang and Zaidi 2022|n|8|read
+Clumps and groups|Holes that keep their shape|you|b|5|scrambled video: none
 Clumps and groups|Gaps inside against gaps between|you|p|5|one gap of each kind checked
 Clumps and groups|Groups like the trident, not touching|you|p|5|first test: no fixed groups seen
 Clumps and groups|Group lines whose whole course stays close|QuickBundles 2012|n|5|read; repeat in random orders and vote
@@ -146,5 +150,14 @@ Shadows|Target per opening, not averaged|ours|n|8|
 Shadows|Lid edge as a caster|ours|n|8|
 Shadows|200 swaps and planted fakes|ours|n|8|
 Shadows|One lamp point for all lash and shadow pairs|Kersten 1997|n|8|read"""
+# packaged for reuse in ../quill (see QUILL.md): start of the trick -> file
+PACK={"All 17 still":"views.py, rule.py","Exact decoder":"codec.py","Quarter-pixel copying":"codec.py","Where the recorder spends":"codec.py","NEW: Recorder's":"codec.py","NEW: Picture before":"codec.py"}
+STILL="Raw:|Local contrast:|Log brightness:|Evened light:|Fine detail:|Soft shadows:|Dark lines:|Line width:|Line direction:|Dark on bright:|Brightness map:|Gradient (edges):|Log gradient:|Sharpness:|Deblurred:|Wide shading:|Brightness steps:".split("|");PACK.update({k:"views.py" for k in STILL})
+def pk(l):
+    p=l.split("|")
+    for k,v in PACK.items():
+        if p[1].startswith(k):p[5]=(p[5]+". " if p[5] else "")+"Packaged: "+v;break
+    return "|".join(p)
+T="\n".join(pk(l) for l in T.splitlines())
 json.dump([dict(zip("gtfsnc",l.split("|"))) for l in T.splitlines()],open("tricks.json","w",encoding="utf8"),ensure_ascii=False,indent=0)
 import collections;print(collections.Counter(l.split("|")[3] for l in T.splitlines()),len(T.splitlines()))
