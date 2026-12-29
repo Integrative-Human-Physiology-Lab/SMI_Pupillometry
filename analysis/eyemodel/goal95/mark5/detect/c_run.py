@@ -1,0 +1,1 @@
+exec(open("detect/c_lash_clean.py").read().split('\nif __name__=="__main__":')[0]);M=overlap(C);EX=(np.maximum(M,M.T)>=.15)|np.eye(L,dtype=bool);print("pairs still overlapping",(EX.sum()-L)//2);b=show("repaired list",EX);print("per lash",b.mean((0,2)).round(2).tolist())

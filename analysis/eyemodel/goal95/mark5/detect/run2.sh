@@ -1,0 +1,2 @@
+cd "/d/Komisaruk_Lab/Iris Study/LASH_MATCH/goal95/centreline/mark5"
+/c/Users/sider/Documents/GitHub/SMI_Pupillometry/.venv/Scripts/python.exe detect/new_decode2.py && "/d/Komisaruk_Lab/Iris Study/TOOLS/EyelashNet/venv/Scripts/python.exe" detect/new_net2.py 2>&1 | tail -2 && /c/Users/sider/Documents/GitHub/SMI_Pupillometry/.venv/Scripts/python.exe -W ignore detect/newtest2.py && /c/Users/sider/Documents/GitHub/SMI_Pupillometry/.venv/Scripts/python.exe -W ignore detect/relmove2.py

@@ -1,0 +1,1 @@
+for n in two_eye far; do AREA=3 NR=$n PYTHONPATH=detect /c/Users/sider/Documents/GitHub/SMI_Pupillometry/.venv/Scripts/python.exe -u -W ignore detect/strand_soft.py 150 14 24 150 > nets/strand_soft_$n.log 2>&1; done

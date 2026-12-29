@@ -1,0 +1,1 @@
+for n in two_eye far; do AREA=3 NR=$n MC2_VRAM_FRAC=0.12 PYTHONPATH=detect /c/Users/sider/Documents/GitHub/SMI_Pupillometry/.venv/Scripts/python.exe -u -W ignore detect/strand_rule.py 150 14 24 150 > nets/strand_rule_$n.log 2>&1; done

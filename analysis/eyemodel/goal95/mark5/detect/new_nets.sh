@@ -1,0 +1,5 @@
+W="D:/Komisaruk_Lab/Iris Study/TOOLS/lash_dirnet"; PY=/c/Users/sider/Documents/GitHub/SMI_Pupillometry/.venv/Scripts/python.exe; export PYTHONUTF8=1
+cp detect/_dir_tmp.npz detect/_dir_tmp_60.npz; cp detect/lash_frames.pkl detect/lash_frames_before_new.pkl
+for n in 2 3; do echo "=== dirnet$n"; $PY -u -W ignore detect/lash_frames_net.py "$W/dirnet${n}_final.pt" 0.6 | tail -n 2; $PY -c "import numpy as np;np.save('detect/_pr.npy',np.load('detect/_dir_tmp.npz')['PR'])"; cp detect/_dir_tmp.npz detect/_dir_tmp_n$n.npz; $PY -W ignore detect/lash_frames_trace.py | cut -c1-200; cp detect/lash_frames.pkl detect/lash_frames_n$n.pkl
+sed "s/lash_frames_v1.pkl/lash_frames_n$n.pkl/" detect/lash_merge3.py > detect/lash_mergen$n.py; sed "s/from lash_merge3/from lash_mergen$n/; s/lash_pieces.pkl/lash_pieces_n$n.pkl/; s/lash_pieces_v1.pkl/lash_pieces_n$n.pkl/" detect/lash_pieces.py > detect/lash_piecesn$n.py; $PY -W ignore detect/lash_piecesn$n.py; done
+cp detect/_dir_tmp_60.npz detect/_dir_tmp.npz; $PY -c "import numpy as np;np.save('detect/_pr.npy',np.load('detect/_dir_tmp.npz')['PR'])"; cp detect/lash_frames_before_new.pkl detect/lash_frames.pkl; echo NEWNETSDONE

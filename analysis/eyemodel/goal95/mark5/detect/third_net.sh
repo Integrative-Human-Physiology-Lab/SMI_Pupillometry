@@ -1,0 +1,4 @@
+W="D:/Komisaruk_Lab/Iris Study/TOOLS/lash_dirnet"; PY=/c/Users/sider/Documents/GitHub/SMI_Pupillometry/.venv/Scripts/python.exe; export PYTHONUTF8=1
+(cd "$W"; ../modal_venv/Scripts/modal.exe volume get lash-dirnet dirnet.pt dirnet_60.pt --force | tail -n 1)
+$PY -u -W ignore detect/lash_frames_net.py "$W/dirnet_60.pt" 0.6 | tail -n 2; $PY -c "import numpy as np;np.save('detect/_pr.npy',np.load('detect/_dir_tmp.npz')['PR'])"; $PY -W ignore detect/lash_frames_trace.py | cut -c1-200; cp detect/lash_frames.pkl detect/lash_frames_60.pkl
+sed 's/lash_frames_v1.pkl/lash_frames_60.pkl/' detect/lash_merge3.py > detect/lash_merge60.py; sed 's/from lash_merge3/from lash_merge60/; s/lash_pieces.pkl/lash_pieces_60.pkl/' detect/lash_pieces.py > detect/lash_pieces60.py; $PY -W ignore detect/lash_pieces60.py; echo THIRDDONE

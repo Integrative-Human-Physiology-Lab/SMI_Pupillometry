@@ -3,9 +3,9 @@
 import sys,time,os;sys.path.insert(0,"detect")
 s=open("detect/clump_cast.py").read();s=s[s.index('    s=open("detect/whole_pattern.py")'):s.index("    # 40 profiles")];exec("\n".join(l[4:] if l.startswith("    ") else l for l in s.split("\n")))
 NC,NS,ST=int(sys.argv[1]),int(sys.argv[2]),int(sys.argv[3]);QK=len(sys.argv)>4;RB=float(os.environ.get('RB','12.8'));exec(open('detect/clump_root.py').read());LB,G=(clumps_root if os.environ.get('ROOT') else clumps)(NC);HH,WW=270,197
-NR=os.environ.get('NR','90');TM=os.environ.get('TMP_LED','1')=='1';OLD=NR=='old';dn=np.array([-63.914,1.688,-63.154]);dn/=np.linalg.norm(dn);LT=np.array([23.335,-2.377,-23.398]);BO=C.cpu().numpy() if False else np.zeros(3)
+NR=os.environ.get('NR','90');TM=os.environ.get('TMP_LED','1')=='1';OLD=NR=='old';dn=np.array([-63.914,1.688,-63.154]);dn/=np.linalg.norm(dn);LT=np.array([23.335,-2.377,-23.398]);NP_={'two_eye':[-23.566,.622,-27.048],'far':[-63.91,1.69,-63.15]};BO=C.cpu().numpy() if False else np.zeros(3)
 LMP=[('near',1.),('far',1.)] if OLD else [('N',2.09)]+([('T',1.)] if TM else [])
-if not OLD:LP['N']=T(dn*float(NR));LP['T']=T(LT)
+if not OLD:LP['N']=T(NP_[NR]) if NR in NP_ else T(dn*float(NR));LP['T']=T(LT)
 AP=T([0.,0.,-13.85])
 def share(X,lp):   # share of the light at the shadow point that comes from this lamp
     if OLD:return 1.
