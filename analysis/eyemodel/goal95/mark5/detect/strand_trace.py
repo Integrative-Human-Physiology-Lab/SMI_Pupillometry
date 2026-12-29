@@ -166,6 +166,6 @@ if __name__=="__main__":
         for sd in range(3):
             J,Tr=plant(I,G,sd);A,S=run(J,G);c,p=score(S,Tr);CV.append(c);PU.append(p);q=[score(a,Tr) for a in A];C1.append(np.mean([z[0].mean() for z in q]));P1.append(np.mean([(z[1]<.75).mean() for z in q]))
             if sd==0:pic.append(np.vstack([draw(J[G["t0"]],G,Tr),draw(J[G["t0"]],G,S)[draw(J[G["t0"]],G,S).shape[0]//2:]]))
-        c=np.concatenate(CV);p=np.concatenate(PU);print(nm,"PLANT hairs",len(c),"| length found in one piece: mean %.2f, >=80 %%: %d"%(c.mean(),(c>=.8).sum()),"| strands",len(p),"wrong or switched %d"%(p<.75).sum()+0,"| one frame alone: length %.2f, wrong %.2f"%(np.mean(C1),np.mean(P1)),flush=True)
+        c=np.concatenate(CV);p=np.concatenate(PU);print(nm,"PLANT hairs",len(c),"| length found in one piece: mean %.2f, >=80 %%: %d"%(c.mean(),(c>=.8).sum()),"| strands",len(p),"wrong or switched %d"%(p<.75).sum(),"| one frame alone: length %.2f, wrong %.2f"%(np.mean(C1),np.mean(P1)),flush=True)
         A,S=run(I,G);R[nm]=dict(G=G,A=A,S=S);print(nm,"REAL strands",len(S),"lengths",sorted([2*len(c) for c,_ in S],reverse=True),"| pieces per frame %d"%np.mean([len(a) for a in A]),flush=True);cv2.imwrite(f"nets/strands_{nm}.png",draw(I[G["t0"]],G,S));cv2.imwrite(f"nets/strands_{nm}_plant.png",pic[-1])
     pickle.dump(R,open("detect/strands_video.pkl","wb"))
