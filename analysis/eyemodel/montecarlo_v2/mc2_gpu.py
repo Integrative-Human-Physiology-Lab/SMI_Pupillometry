@@ -26,7 +26,10 @@ def _pid_alive(line):
     import ctypes                                              # Windows: OpenProcess + GetExitCodeProcess (STILL_ACTIVE = 259)
     k = ctypes.windll.kernel32; h = k.OpenProcess(0x1000, False, int(m.group(1)))
     if not h: return False
-    code = ctypes.c_ulong(); ok = k.GetExitCodeProcess(h, ctypes.byref(code)); k.CloseHandle(h); return (not ok) or code.value == 259
+    code = ctypes.c_ulong(); ok = k.GetExitCodeProcess(h, ctypes.byref(code)); t = [ctypes.c_ulonglong() for _ in range(4)]; got = k.GetProcessTimes(h, *[ctypes.byref(v) for v in t]); k.CloseHandle(h)
+    w = re.search(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)", line)              # 2026-12-28: Windows reuses process numbers; a process born after its line was written is another one
+    if got and w and t[0].value / 1e7 - 11644473600 > datetime.datetime.fromisoformat(w.group(1)).timestamp() + 5: return False
+    return (not ok) or code.value == 259
 @contextlib.contextmanager
 def _mutex(wait=20.):
     """ATOMIC registry edits (2026-12-25, two jobs had joined 16 ms apart): GPU_LOCK.mutex is created exclusively, held for milliseconds.

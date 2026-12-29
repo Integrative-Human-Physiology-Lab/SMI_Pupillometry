@@ -13,8 +13,8 @@ def dic(DA,g=None):   # same as gsearch.dic, but only the points of the lash in 
         for q in range(g):
             sub=[]
             for d in DA:k=d[3]==q;sub.append(tuple(v[k] for v in d))
-            for a in range(0,K,29):
-                k=GRT[a:a+29];p=torch.zeros(len(k),g,6,device=dv);p[...,5]=-40.;p[:,q,:3]=k;p[:,q,5]=.5413;J=model(p,sub,list(use));[o[i].append(J[:,i][:,MI[i]].half()) for i in use]
+            for a in range(0,K,115):
+                k=GRT[a:a+115];p=torch.zeros(len(k),g,6,device=dv);p[...,5]=-40.;p[:,q,:3]=k;p[:,q,5]=.5413;J=model(p,sub,list(use));[o[i].append(J[:,i][:,MI[i]].half()) for i in use]
     return [torch.cat(x) for x in o]
 S_=SS.strands();GS=len(S_)
 def sset(dx,mir,keep=None):

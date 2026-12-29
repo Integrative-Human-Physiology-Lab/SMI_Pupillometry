@@ -136,20 +136,22 @@ def draw(I,G,S,Z=3,x0=235,x1=750):
     for n,s in enumerate(S):
         c=s[0] if isinstance(s,tuple) else s;p=((c-[x0,y0])*Z).astype(np.int32);cv2.polylines(h,[p],False,(0,0,0),6,cv2.LINE_AA);cv2.polylines(h,[p],False,tuple(int(q) for q in cv2.cvtColor(np.uint8([[[(n*47)%180,210,255]]]),cv2.COLOR_HSV2BGR)[0,0]),3,cv2.LINE_AA)
     return np.vstack([g,h])
+MOVE=.012
+TRUE={}   # frame -> true hair positions of the last plant
 def plant(imgs,G,seed):
     """known hairs in the real video's noise, motion and lid: 7 crossing pairs + 4 singles, every hair also turns a little by itself; 3 broad shadows as traps"""
     r=np.random.default_rng(seed);H,W=imgs[0].shape;yy,xx=np.mgrid[0:H,0:W].astype(np.float32);W2=[]
     for t,I in enumerate(imgs):h=fwd(G,t,np.c_[xx.ravel(),yy.ravel()]).astype(np.float32);W2.append(cv2.remap(I.astype(np.float32),h[:,0].reshape(H,W),h[:,1].reshape(H,W),cv2.INTER_LINEAR))
     med=np.median(W2,0).astype(np.float32);bg=cv2.GaussianBlur(cv2.morphologyEx(med,cv2.MORPH_CLOSE,np.ones((45,45))),(0,0),15);hair=[]
-    def add(x,lean,L,cur,sg,dp):s=np.linspace(0,1,60);y=np.interp(x,X,G["lid"])-6;a=lean+cur*s;dx=np.cumsum(np.sin(a))*L/60;dy=np.cumsum(np.cos(a))*L/60;hair.append(dict(c=np.c_[x+dx,y+dy],sg=sg,dp=dp,w=r.normal(0,.012),ph=r.uniform(0,6)))
+    def add(x,lean,L,cur,sg,dp):s=np.linspace(0,1,60);y=np.interp(x,X,G["lid"])-6;a=lean+cur*s;dx=np.cumsum(np.sin(a))*L/60;dy=np.cumsum(np.cos(a))*L/60;hair.append(dict(c=np.c_[x+dx,y+dy],sg=sg,dp=dp,w=r.normal(0,MOVE),ph=r.uniform(0,6)))
     for x in np.linspace(275,640,7)+r.uniform(-8,8,7):
         a=np.interp(x,[260,680],[.0,.8]);o=r.uniform(.2,.45);L=r.uniform(80,150);gap=np.sin(o)*L*r.uniform(.35,.6);add(x,a+o/2,L,r.uniform(-.1,.35),r.uniform(1.6,3.),r.uniform(.2,.45));add(x+gap,a-o/2,L*r.uniform(.8,1.1),r.uniform(-.1,.35),r.uniform(1.6,3.),r.uniform(.2,.45))
     for x in r.uniform(260,690,4):add(x,np.interp(x,[260,680],[0,.8]),r.uniform(50,120),r.uniform(-.1,.3),r.uniform(1.6,3.),r.uniform(.15,.35))
-    out=[];T=len(imgs);shad=[(r.uniform(280,650),r.uniform(-.2,.6)) for _ in range(3)]
+    out=[];TRUE.clear();T=len(imgs);shad=[(r.uniform(280,650),r.uniform(-.2,.6)) for _ in range(3)]
     for t in range(T):
         A=np.ones((H,W),np.float32)
         for h in hair:
-            w=h["w"]*np.sin(2*np.pi*t/T+h["ph"]);c=h["c"]-h["c"][0];c=c@np.array([[np.cos(w),np.sin(w)],[-np.sin(w),np.cos(w)]])+h["c"][0];p=fwd(G,t,c);m=np.zeros((H,W),np.uint8);cv2.polylines(m,[(p*16).astype(np.int32)],False,255,1,cv2.LINE_AA,4);b=cv2.GaussianBlur(m.astype(np.float32),(0,0),h["sg"]);A*=1-h["dp"]*np.clip(b/(255/(h["sg"]*2.5066)),0,1)
+            w=h["w"]*np.sin(2*np.pi*t/T+h["ph"]);c=h["c"]-h["c"][0];c=c@np.array([[np.cos(w),np.sin(w)],[-np.sin(w),np.cos(w)]])+h["c"][0];p=fwd(G,t,c);TRUE.setdefault(t,[]).append(p);m=np.zeros((H,W),np.uint8);cv2.polylines(m,[(p*16).astype(np.int32)],False,255,1,cv2.LINE_AA,4);b=cv2.GaussianBlur(m.astype(np.float32),(0,0),h["sg"]);A*=1-h["dp"]*np.clip(b/(255/(h["sg"]*2.5066)),0,1)
         for x,a in shad:
             y=np.interp(x,X,G["lid"]);m=np.zeros((H,W),np.uint8);cv2.line(m,(int(x),int(y)),(int(x+170*np.sin(a)),int(y+170*np.cos(a))),255,1);A*=1-.18*np.clip(cv2.GaussianBlur(m.astype(np.float32),(0,0),9)/(255/22.6),0,1)
         h=inv(G,t,np.c_[xx.ravel(),yy.ravel()]).astype(np.float32);n=imgs[t].astype(np.float32)-cv2.remap(med,h[:,0].reshape(H,W),h[:,1].reshape(H,W),cv2.INTER_LINEAR);out.append(np.clip(cv2.GaussianBlur(bg,(0,0),1)*A+np.clip(n,-12,12),0,255).astype(np.uint8))
