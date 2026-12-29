@@ -13,8 +13,8 @@ def dic(DA,g=None):   # same as gsearch.dic, but only the points of the lash in 
         for q in range(g):
             sub=[]
             for d in DA:k=d[3]==q;sub.append(tuple(v[k] for v in d))
-            for a in range(0,K,58):
-                k=GRT[a:a+58];p=torch.zeros(len(k),g,6,device=dv);p[...,5]=-40.;p[:,q,:3]=k;p[:,q,5]=.5413;J=model(p,sub,list(use));[o[i].append(J[:,i][:,MI[i]].half()) for i in use]
+            for a in range(0,K,29):
+                k=GRT[a:a+29];p=torch.zeros(len(k),g,6,device=dv);p[...,5]=-40.;p[:,q,:3]=k;p[:,q,5]=.5413;J=model(p,sub,list(use));[o[i].append(J[:,i][:,MI[i]].half()) for i in use]
     return [torch.cat(x) for x in o]
 S_=SS.strands();GS=len(S_)
 def sset(dx,mir,keep=None):
@@ -38,10 +38,10 @@ W0=torch.stack([torch.as_tensor(cv2.resize(cv2.GaussianBlur(WD[i],(0,0),5.),(WW,
 CS=[("REAL EYE",REAL),("fake: these lashes",plant(A0,.25)),("fake: blurred lashes, no shadow",plant(D0,.25)),("fake: shadows of the OLD clumps",plant(C0,.25))];R={n:{} for n,_ in CS}
 r=gfit(dic(Dh,GS),Dh,CS[1][1],GS);print("fake: these lashes, half of them unseen: %.3f unseen, %.3f in the fit"%(r[0],r[1]),flush=True)
 for w in [(0,0)]+WP:
-    DI=dic(D[w],GS)
+    DI=None;torch.cuda.empty_cache();DI=dic(D[w],GS)
     for n,Y_ in CS:
-        r=gfit(DI,D[w],Y_,GS);R[n][w]=r
+        r=gfit(DI,D[w],Y_,GS);R[n][w]=r;torch.cuda.empty_cache()
         if w==(0,0):print("%-34s model %.3f unseen, %.3f in the fit | per lid height %s | GPU peak %d MB"%(n,r[0],r[1],np.round(r[3],2),torch.cuda.max_memory_allocated()//2**20),flush=True)
     if w!=(0,0):print("  wrong place",w,{n[:22]:round(float(R[n][w][0]),3) for n in R},flush=True)
 for n in R:v=np.array([R[n][w][0] for w in WP]);print("%-34s REAL PLACE %.3f | wrong best %.3f, median %.3f | as good %d of %d"%(n,R[n][(0,0)][0],v.max(),np.median(v),(v>=R[n][(0,0)][0]).sum(),len(v)),flush=True)
-pickle.dump((R,S_),open("detect/strand_shadow_%s.pkl"%os.environ["NR"],"wb"));print("DONE")
+pickle.dump((R,S_),open("detect/strand_shadow_%s.pkl"%os.environ.get("NAME",os.environ["NR"]),"wb"));print("DONE")

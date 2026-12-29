@@ -2,14 +2,20 @@
 import pickle,numpy as np,cv2
 from scipy.spatial import cKDTree
 import io,contextlib
-with contextlib.redirect_stdout(io.StringIO()):
-    import strand_repeat as SR
+def _load(n):
+    g={};src=open("detect/strand_repeat.py").read().replace("detect/strands_video.pkl",f"detect/strands_cfg{n}.pkl");src=src[:src.index("I=cv2.imread")]
+    with contextlib.redirect_stdout(io.StringIO()):exec(src,g)
+    return g
+CFG=[_load(n) for n in(10,6)]   # 10 = best on planted hairs and on repeating; 6 = covers more, used only where 10 has nothing
 import strand_trace as ST_
-R,M,m=SR.R,SR.M,SR.m;toB=lambda p:np.c_[p-m,np.ones(len(p))]@M;toA=lambda p:(p-M[2])@np.linalg.inv(M[:2])+m
+R,M,m=CFG[0]["R"],CFG[0]["M"],CFG[0]["m"];toA=lambda p:(p-M[2])@np.linalg.inv(M[:2])+m
 def strands(minr=.6):
-    s,b,_=SR.score(M);C=[("before",toB(c),v) for c,v in zip(SR.A,s) if v>=minr]+[("after",c,v) for c,v in zip(SR.B,b) if v>=minr];C.sort(key=lambda q:-len(q[1]));o=[]
-    for n,c,v in C:
-        if all((cKDTree(k).query(c)[0]<6).mean()<.7 for _,k,_ in o):o.append((n,ST_.res(c),v))
+    o=[]
+    for n,g in zip((10,6),CFG):
+        sc,b,_=g["score"](g["M"]);toB=lambda p:np.c_[p-g["m"],np.ones(len(p))]@g["M"];C=[(f"{n} before",toB(c),v) for c,v in zip(g["A"],sc) if v>=minr]+[(f"{n} after",c,v) for c,v in zip(g["B"],b) if v>=minr];C.sort(key=lambda q:-len(q[1]))
+        for k_,c,v in C:
+            c=ST_.res(c)
+            if len(c)>=9 and all((cKDTree(k).query(c)[0]<6).mean()<.6 for _,k,_ in o):o.append((k_,c,v))
     return o
 def at(f,c):   # strand (after-coordinates) -> its place in frame f; second value: frames between f and the nearest tracked one
     nm="mt4a" if f<50020 else "mt4";G=R[nm]["G"];t=int(np.argmin(np.abs(np.array(G["F"])-f)));return ST_.fwd(G,t,toA(c) if nm=="mt4a" else c),abs(int(G["F"][t])-f)
