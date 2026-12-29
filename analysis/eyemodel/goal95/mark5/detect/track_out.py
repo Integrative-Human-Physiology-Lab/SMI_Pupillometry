@@ -32,7 +32,7 @@ def rob(P,Q,ridge=0):
     return P+A@c
 OF=np.arange(-4,4.01,.25)
 def step(x,Ia,Ib,E,mode):   # lines x (list) from picture a to b
-    P=np.concatenate(x);cut=np.cumsum([len(l) for l in x])[:-1];x0,y0=np.maximum(P.min(0)-60,0).astype(int);x1,y1=np.minimum(P.max(0)+60,[960,1080]).astype(int);d=cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM).calc(hpv(Ia)[y0:y1,x0:x1],hpv(Ib)[y0:y1,x0:x1],None);u=np.stack([mc(d[...,k],[P[:,1]-y0,P[:,0]-x0],order=1,mode="nearest") for k in(0,1)],1);P1=rob(P,P+u,200.)
+    P=np.concatenate(x);cut=np.cumsum([len(l) for l in x])[:-1];x0,y0=np.maximum(P.min(0)-60,0).astype(int);x1,y1=np.minimum(P.max(0)+60,[960,1080]).astype(int);d=cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM).calc(np.ascontiguousarray(hpv(Ia)[y0:y1,x0:x1]),np.ascontiguousarray(hpv(Ib)[y0:y1,x0:x1]),None);u=np.stack([mc(d[...,k],[P[:,1]-y0,P[:,0]-x0],order=1,mode="nearest") for k in(0,1)],1);P1=rob(P,P+u,200.)
     if mode=="flow":return np.split(P1,cut)
     for wide in(1.,.6):      # pull the whole band onto the lash map, across the lashes only
         l=np.split(P1,cut);n=np.concatenate([nrm(q) for q in l]);S=mc(E,[P1[:,1,None]+OF[None]*n[:,1:],P1[:,0,None]+OF[None]*n[:,:1]],order=1);S=np.concatenate([g1(s,2,axis=0,mode="nearest") for s in np.split(S,cut)])-.02*255*np.abs(OF)*wide**-1;k=S.argmax(1);h=S.max(1)-np.median(S,1);w=np.clip(h/60.,0,1)+1e-3;b=OF[k];A=np.c_[(P1-P1.mean(0))/100,np.ones(len(P1))];M=np.concatenate([A*n[:,:1],A*n[:,1:]],1);r=b.copy()

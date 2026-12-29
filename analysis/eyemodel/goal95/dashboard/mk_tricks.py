@@ -106,9 +106,9 @@ Video compression|Remove the steady shift in the 4-pixel grid|ours|n|7|needs the
 Video compression|Many frames together, each moved into place|Segall 2004, Gunturk 2004|p|7|averages along the lash; the lash's own drift is not in it yet
 Video compression|Fit the whole lash together with its background|ours|p|7|background removed first, not fitted together yet
 Video compression|Finder trained on H.264-like loss instead of JPEG|Aliyev and Rustamov 2026|d|3|covers 78 to 90 % of the 42; equal to the first finder
-Video compression|Finder trained on several real compression strengths|Aliyev and Rustamov 2026|p|3|
-Video compression|Training from easy to hard by mixing in the clean picture|CRDS 2024|n|3|
-Video compression|Extra training weight for fine lines|MetaBit 2022|n|3|
+Video compression|Finder trained on several real compression strengths|Aliyev and Rustamov 2026|p|3|training now against a plain run; real video score still to come
+Video compression|Training from easy to hard by mixing in the clean picture|CRDS 2024|p|3|training now against a plain run; real video score still to come
+Video compression|Extra training weight for fine lines|MetaBit 2022|p|3|training now against a plain run; real video score still to come
 Video compression|Restore the picture with a network first|CRDS, MetaBit|x|-|not for measuring: a network can move or invent faint lines
 How your recorder works|Exact decoder that shows every hidden step|H.264 standard, ours|b|7|whole recording, 24,119 frames: none differs from the normal decoder
 How your recorder works|Planted lashes through your recorder's real copies and rounding: does it cause the 1 px drift?|ours|b|7|only a part: 0.25 px between halves for faint lashes, real lashes 0.75
@@ -123,7 +123,7 @@ How your recorder works|Same lash through a copy of the recorder: what survives?
 How your recorder works|Picture is soft before compression: measure the blur, put it in the fit|ours|n|7|fine detail ends near 3 pixels
 Human vision and your ideas|Lashes seen by change, lighter and darker|you|b|3|planted: 100 % against 26 % by darkness; real video: 27 to 44 % against 37 to 47 %
 Human vision and your ideas|Lashes fade in and out: short pieces|you|d|3|coverage from 68 to 81-85 %
-Human vision and your ideas|Lash or shadow only from video|you|p|3|7-frame finder training on Kaggle
+Human vision and your ideas|Lash or shadow only from video|you|b|3|real video, 90 % of lashes found: 0 to 2 % of your shadows A, B, C called lash, old finder 11 to 18 %. But one frame does as well: the gain is from training with shadows, not from movement. Only 3 wide shadows, 1 clip
 Human vision and your ideas|Dims or hides at a crossing|Huang and Zaidi 2022|n|8|read; needs many frames
 Human vision and your ideas|Look along a longer stretch where a lash is alone, shorter beside a neighbour|Hess and Field; Roelfsema; Jeurissen|n|3|next in the tracker
 Human vision and your ideas|As rigid as possible, updated through a blink|human vision|n|7|
