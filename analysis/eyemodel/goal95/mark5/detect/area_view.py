@@ -1,7 +1,5 @@
-import sys;sys.path.insert(0,"detect")
-from area_fit import *
-W=[]
-for f in FR:
-    g=cv2.createCLAHE(3,(8,8)).apply(np.clip(cv2.imread(f"f/{f}.png",0).astype(float)*1.4,0,255).astype(np.uint8))[Y0:Y1,X0:X1];b=cv2.cvtColor(g,8);m=cv2.resize(OB[f]["ok"].astype(np.uint8),(X1-X0,Y1-Y0),interpolation=0)>0;b[~m]=(b[~m]*.35).astype(np.uint8)
-    y=np.zeros(OB[f]["ok"].shape,np.float32);y[OB[f]["ok"]]=OB[f]["y"];y=cv2.resize(np.clip(128+y*900,0,255).astype(np.uint8),(X1-X0,Y1-Y0),interpolation=0);W.append(np.vstack([b,cv2.cvtColor(y,8)]))
-cv2.imwrite("nets/chk.png",np.hstack(W))
+import sys,os;sys.path[:0]=["detect","."];os.environ["AREA"]="2";import lid_means_fit as L,numpy as np,cv2
+o=[]
+for i in(0,3,6):
+    M=np.nan_to_num(L.M[L.FR[i]]["mean"]).clip(0,255).astype(np.uint8);g=cv2.cvtColor(cv2.createCLAHE(3,(8,8)).apply(M),cv2.COLOR_GRAY2BGR);ok=cv2.resize(L.OK[i].astype(np.uint8),(788,1080),interpolation=cv2.INTER_NEAREST)[:,:787]>0;d=cv2.resize(L.D[i],(788,1080))[:,:787];a=g.copy();a[ok]=(.7*a[ok]+.3*np.array([80,255,80])).astype(np.uint8);h=np.zeros_like(g);h[...,2]=(d*ok*18).clip(0,255);h[...,1]=(d*ok*11).clip(0,255);h[...,0]=(-d*ok*18).clip(0,255);o.append(np.vstack([g[400:860,100:],a[400:860,100:],h[400:860,100:]]));print(i,"px scored",int(L.OK[i].sum()))
+cv2.imwrite("nets/area2.png",np.hstack(o))

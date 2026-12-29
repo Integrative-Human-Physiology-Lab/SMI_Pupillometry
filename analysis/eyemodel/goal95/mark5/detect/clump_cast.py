@@ -7,7 +7,7 @@ if __name__=="__main__":
     from multiprocessing import Pool
     MM=1/57.4;yy,xx=np.mgrid[:1080:2,:788:2].astype(float);CA=[]
     for i in use:
-        f=L.FR[i];net=cv2.imread(f"v/lashnet2/{f}.png",0)[:,:787].astype(np.float32)/255;net=cv2.resize(cv2.GaussianBlur(net,(0,0),1.),(394,540));d=np.clip(np.nan_to_num(L.D[i]),0,15)/15;l=np.interp(xx[0],np.arange(787),L.lid[i]);dd=(yy-l[None])*MM;w=net*d*(dd>-.3)*(dd<5)*(~L.OK[i]);m=w>.03;CA.append((T(np.c_[xx[m],yy[m]]),T(dd[m].clip(0)),T(w[m]),l));print(f,"casting pixels",int(m.sum()),end="; ")
+        f=L.FR[i];net=cv2.imread(f"v/lashnet2/{f}.png",0)[:,:787].astype(np.float32)/255;net=cv2.resize(cv2.GaussianBlur(net,(0,0),1.),(394,540));d=np.clip(np.nan_to_num(L.DC[i]),0,15)/15;l=np.interp(xx[0],np.arange(787),L.lid[i]);dd=(yy-l[None])*MM;w=net*d*(dd>-.3)*(dd<5)*(~L.OKC[i]);m=w>.03;CA.append((T(np.c_[xx[m],yy[m]]),T(dd[m].clip(0)),T(w[m]),l));print(f,"casting pixels",int(m.sum()),end="; ")
     RB=12.
     def lift(P,h):
         sx=W_-1-(P[...,0]+665);sy=H_-P[...,1];v=FW+RT*((sx-W_/2)/FF)[...,None]+UP*((sy-H_/2)/FF)[...,None];v=v/v.norm(dim=-1,keepdim=True);c=POS-C;q=(v*c).sum(-1);r=RB+h;return c+v*(-q-torch.sqrt((q*q-(c*c).sum()+r*r).clamp(min=1e-3)))[...,None]

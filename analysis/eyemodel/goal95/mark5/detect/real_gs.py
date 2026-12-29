@@ -1,6 +1,6 @@
 # the repaired search on the REAL eye, next to planted cases, all 14 wrong places, and the two suspects
 exec(open("detect/gsearch.py").read())
-import pickle
+import pickle,os
 WP=[(d,0) for d in(-110,-90,-70,-50,-30,30,50,70,90,110)]+[(q,1) for q in(-60,-20,20,60)]
 D={(0,0):D14};D.update({w:setup(*w) for w in WP});rng.manual_seed(101)
 with torch.no_grad():A0=model(rnd(G14),D14,list(use))[0];B0=model(rnd(GF),F_,list(use))[0]
@@ -20,4 +20,4 @@ for w in [(0,0)]+WP:
 for n in R:
     v=np.array([R[n][w][0] for w in WP if w in R[n]])
     if len(v):print("%-34s REAL PLACE %.3f | wrong best %.3f, median %.3f | as good %d of %d"%(n,R[n][(0,0)][0],np.nanmax(v),np.nanmedian(v),(v>=R[n][(0,0)][0]).sum(),len(v)),flush=True)
-pickle.dump(R,open("detect/real_gs.pkl","wb"));print("DONE")
+pickle.dump(R,open("detect/real_gs%s.pkl"%os.environ.get("AREA",""),"wb"));print("DONE")
