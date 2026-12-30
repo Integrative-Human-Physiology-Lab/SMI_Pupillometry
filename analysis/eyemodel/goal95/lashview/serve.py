@@ -2,7 +2,7 @@
 import http.server,json,os,re,sys,time,threading,numpy as np,cv2
 D=os.path.dirname(os.path.abspath(__file__));VID="C:/Komisaruk_Lab/Studies/Iris Study/iris/RAW/BN_070622/LEFT_BN_070622_V0215_20780207_165810_1.mp4";N0=49380;NF=24119;SZ=os.path.getsize(VID);NOW=os.path.join(D,"now.json");LK=threading.Lock();CL=threading.Lock()
 os.chdir(os.path.join(D,"../centreline/mark5"));sys.path.insert(0,".");import views as W
-VW=[("raw","Raw"),("local","Local contrast"),("orient","Line direction"),("ridgew","Line width"),("hp","Fine detail"),("ridge","Dark lines"),("hat","Dark on bright"),("flat","Evened light")];FR={};cap=cv2.VideoCapture(VID)
+VW=[("raw","Raw"),("local","Local contrast"),("orient","Line direction"),("ridgew","Line width"),("hp","Fine detail"),("ridge","Dark lines"),("hat","Dark on bright"),("flat","Evened light"),("eyelashnet","Lash network (EyelashNet)"),("both","Lash network + finder"),("finder","Trained finder"),("findernew","Trained finder, new")];FR={};cap=cv2.VideoCapture(VID)
 PTS=np.array(json.load(open(os.path.join(D,"pts.json"))))
 def frame(f):   # jump near it, then name every frame by its own time stamp
     with LK:
@@ -20,6 +20,35 @@ def frame(f):   # jump near it, then name every frame by its own time stamp
                 if f in FR:break
         return FR[f].astype(np.float32)
 W.im=frame
+# the trained lash finder as one more view (Valentin, 12-29); runs on the processor, colour = direction like the Line direction view
+import subprocess
+EC="D:/Komisaruk_Lab/Iris Study/_cache_eln/";os.makedirs(EC,exist_ok=True);EP=[None];EL=threading.Lock()
+def eln(f):       # EyelashNet runs in its own environment; every answer is kept on disk
+    q=EC+f"{f}.png"
+    with EL:
+        if not os.path.exists(q):
+            if EP[0] is None or EP[0].poll() is not None:EP[0]=subprocess.Popen(["D:/Komisaruk_Lab/Iris Study/TOOLS/EyelashNet/venv/Scripts/python.exe","-W","ignore",os.path.join(D,"eyelashnet.py"),"worker"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,cwd=D)
+            t=EC+f"in_{f}.png";cv2.imwrite(t,frame(f).astype(np.uint8));EP[0].stdin.write(t+"|"+q+"\n");EP[0].stdin.flush();EP[0].stdout.readline();os.remove(t)
+    return cv2.imread(q,0)
+def view(k,f):
+    if k=="eyelashnet":return eln(f)
+    if k=="both":     # grey = lash network, colour = finder lines it supports; finder lines outside it dimmed
+        a=eln(f);b=finder("findernew",f).astype(np.float32);w=cv2.GaussianBlur(cv2.dilate((a>40).astype(np.float32),np.ones((9,9))),(0,0),2)[...,None];g=np.repeat((a*.55)[...,None],3,2);return np.clip(np.maximum(g,b*(.3+.7*w)),0,255).astype(np.uint8)
+    return finder(k,f) if k.startswith("finder") else W.make(k,f)
+NT={};NL=threading.Lock();FC={};WT="D:/Komisaruk_Lab/Iris Study/TOOLS/lash_dirnet/"
+def finder(k,f):
+    p={"finder":"kaggle_clip_out/clip_t1.pt","findernew":"t2.pt"}[k];st=os.path.getmtime(WT+p)
+    with NL:
+        if (k,f,st) in FC:return FC[k,f,st]
+        import torch
+        if WT not in sys.path:sys.path.insert(0,WT)
+        import clipnet as c;torch.set_num_threads(4)
+        if NT.get(k,(0,))[0]!=st:n=c.ClipNet();n.load_state_dict(torch.load(WT+p,map_location="cpu",weights_only=True));NT[k]=(st,n.eval())
+        q=cv2.resize(frame(f).astype(np.uint8),None,fx=.6,fy=.6,interpolation=cv2.INTER_AREA)[:648,:576];g=lambda z:np.log(z/(1-z))
+        with torch.no_grad():m=NT[k][1](c.norm(torch.from_numpy(q.copy()).float()[None,None]/255).expand(1,7,-1,-1))[0,:12]
+        m=torch.sigmoid(m-g(.15)+g(.3)).numpy();a=np.stack([m.argmax(0)*15,np.full(m.shape[1:],220),m.max(0)*255],-1).astype(np.uint8);o=cv2.resize(cv2.cvtColor(a,cv2.COLOR_HSV2BGR),(960,1080),interpolation=cv2.INTER_LINEAR)
+        if len(FC)>60:FC.pop(next(iter(FC)))
+        FC[k,f,st]=o;return o
 class S(http.server.BaseHTTPRequestHandler):
     protocol_version="HTTP/1.1"
     def log_message(s,*a):pass
@@ -35,7 +64,7 @@ class S(http.server.BaseHTTPRequestHandler):
             if p=="/views":return s.out(json.dumps(VW).encode())
             if p=="/pts":return s.out(open(os.path.join(D,"pts.json"),"rb").read())
             m=re.fullmatch(r"/v/([a-z]+)/(\d+)\.png",p)
-            if m and m[1] in dict(VW) and N0<=int(m[2])<N0+NF:return s.out(cv2.imencode(".png",W.make(m[1],int(m[2])),[1,1])[1].tobytes(),"image/png")
+            if m and m[1] in dict(VW) and N0<=int(m[2])<N0+NF:return s.out(cv2.imencode(".png",view(m[1],int(m[2])),[1,1])[1].tobytes(),"image/png")
             if p=="/video":
                 r=re.match(r"bytes=(\d+)-(\d*)",s.headers.get("Range","bytes=0-"));a=int(r[1]);b=min(int(r[2]) if r[2] else SZ-1,a+(1<<22)-1,SZ-1)
                 if a>=SZ:return s.out(b"","text/plain",416)

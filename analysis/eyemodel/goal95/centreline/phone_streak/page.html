@@ -1,0 +1,63 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Shadow and its lash</title>
+<meta name="claude:search" content="A phone matching game on one looping greyscale close-up video. A dark streak is marked, and the person taps along the hair they think casts it, or says none fits. Four rounds, with zoom, drag, slow motion and pause; answers save as they go. Dark neutral look; an image annotation app.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Figtree:wght@500;700;800&display=swap');
+:root{color-scheme:dark;--bg:#1b1c1e;--ink:#f3f3f1;--dim:#b4b5b8;--btn:#303236;--ok:#1f7a35}
+*{box-sizing:border-box;min-width:0}html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.4 Figtree,system-ui,sans-serif;overflow-x:clip}
+main{max-width:720px;min-height:100%;margin:auto;display:flex;flex-direction:column;gap:10px;padding:calc(12px + env(safe-area-inset-top,0px)) 16px calc(16px + env(safe-area-inset-bottom,0px))}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:8px}h1{font-size:22px;font-weight:800;margin:0;line-height:1.1}#n{color:var(--dim);white-space:nowrap}
+#pic{position:relative;margin:0 -16px;aspect-ratio:4/3;overflow:hidden;background:#000;touch-action:none;cursor:crosshair}
+#in{position:absolute;inset:0;transform-origin:0 0}#in *{position:absolute;inset:0;width:100%;height:100%}#in g *{position:static}
+polyline{fill:none;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+button{font:700 16px/1.15 Figtree,system-ui,sans-serif;color:var(--ink);background:var(--btn);border:2px solid transparent;border-radius:12px;min-height:48px;padding:8px}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}button:disabled{opacity:.45}
+.r{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}#ok{background:var(--ok);min-height:60px;font-size:18px}#ok:disabled{background:var(--btn)}
+p{margin:0;color:var(--dim)}b{color:#ffdc3c}i{color:#3cdcff;font-style:normal;font-weight:700}#st{font-size:14px}#end{display:flex;flex-direction:column;gap:16px;padding-top:10vh}#end h1{font-size:34px}
+textarea{width:100%;height:120px;background:#000;color:var(--ink);font:16px monospace}[hidden]{display:none!important}
+</style></head><body><main>
+<section id="go" style="display:contents"><header><h1>Which lash makes this shadow?</h1><span id="n"></span></header>
+<div id="pic"><div id="in"><img id="im" src="p.jpg" alt="Close-up of the eyelid, lashes above and a shadow on the eye below"><video id="v" muted loop playsinline autoplay preload="auto" src="s.mp4"></video><svg viewBox="0 0 1056 792"><g id="g"></g></svg></div></div>
+<p>The <b>yellow line</b> marks one dark streak on the white of the eye. Tap 2 or 3 points along the lash you think makes it. Your taps are <i>blue</i>.</p>
+<div class="r"><button id="zout">Zoom out</button><button id="zin">Zoom in</button><button id="undo">Undo tap</button></div>
+<div class="r"><button id="mode"></button><button id="slow"></button><button id="play">Pause</button></div>
+<div class="r" style="grid-template-columns:1fr 1fr"><button id="hide"></button><button id="back">Back</button></div>
+<p id="hint"></p>
+<button id="ok">Tap the lash first</button>
+<div class="r"><button data-a="nolash">No lash fits</button><button data-a="nostreak">Not a streak</button><button data-a="unsure">Can't tell</button></div></section>
+<section id="end" hidden><h1>All done, thank you</h1><p>Tell Claude you are finished. Your answers are saved, even if you go back over them.</p><button id="rev">Go back over them</button></section>
+<p id="st" role="status">Connecting…</p><div id="cp" hidden><textarea id="tx" readonly aria-label="Your answers"></textarea><button id="copy">Copy answers</button></div>
+</main><script>
+{
+const L=/*L*/{},O=/*O*/[],G=/*G*/0,N=Object.keys(L),$=i=>document.getElementById(i),K='streak-1',v=$('v');
+let A={},k=0,s=1,tx=0,ty=0,T=[],still=true,slow=false,hide=false,db=null,ready=false,Q=Promise.resolve(),pend=0,fail=0;
+try{A=JSON.parse(localStorage.getItem(K))||{}}catch(e){}
+const off=()=>still?[0,0]:O[Math.min(O.length-1,Math.floor(v.currentTime*30+.01))];
+function status(){const n=Object.keys(A).length;$('st').textContent=!db?(ready?'Not connected. Use Copy answers and paste them to Claude.':'Connecting…'):fail?'Some answers did not save. Use Copy answers.':pend?'Saving…':n?'Answers saved. You can stop any time.':'Answers save as you go.';$('cp').hidden=!(n&&((ready&&!db)||fail));$('tx').value=JSON.stringify(A)}
+function place(){const w=$('pic').clientWidth,h=$('pic').clientHeight;tx=Math.min(0,Math.max(w-w*s,tx));ty=Math.min(0,Math.max(h-h*s,ty));$('in').style.transform='translate('+tx+'px,'+ty+'px) scale('+s+')';$('zout').disabled=s<=1;$('zin').disabled=s>=4}
+function marks(){if(k>=N.length)return;const r=9/s;$('g').innerHTML=(hide?'':'<polyline stroke="#ffdc3c" stroke-width="2.5" points="'+L[N[k]].map(p=>p.join()).join(' ')+'"/>')+(T.length>1?'<polyline stroke="#3cdcff" stroke-width="2" points="'+T.map(p=>p.join()).join(' ')+'"/>':'')+T.map(p=>'<circle r="'+r+'" cx="'+p[0]+'" cy="'+p[1]+'" fill="#3cdcff" stroke="#000" stroke-width="'+2/s+'"/>').join('');
+$('ok').disabled=!T.length;$('ok').textContent=T.length?'This lash makes it':'Tap the lash first';$('undo').disabled=!T.length;$('hide').textContent=hide?'Show yellow line':'Hide yellow line';
+$('mode').textContent=still?'Camera view':'Hold lashes still';$('slow').textContent=slow?'Normal speed':'Slower';$('hint').textContent=still?'Lashes are held still. Zoom in, then drag to move around.':'What the camera saw. The marks follow the lid.'}
+function draw(){const e=k>=N.length;$('go').hidden=e;$('go').style.display=e?'none':'contents';$('end').hidden=!e;if(!e){const a=A[N[k]];T=a?.pts?a.pts.map(p=>[(p[0]+.5-G[0])*G[2],(p[1]+.5-G[1])*G[2]]):[];$('n').textContent=(k+1)+' of '+N.length;$('back').disabled=!k;document.querySelectorAll('[data-a]').forEach(b=>b.style.borderColor=a?.a===b.dataset.a?'#fff':'');marks()}status()}
+function save(id){if(!db)return;const d=JSON.parse(JSON.stringify(A[id]));pend++;status();Q=Q.then(()=>db.doc('pairs/'+id).set(d)).catch(()=>{fail++}).finally(()=>{pend--;status()})}
+function ans(a){const id=N[k];A[id]={streak:id,a,pts:a==='lash'?T.map(p=>[+(p[0]/G[2]+G[0]-.5).toFixed(1),+(p[1]/G[2]+G[1]-.5).toFixed(1)]):null,view:still?'still':'camera',t:Date.now()};try{localStorage.setItem(K,JSON.stringify(A))}catch(e){}save(id);k++;draw()}
+const P=new Map();let mv=0,pd=0;const pic=$('pic');
+pic.onpointerdown=e=>{pic.setPointerCapture(e.pointerId);P.set(e.pointerId,[e.clientX,e.clientY]);if(P.size===1)mv=0;else{mv=99;pd=0}};
+const zoomAt=(q,x,y)=>{const n=Math.min(4,Math.max(1,s*q));tx=x-(x-tx)*n/s;ty=y-(y-ty)*n/s;s=n;place();marks()};
+pic.onpointermove=e=>{const o=P.get(e.pointerId);if(!o)return;const b=pic.getBoundingClientRect(),dx=e.clientX-o[0],dy=e.clientY-o[1];P.set(e.pointerId,[e.clientX,e.clientY]);
+if(P.size===2){const[a,c]=[...P.values()],d=Math.hypot(a[0]-c[0],a[1]-c[1]);if(pd)zoomAt(d/pd,(a[0]+c[0])/2-b.left,(a[1]+c[1])/2-b.top);pd=d}else{mv+=Math.hypot(dx,dy);if(mv>8){tx+=dx;ty+=dy;place()}}};
+pic.onpointerup=e=>{if(P.size===1&&mv<=8&&T.length<5){const b=pic.getBoundingClientRect(),o=off(),q=1056/b.width;T.push([((e.clientX-b.left-tx)/s)*q-o[0],((e.clientY-b.top-ty)/s)*q-o[1]]);marks()}P.delete(e.pointerId);pd=0};pic.onpointercancel=e=>{P.delete(e.pointerId);pd=0};
+const mid=q=>zoomAt(q,pic.clientWidth/2,pic.clientHeight/2);$('zin').onclick=()=>mid(1.6);$('zout').onclick=()=>mid(1/1.6);
+$('undo').onclick=()=>{T.pop();marks()};$('hide').onclick=()=>{hide=!hide;marks()};$('back').onclick=()=>{if(k){k--;draw()}};$('rev').onclick=()=>{k=0;draw()};
+const go=()=>{v.playbackRate=slow?.3:1;v.play().catch(()=>{});$('play').textContent='Pause'};
+$('mode').onclick=()=>{still=!still;const t=v.currentTime;v.src=still?'s.mp4':'f.mp4';v.onloadeddata=()=>{v.currentTime=t;go();v.onloadeddata=null};marks()};
+$('slow').onclick=()=>{slow=!slow;v.playbackRate=slow?.3:1;marks()};$('play').onclick=()=>{if(v.paused)go();else{v.pause();$('play').textContent='Play'}};
+$('ok').onclick=()=>ans('lash');document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>ans(b.dataset.a));
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('tx').value);$('copy').textContent='Copied'}catch(e){$('tx').select()}};
+(function tick(){const o=off()||[0,0];$('g').setAttribute('transform','translate('+o[0]+' '+o[1]+')');requestAnimationFrame(tick)})();
+const next=()=>{const i=N.findIndex(n=>!A[n]);return i<0?N.length:i};k=next();place();draw();v.muted=true;v.play().catch(()=>{});addEventListener('resize',place);
+(async()=>{let d=null;try{d=await window.claude?.use?.('db')}catch(e){}
+if(d){try{const r=await d.collection('pairs').get();db=d;const have={};r.docs.forEach(x=>{const q=x.data();if(q&&L[q.streak])have[q.streak]=q});for(const i in A)if(!have[i]||have[i].t<A[i].t)save(i);let c=0;for(const i in have)if(!A[i]){A[i]={...have[i]};c=1}if(c){k=next();draw()}}catch(e){db=null}}ready=true;status()})();
+}
+</script></body></html>

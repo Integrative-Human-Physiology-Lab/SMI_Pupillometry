@@ -1,0 +1,62 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Lash or not</title>
+<meta name="claude:search" content="A phone review tool, one close-up greyscale picture at a time with a green line drawn on it. The person taps Lash, Not a lash or Can't tell, can hide the line and zoom, and answers save as they go. Dark neutral look; an image labelling or annotation app.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Figtree:wght@500;700;800&display=swap');
+:root{color-scheme:dark;--bg:#1b1c1e;--ink:#f3f3f1;--dim:#b4b5b8;--btn:#303236;--line:#4dff5c}
+*{box-sizing:border-box;min-width:0}html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.4 Figtree,system-ui,sans-serif;overflow-x:clip}
+main{max-width:640px;min-height:100%;margin:auto;display:flex;flex-direction:column;gap:12px;padding:calc(12px + env(safe-area-inset-top,0px)) 16px calc(16px + env(safe-area-inset-bottom,0px))}
+header{display:flex;justify-content:space-between;align-items:baseline}
+h1{font-size:22px;font-weight:800;margin:0;line-height:1.1}#n{color:var(--dim);font-variant-numeric:tabular-nums}
+#bar{height:5px;background:#3a3c40;border-radius:3px}#bar i{display:block;height:100%;width:0;background:var(--line);border-radius:3px}
+#pic{position:relative;margin:0 -16px;aspect-ratio:4/3;overflow:hidden;background:#000;cursor:pointer;border:0;padding:0;display:block;width:calc(100% + 32px);touch-action:manipulation}
+#in{position:absolute;inset:0}#in img,#in svg{position:absolute;inset:0;width:100%;height:100%}
+polyline{fill:none;stroke:var(--line);stroke-width:2.5;vector-effect:non-scaling-stroke;stroke-linecap:round;stroke-linejoin:round}
+.r{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.t{grid-template-columns:repeat(3,minmax(0,1fr))}
+button{font:700 16px/1.15 Figtree,system-ui,sans-serif;color:var(--ink);background:var(--btn);border:2px solid transparent;border-radius:12px;min-height:48px;padding:8px}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}button[aria-pressed=true]{border-color:var(--ink)}
+.a button{min-height:72px;font-size:17px}#yes{background:#1f7a35}#no{background:#a5342c}
+p{margin:0;color:var(--dim)}#st{font-size:14px;min-height:20px}#end h1{font-size:34px}#end{display:flex;flex-direction:column;gap:16px;padding-top:10vh}
+textarea{width:100%;height:120px;background:#000;color:var(--ink);font:16px monospace;border:1px solid #555;border-radius:8px}[hidden]{display:none!important}
+</style></head><body><main>
+<section id="go" style="display:contents">
+<header><h1>Is there a lash under the line?</h1><span id="n"></span></header>
+<div id="bar"><i></i></div>
+<button id="pic" aria-label="Show or hide the green line"><span id="in"><img id="im" alt="Close-up of the eyelid"><svg viewBox="0 0 720 540"><polyline id="pl"/></svg></span></button>
+<p>Tap the picture to hide or show the line.</p>
+<div class="r t"><button id="zoom" aria-pressed="false">Zoom in</button><button id="jump" aria-pressed="false">Line jumps</button><button id="back">Back</button></div>
+<div class="r a"><button id="yes">Lash</button><button id="no">Not a lash</button><button id="cant">Can't tell</button></div>
+<p>"Line jumps": it starts on one lash and moves to another. Tap it before you answer. A few lines are wrong on purpose.</p>
+</section>
+<section id="end" hidden><h1>All done, thank you</h1><p id="sum"></p><button id="rev">Go back over them</button></section>
+<p id="st" role="status">Connecting…</p><div id="cp" hidden><textarea id="tx" readonly></textarea><button id="copy">Copy answers</button></div>
+</main><script>
+{
+const C=/*CARDS*/[],$=i=>document.getElementById(i),K='lash-or-not-1';let A={},k=0,z=0,db=null,Q=Promise.resolve(),fail=0,pend=0;
+try{A=JSON.parse(localStorage.getItem(K))||{}}catch(e){}
+const next=()=>{const i=C.findIndex(c=>!A[c.id]);return i<0?C.length:i};
+function status(){const n=Object.keys(A).length;$('st').textContent=!db?(ready?'Not connected. Use Copy answers and paste them to Claude.':'Connecting…'):fail?'Some answers did not save. Use Copy answers.':pend?'Saving…':n?'Answers saved. You can stop any time.':'Answers save as you go. You can stop any time.';
+$('cp').hidden=!(n&&((ready&&!db)||fail));$('tx').value=C.filter(c=>A[c.id]).map(c=>c.id+':'+A[c.id].a+(A[c.id].j?'+jumps':'')).join(', ')}
+let ready=false;
+function draw(){const e=k>=C.length;$('go').hidden=e;$('go').style.display=e?'none':'contents';$('end').hidden=!e;const n=Object.keys(A).length;
+if(e){const f=v=>C.filter(c=>A[c.id]?.a===v).length;$('sum').textContent=f('lash')+' lash, '+f('not')+' not a lash, '+f('unsure')+" can't tell."}
+else{const c=C[k],a=A[c.id];$('im').src='c/'+c.id+'.jpg';$('pl').setAttribute('points',c.p.join(' '));$('pl').style.visibility='';const m=[0,1].map(j=>{const v=c.p.map(p=>p[j]);return(Math.min(...v)+Math.max(...v))/2});
+$('in').style.transformOrigin=m[0]/7.2+'% '+m[1]/5.4+'%';$('n').textContent=(k+1)+' of '+C.length;$('jump').setAttribute('aria-pressed',!!a?.j);
+[['yes','lash'],['no','not'],['cant','unsure']].forEach(([b,v])=>$(b).setAttribute('aria-pressed',a?.a===v));$('back').disabled=!k;if(C[k+1])new Image().src='c/'+C[k+1].id+'.jpg'}
+document.querySelector('#bar i').style.width=100*n/C.length+'%';status()}
+function save(id){if(!db)return;const v={...A[id]};pend++;status();Q=Q.then(()=>db.doc('answers/c'+id).set(v)).catch(()=>{fail++}).finally(()=>{pend--;status()})}
+function ans(v){const id=C[k].id;A[id]={card:id,a:v,j:$('jump').getAttribute('aria-pressed')==='true',t:Date.now()};try{localStorage.setItem(K,JSON.stringify(A))}catch(e){}save(id);k++;draw()}
+$('yes').onclick=()=>ans('lash');$('no').onclick=()=>ans('not');$('cant').onclick=()=>ans('unsure');
+$('back').onclick=()=>{if(k){k--;draw()}};$('rev').onclick=()=>{k=0;draw()};
+$('jump').onclick=e=>{const b=e.currentTarget;b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true')};
+$('zoom').onclick=()=>{z=!z;$('in').style.transform=z?'scale(2.2)':'';$('zoom').setAttribute('aria-pressed',z);$('zoom').textContent=z?'Zoom out':'Zoom in'};
+$('pic').onclick=()=>{const s=$('pl').style;s.visibility=s.visibility?'':'hidden'};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('tx').value);$('copy').textContent='Copied'}catch(e){$('tx').select()}};
+k=next();draw();
+(async()=>{let d=null;try{d=await window.claude?.use?.('db')}catch(e){}
+if(d){try{const s=await d.collection('answers').limit(200).get();const have={};s.docs.forEach(x=>{const v=x.data();if(v&&v.card)have[v.card]=v});db=d;
+for(const id in A)if(!have[id]||have[id].t<A[id].t)save(id);let ch=0;for(const id in have)if(!A[id]){A[id]=have[id];ch=1}
+if(ch&&!pend){k=next();draw()}}catch(e){db=null}}ready=true;status()})();
+}
+</script></body></html>

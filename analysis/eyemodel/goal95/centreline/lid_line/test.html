@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Draw the lid line</title>
+<meta name="claude:search" content="A phone tool for drawing one line with a finger on 17 close-up frames of a lifting eyelid. The person slides through the frames, draws the line where they see it, and the page fills in the frames between. Dark screen with one large picture, a slider and a few buttons. Lines save by themselves.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Figtree:wght@500;700;800&display=swap');
+:root{color-scheme:dark;--bg:#1b1c1e;--ink:#f3f3f1;--dim:#b4b5b8;--btn:#303236;--ok:#1f7a35}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.4 Figtree,system-ui,sans-serif;overflow-x:clip}
+main{max-width:640px;margin:auto;display:flex;flex-direction:column;gap:10px;padding:calc(12px + env(safe-area-inset-top,0px)) 16px calc(16px + env(safe-area-inset-bottom,0px))}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+h1{font-size:22px;font-weight:800;margin:0}#n{color:var(--dim)}
+#pic{position:relative;margin:0 -16px;aspect-ratio:456/520;overflow:hidden;background:#000;touch-action:none;cursor:crosshair}
+#pic img,#pic svg{position:absolute;inset:0;width:100%;height:100%;user-select:none;-webkit-user-drag:none;pointer-events:none}
+path{fill:none;stroke-linecap:round;stroke-linejoin:round}
+#marks{display:grid;grid-template-columns:repeat(17,minmax(0,1fr));gap:2px;height:8px}#marks i{border-radius:2px;background:var(--btn)}#marks i.on{background:#ffd83c}
+input{width:100%;height:32px;accent-color:#fff;margin:0}
+button{font:700 16px/1.15 Figtree,system-ui,sans-serif;color:var(--ink);background:var(--btn);border:2px solid transparent;border-radius:12px;min-height:50px;padding:8px 4px}
+button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2px}button:disabled{opacity:.45}
+.r{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+p{margin:0;color:var(--dim)}#say{color:var(--ink);font-weight:700;font-size:17px;min-height:48px}
+</style></head><body><script>window.__D={};window.onerror=(m,a,l,c)=>console.log('ERR '+m+' '+l+':'+c);window.claude={use:async()=>({collection:()=>({get:async()=>({docs:[]})}),doc:p=>({set:async d=>{__D[p]=d}})})}</script><main>
+<header><h1>Draw the lid line</h1><span id="n"></span></header>
+<div id="pic"><img id="im" alt="Close-up of the eyelid and lashes"><svg viewBox="0 0 456 520"><g id="g"></g></svg></div>
+<div id="marks" aria-hidden="true"></div>
+<input id="pos" type="range" min="0" max="16" value="16" aria-label="Frame">
+<div id="say" role="status"></div>
+<div class="r"><button id="back">◀ Frame</button><button id="play">Play</button><button id="next">Frame ▶</button></div>
+<div class="r"><button id="undo">Undo</button><button id="clear">Clear this frame</button><button id="hide">Hide line</button></div>
+<p>Drag your finger along the line where the lashes come out of the lid. One frame is enough. Three (lid low, middle, high) are better: the page fills in the ones between, shown dashed. Drawing again replaces the line.</p>
+<p id="st"></p>
+</main>
+<script>{
+const $=i=>document.getElementById(i),N=17,F0=42950,X0=1230,Y0=260,KEY='lidline1';
+let f=16,L={},hist=[],cur=null,pid=null,hidden=false,timer=0,db=null,ready=false,pend=0,fail='',Q=Promise.resolve();
+try{L=JSON.parse(localStorage.getItem(KEY)||'{}')||{}}catch(e){}
+const img=[];for(let i=0;i<N;i++){img[i]=new Image();img[i].src='site/f'+i+'.jpg'}
+const has=i=>L[i]&&L[i].p&&L[i].p.length>1;
+function even(p,n){const d=[0];for(let i=1;i<p.length;i++)d.push(d[i-1]+Math.hypot(p[i][0]-p[i-1][0],p[i][1]-p[i-1][1]));const T=d[d.length-1];let j=0;return Array.from({length:n},(_,k)=>{const t=T*k/(n-1);while(j<p.length-2&&d[j+1]<t)j++;const u=(t-d[j])/((d[j+1]-d[j])||1);return[0,1].map(q=>p[j][q]+(p[j+1][q]-p[j][q])*Math.min(1,Math.max(0,u)))})}
+function line(i){if(has(i))return{p:L[i].p,own:true};let a=i,b=i;while(a>=0&&!has(a))a--;while(b<N&&!has(b))b++;if(a<0||b>=N)return null;const A=L[a].p,B=L[b].p,u=(i-a)/(b-a);return{p:A.map((q,k)=>[q[0]+(B[k][0]-q[0])*u,q[1]+(B[k][1]-q[1])*u]),own:false}}
+const D=p=>'M'+p.map(q=>q[0].toFixed(1)+' '+q[1].toFixed(1)).join('L');
+function ui(){$('im').src='site/f'+f+'.jpg';$('pos').value=f;const l=cur?{p:cur,own:true}:line(f);
+$('g').innerHTML=l&&!hidden&&l.p.length>1?`<path d="${D(l.p)}" stroke="#000" stroke-opacity=".5" stroke-width="4"/><path d="${D(l.p)}" stroke="#ffd83c" stroke-width="2" ${l.own?'':'stroke-dasharray="1 5"'}/>`:'';
+const c=[...Array(N).keys()].filter(has).length;$('marks').innerHTML=[...Array(N).keys()].map(i=>`<i class="${has(i)?'on':''}"></i>`).join('');$('n').textContent=c+(c===1?' frame drawn':' frames drawn');
+$('say').textContent=!c?'Draw the lid line on this frame, or move to one where you see it better.':has(f)?(c<3?'Got it. Move to another frame and draw it there too, or stop here.':'Got it. You can stop here.'):l?'This one is filled in. Draw over it if it is off.':'No line here yet.';
+$('undo').disabled=!hist.length;$('clear').disabled=!has(f);$('hide').textContent=hidden?'Show line':'Hide line';$('play').textContent=timer?'Stop':'Play';$('back').disabled=f<1;$('next').disabled=f>=N-1;
+$('st').textContent=!ready?'Loading saved lines...':db&&!fail&&!pend?'Saved.':pend?'Saving...':'Kept on this phone only. Please send a screenshot when you are done.'}
+function put(i){const e=L[i];try{localStorage.setItem(KEY,JSON.stringify(L))}catch(x){}if(!db)return;pend++;const d={frame:F0+i,t:e.t,pts:e.p.map(q=>[+(X0+q[0]).toFixed(1),+(Y0+q[1]).toFixed(1)])};Q=Q.then(()=>db.doc('lid/f'+(F0+i)).set(d)).then(()=>{fail=''}).catch(x=>{fail='x'}).finally(()=>{pend--;ui()})}
+function set(i,p){hist.push([i,L[i]?L[i].p:[]]);L[i]={p,t:Date.now()};put(i);ui()}
+function go(i){f=Math.min(N-1,Math.max(0,i));ui()}function stop(){clearInterval(timer);timer=0}
+const at=e=>{const b=$('pic').getBoundingClientRect();return[(e.clientX-b.left)/b.width*456,(e.clientY-b.top)/b.height*520]};
+$('pic').onpointerdown=e=>{if(pid!==null)return;stop();hidden=false;pid=e.pointerId;try{$('pic').setPointerCapture(pid)}catch(x){}cur=[at(e)];ui()};
+$('pic').onpointermove=e=>{if(e.pointerId!==pid)return;const q=at(e),l=cur[cur.length-1];if(Math.hypot(q[0]-l[0],q[1]-l[1])>2){cur.push(q);ui()}};
+$('pic').onpointerup=e=>{if(e.pointerId!==pid)return;pid=null;let p=cur;cur=null;let T=0;for(let i=1;i<p.length;i++)T+=Math.hypot(p[i][0]-p[i-1][0],p[i][1]-p[i-1][1]);if(T>40){if(p[0][0]>p[p.length-1][0])p.reverse();set(f,even(p,40))}else ui()};
+$('pic').onpointercancel=()=>{pid=null;cur=null;ui()};
+$('pos').oninput=e=>{stop();go(+e.target.value)};$('back').onclick=()=>{stop();go(f-1)};$('next').onclick=()=>{stop();go(f+1)};
+$('play').onclick=()=>{if(timer)stop();else{let d=f>=N-1?-1:1;timer=setInterval(()=>{if(f>=N-1)d=-1;if(f<=0)d=1;go(f+d)},300)}ui()};
+$('undo').onclick=()=>{const h=hist.pop();if(!h)return;L[h[0]]={p:h[1],t:Date.now()};put(h[0]);go(h[0])};
+$('clear').onclick=()=>set(f,[]);$('hide').onclick=()=>{hidden=!hidden;ui()};
+ui();
+(async()=>{let d=null;try{d=window.claude&&claude.use?await claude.use('db'):null}catch(e){}
+if(d){try{const r=await d.collection('lid').get(),seen={};db=d;r.docs.forEach(x=>{const q=x.data();if(!q||!q.frame||!Array.isArray(q.pts))return;const i=q.frame-F0;seen[i]=q.t;if(!L[i]||q.t>L[i].t)L[i]={t:q.t,p:q.pts.map(a=>[a[0]-X0,a[1]-Y0])}});Object.keys(L).forEach(i=>{if(!(seen[i]>=L[i].t))put(+i)})}catch(e){db=null}}ready=true;ui()})();
+}</script><script>setTimeout(async()=>{const P=document.getElementById('pic'),w=t=>new Promise(r=>setTimeout(r,t)),S=()=>console.log('SAY '+['n','say','st'].map(i=>document.getElementById(i).textContent).join(' | ')+' f='+document.getElementById('pos').value),ev=(n,x,y)=>{const b=P.getBoundingClientRect();P.dispatchEvent(new PointerEvent(n,{pointerId:1,clientX:b.left+x*b.width,clientY:b.top+y*b.height,bubbles:true}))},dr=(dy)=>{ev('pointerdown',.1,.2+dy);for(let i=1;i<=20;i++)ev('pointermove',.1+i*.035,.2+dy+i*.018);ev('pointerup',.8,.56+dy)};S();dr(0);await w(200);S();const p=document.getElementById('pos');p.value=0;p.dispatchEvent(new Event('input'));dr(.15);await w(200);S();p.value=8;p.dispatchEvent(new Event('input'));await w(200);S();document.getElementById('undo').click();await w(200);S();dr(.1);p.value=12;p.dispatchEvent(new Event('input'));dr(.05);p.value=14;p.dispatchEvent(new Event('input'));await w(300);S();const d=__D['lid/f42966'];console.log('SAVED '+Object.keys(__D)+' '+d.pts.length+' '+JSON.stringify([d.pts[0],d.pts[39]])+' wide '+document.documentElement.scrollWidth+'/'+innerWidth)},1500)</script></body></html>

@@ -1,0 +1,63 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Which way does it go</title>
+<meta name="claude:search" content="A phone review tool for line crossings. Each card shows one close-up greyscale picture with several numbered ways the coloured lines could connect. The person taps the one that looks right, or says none, can't tell or not lashes, and answers save as they go. Dark neutral look; an image labelling or annotation app.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Figtree:wght@500;700;800&display=swap');
+:root{color-scheme:dark;--bg:#1b1c1e;--ink:#f3f3f1;--dim:#b4b5b8;--btn:#303236;--ok:#1f7a35}
+*{box-sizing:border-box;min-width:0}html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.4 Figtree,system-ui,sans-serif;overflow-x:clip}
+main{max-width:640px;min-height:100%;margin:auto;display:flex;flex-direction:column;gap:10px;padding:calc(12px + env(safe-area-inset-top,0px)) 16px calc(16px + env(safe-area-inset-bottom,0px))}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+h1{font-size:22px;font-weight:800;margin:0;line-height:1.1}#n{color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap}
+#bar{height:5px;background:#3a3c40;border-radius:3px}#bar i{display:block;height:100%;width:0;background:var(--ink);border-radius:3px}
+button{font:700 16px/1.15 Figtree,system-ui,sans-serif;color:var(--ink);background:var(--btn);border:2px solid transparent;border-radius:12px;min-height:48px;padding:8px}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.v{position:relative;aspect-ratio:4/3;overflow:hidden;background:#000;padding:0;display:block}.v img,.v svg{position:absolute;inset:0;width:100%;height:100%}
+#pic{margin:0 -16px;width:calc(100% + 32px);border:0;border-radius:0;touch-action:manipulation}
+polyline{fill:none;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke;stroke-width:2.5}
+#op{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px}#op.two{grid-template-columns:repeat(2,minmax(0,1fr))}#op .v{border:3px solid #4a4c51;border-radius:10px}#op .v[aria-pressed=true]{border-color:#fff}
+#op b{position:absolute;left:4px;top:4px;background:#000c;border-radius:6px;padding:3px 8px}#op polyline{stroke-width:2}
+.r{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}#ok{background:var(--ok);min-height:60px;font-size:18px}#ok:disabled{background:var(--btn);color:var(--dim)}
+p{margin:0;color:var(--dim)}#st{font-size:14px}#end{display:flex;flex-direction:column;gap:16px;padding-top:10vh}#end h1{font-size:34px}
+textarea{width:100%;height:120px;background:#000;color:var(--ink);font:16px monospace;border:1px solid #555;border-radius:8px}[hidden]{display:none!important}
+</style></head><body><main>
+<section id="go" style="display:contents">
+<header><h1>Which way do the lashes go?</h1><span id="n"></span></header><div id="bar"><i></i></div>
+<button id="pic" class="v" aria-label="Show or hide the lines"></button>
+<p>One colour is one lash. Dots mark where a line stops. Tap the big picture to hide the lines.</p>
+<div id="op"></div>
+<button id="ok" disabled>Tap a version first</button>
+<div class="r"><button data-a="none">None is right</button><button data-a="notlash">Not lashes</button><button data-a="unsure">Can't tell</button></div>
+<div class="r" style="grid-template-columns:1fr 1fr"><button id="zoom">Zoom in</button><button id="back">Back</button></div>
+</section>
+<section id="end" hidden><h1>All done, thank you</h1><p>Tell Claude you are finished.</p><button id="rev">Go back over them</button></section>
+<p id="st" role="status">Connecting…</p><div id="cp" hidden><textarea id="tx" readonly aria-label="Your answers"></textarea><button id="copy">Copy answers</button></div>
+</main><script>
+{
+const C=/*CARDS*/[],$=i=>document.getElementById(i),K='which-way-1',COL=['#4dff5c','#ff4dff','#3cdcff','#ffdc3c','#ff8c3c','#ff5050','#788cff','#ffffff','#c8ff96','#ffa0c8'];
+let A={},k=0,z=false,hide=false,sel=-1,db=null,ready=false,Q=Promise.resolve(),pend=0,fail=0;
+try{A=JSON.parse(localStorage.getItem(K))||{}}catch(e){}
+const next=()=>{const i=C.findIndex(c=>!A[c.id]);return i<0?C.length:i};
+const pts=(l,m)=>l.map(p=>p.join()).join(' ');
+const view=(c,o,r)=>'<img alt="" src="c/'+c.id+'.jpg">'+(o?'<svg viewBox="0 0 720 540">'+o.map(([i,l])=>'<polyline stroke="'+COL[i%10]+'" points="'+pts(l)+'"/>'+[l[0],l[l.length-1]].map(p=>'<circle r="'+r+'" cx="'+p[0]+'" cy="'+p[1]+'" fill="'+COL[i%10]+'"/>').join('')).join('')+'</svg>':'');
+function status(){const n=Object.keys(A).length;$('st').textContent=!db?(ready?'Not connected. Use Copy answers and paste them to Claude.':'Connecting…'):fail?'Some answers did not save. Use Copy answers.':pend?'Saving…':n?'Answers saved. You can stop any time.':'Answers save as you go. You can stop any time.';
+$('cp').hidden=!(n&&((ready&&!db)||fail));$('tx').value=C.filter(c=>A[c.id]).map(c=>c.id+':'+A[c.id].a).join(', ')}
+function big(){const c=C[k];$('pic').innerHTML='<span style="position:absolute;inset:0;transform:'+(z?'scale(1.8)':'none')+'">'+view(c,sel<0||hide?null:c.o[sel],5)+'</span>';$('zoom').textContent=z?'Zoom out':'Zoom in';
+document.querySelectorAll('#op button').forEach((b,i)=>b.setAttribute('aria-pressed',i===sel));$('ok').disabled=sel<0;$('ok').textContent=sel<0?'Tap a version first':'Version '+(sel+1)+' is right'}
+function draw(){const e=k>=C.length;$('go').hidden=e;$('go').style.display=e?'none':'contents';$('end').hidden=!e;
+if(!e){const c=C[k],a=A[c.id];sel=a&&+a.a>=0&&a.a!==''&&!isNaN(a.a)?+a.a:-1;hide=false;$('op').className=c.o.length%3===1||c.o.length===2?'two':'';$('op').innerHTML=c.o.map((o,i)=>'<button class="v" aria-label="Version '+(i+1)+'">'+view(c,o,9)+'<b>'+(i+1)+'</b></button>').join('');
+document.querySelectorAll('#op button').forEach((b,i)=>b.onclick=()=>{sel=i;hide=false;big()});document.querySelectorAll('[data-a]').forEach(b=>b.style.borderColor=a&&a.a===b.dataset.a?'#fff':'');
+$('n').textContent=(k+1)+' of '+C.length;$('back').disabled=!k;big();if(C[k+1])new Image().src='c/'+C[k+1].id+'.jpg'}
+document.querySelector('#bar i').style.width=100*Object.keys(A).length/C.length+'%';status()}
+function save(id){if(!db)return;const v={...A[id]};pend++;status();Q=Q.then(()=>db.doc('answers/c'+id).set(v)).catch(()=>{fail++}).finally(()=>{pend--;status()})}
+function ans(v){const id=C[k].id;A[id]={card:id,a:String(v),t:Date.now()};try{localStorage.setItem(K,JSON.stringify(A))}catch(e){}save(id);k++;draw();scrollTo(0,0)}
+$('ok').onclick=()=>ans(sel);document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>ans(b.dataset.a));
+$('pic').onclick=()=>{hide=!hide;big()};$('zoom').onclick=()=>{z=!z;big()};$('back').onclick=()=>{if(k){k--;draw()}};$('rev').onclick=()=>{k=0;draw()};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('tx').value);$('copy').textContent='Copied'}catch(e){$('tx').select()}};
+k=next();draw();if(location.hash==='#v2'){sel=1;big()}
+(async()=>{let d=null;try{d=await window.claude?.use?.('db')}catch(e){}
+if(d){try{const s=await d.collection('answers').limit(200).get();const have={};s.docs.forEach(x=>{const v=x.data();if(v&&v.card)have[v.card]=v});db=d;
+for(const id in A)if(!have[id]||have[id].t<A[id].t)save(id);let ch=0;for(const id in have)if(!A[id]){A[id]={...have[id]};ch=1}
+if(ch){k=next();draw()}}catch(e){db=null}}ready=true;status()})();
+}
+</script></body></html>

@@ -1,0 +1,69 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Shadows as it closes</title>
+<meta name="claude:search" content="A phone tool that plays five short slow-motion close-up videos of an eyelid lowering or lifting. The person pauses on a frame, taps the end of a hair's shadow and then the end of the hair that makes it, and pairs save as they go. Pinch zoom, frame stepping and undo. Dark neutral look; a video annotation app.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Figtree:wght@500;700;800&display=swap');
+:root{color-scheme:dark;--bg:#1b1c1e;--ink:#f3f3f1;--dim:#b4b5b8;--btn:#303236}
+*{box-sizing:border-box;min-width:0}html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.4 Figtree,system-ui,sans-serif;overflow-x:clip}
+main{max-width:720px;margin:auto;display:flex;flex-direction:column;gap:10px;padding:calc(12px + env(safe-area-inset-top,0px)) 16px calc(16px + env(safe-area-inset-bottom,0px))}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:8px}h1{font-size:22px;font-weight:800;margin:0;line-height:1.1}#n{color:var(--dim);white-space:nowrap}
+#pic{position:relative;margin:0 -16px;aspect-ratio:1;overflow:hidden;background:#000;touch-action:none;cursor:crosshair}
+#in{position:absolute;inset:0;transform-origin:0 0}#in video,#in svg{position:absolute;inset:0;width:100%;height:100%}
+input{width:100%;height:32px;accent-color:#fff;margin:0}
+button{font:700 16px/1.15 Figtree,system-ui,sans-serif;color:var(--ink);background:var(--btn);border:2px solid transparent;border-radius:12px;min-height:48px;padding:8px 4px}
+button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2px}button:disabled{opacity:.45}button[aria-pressed=true]{border-color:#fff}
+.r{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.t{grid-template-columns:repeat(3,minmax(0,1fr))}
+p{margin:0;color:var(--dim)}#say{color:var(--ink);font-weight:700;font-size:17px;min-height:48px}b{color:#ffdc3c}i{color:#3cdcff;font-style:normal;font-weight:700}#st{font-size:14px}
+textarea{width:100%;height:120px;background:#000;color:var(--ink);font:16px monospace}[hidden]{display:none!important}
+</style></head><body><main>
+<header><h1>Match shadows as the lid moves</h1><span id="n"></span></header>
+<div id="pic"><div id="in"><video id="v" muted loop playsinline autoplay preload="auto"></video><svg viewBox="0 0 1036 1036"><g id="g"></g></svg></div></div>
+<input id="pos" type="range" min="0" value="0" aria-label="Position in the video">
+<p id="say" role="status"></p>
+<div class="r"><button id="prev" aria-label="One frame back">◀ Frame</button><button id="play">Pause</button><button id="nxt" aria-label="One frame forward">Frame ▶</button><button id="spd"></button></div>
+<div class="r t"><button id="zout">Zoom out</button><button id="zin">Zoom in</button><button id="undo">Undo</button></div>
+<div class="r" id="cl" style="grid-template-columns:repeat(5,minmax(0,1fr))"></div>
+<div class="r t"><button id="sure" aria-pressed="false">I'm sure</button><button id="hide" aria-pressed="false">Hide marks</button><button id="none">None here</button></div>
+<p>Pause when you see a lash and its shadow. Tap the <b>end of the shadow</b>, then the <i>end of the lash</i> that makes it. Do as many as you like, on any frame. "I'm sure" marks your last pair as certain.</p>
+<p id="st">Connecting…</p><div id="cp" hidden><textarea id="tx" readonly aria-label="Your pairs"></textarea><button id="copy">Copy pairs</button></div>
+</main><script>
+{
+const M=[{"n": "b", "f0": 49993, "len": 57}, {"n": "d", "f0": 42609, "len": 42}, {"n": "e", "f0": 42943, "len": 66}, {"n": "c", "f0": 63444, "len": 87}, {"n": "a", "f0": 42700, "len": 39}],G=[820, 120, 1.4],S=1036,$=i=>document.getElementById(i),v=$('v'),pic=$('pic'),K='tips-1';
+let A=[],k=0,s=1,tx=0,ty=0,W=null,slow=true,hide=false,db=null,ready=false,Q=Promise.resolve(),pend=0,fail=0;
+try{A=JSON.parse(localStorage.getItem(K))||[]}catch(e){}
+const fr=()=>Math.min(M[k].len-1,Math.max(0,Math.floor(v.currentTime*30+.02))),raw=p=>[+(p[0]/G[2]+G[0]).toFixed(1),+(p[1]/G[2]+G[1]).toFixed(1)],un=p=>[(p[0]-G[0])*G[2],(p[1]-G[1])*G[2]];
+const keep=()=>{try{localStorage.setItem(K,JSON.stringify(A))}catch(e){}};
+function put(f){pend++;ui();Q=Q.then(f).catch(()=>{fail++}).finally(()=>{pend--;ui()})}
+const save=a=>{const d=JSON.parse(JSON.stringify(a));if(db)put(()=>db.doc('tips/'+d.id).set(d))};
+function ui(){const m=A.filter(a=>a.lash);$('n').textContent=m.length+(m.length===1?' pair':' pairs');$('say').textContent=W?'Now tap the end of the lash that makes it.':v.paused?'Tap the end of a shadow.':'Pause when you see a lash and its shadow.';
+$('spd').textContent=slow?'Full speed':'Slow';$('play').textContent=v.paused?'Play':'Pause';$('undo').disabled=!W&&!A.length;$('zout').disabled=s<=1;$('zin').disabled=s>=5;const l=m[m.length-1];$('sure').disabled=!l;$('sure').setAttribute('aria-pressed',!!l?.sure);$('hide').setAttribute('aria-pressed',hide);$('none').setAttribute('aria-pressed',A.some(a=>a.none&&a.clip===M[k].n));
+document.querySelectorAll('#cl button').forEach((b,i)=>b.setAttribute('aria-pressed',i===k));
+$('st').textContent=!db?(ready?'Not connected. Use Copy pairs and paste them to Claude.':'Connecting…'):fail?'Something did not save. Use Copy pairs.':pend?'Saving…':A.length?'Saved. You can stop any time.':'Pairs save as you go.';$('cp').hidden=!(A.length&&((ready&&!db)||fail));$('tx').value=JSON.stringify(A)}
+function marks(){const f=fr()+M[k].f0,r=8/s,L=[];if(!hide)for(const a of A)if(a.lash&&a.clip===M[k].n&&Math.abs(a.frame-f)<1)L.push([un(a.shadow),un(a.lash)]);if(W)L.push([un(W.shadow)]);
+$('g').innerHTML=L.map(p=>(p[1]?'<line x1="'+p[0][0]+'" y1="'+p[0][1]+'" x2="'+p[1][0]+'" y2="'+p[1][1]+'" stroke="#fff" stroke-dasharray="'+6/s+'" stroke-width="'+2/s+'"/>':'')+p.map((q,i)=>'<circle cx="'+q[0]+'" cy="'+q[1]+'" r="'+r+'" fill="'+(i?'#3cdcff':'#ffdc3c')+'" stroke="#000" stroke-width="'+2/s+'"/>').join('')).join('')}
+function place(){const w=pic.clientWidth;tx=Math.min(0,Math.max(w-w*s,tx));ty=Math.min(0,Math.max(w-w*s,ty));$('in').style.transform='translate('+tx+'px,'+ty+'px) scale('+s+')';marks()}
+const zoomAt=(q,x,y)=>{const n=Math.min(5,Math.max(1,s*q));tx=x-(x-tx)*n/s;ty=y-(y-ty)*n/s;s=n;place();ui()};
+const stop=f=>{v.pause();v.currentTime=((f??fr())+.5)/30;ui()},go=()=>{v.playbackRate=slow?.25:1;v.play().catch(()=>{}).then(ui)};
+function clip(i){k=i;W=null;v.src=M[k].n+'.mp4';$('pos').max=M[k].len-1;v.onloadeddata=()=>{v.playbackRate=slow?.25:1;v.play().catch(()=>{}).then(ui)};ui()}
+const P=new Map();let mv=0,pd=0;
+pic.onpointerdown=e=>{pic.setPointerCapture(e.pointerId);P.set(e.pointerId,[e.clientX,e.clientY]);if(P.size===1)mv=0;else{mv=99;pd=0}};
+pic.onpointermove=e=>{const o=P.get(e.pointerId);if(!o)return;const b=pic.getBoundingClientRect(),dx=e.clientX-o[0],dy=e.clientY-o[1];P.set(e.pointerId,[e.clientX,e.clientY]);
+if(P.size===2){const[a,c]=[...P.values()],d=Math.hypot(a[0]-c[0],a[1]-c[1]);if(pd)zoomAt(d/pd,(a[0]+c[0])/2-b.left,(a[1]+c[1])/2-b.top);pd=d}else{mv+=Math.hypot(dx,dy);if(mv>8){tx+=dx;ty+=dy;place()}}};
+pic.onpointerup=e=>{if(P.size===1&&mv<=8){if(!v.paused)stop();else{const b=pic.getBoundingClientRect(),q=S/b.width,p=raw([((e.clientX-b.left-tx)/s)*q,((e.clientY-b.top-ty)/s)*q]);
+if(!W)W={id:'p'+Date.now(),clip:M[k].n,frame:fr()+M[k].f0,shadow:p,sure:false,t:Date.now()};else{W.lash=p;A.push(W);save(W);W=null;keep()}marks();ui()}}P.delete(e.pointerId);pd=0};
+pic.onpointercancel=e=>{P.delete(e.pointerId);pd=0};
+const mid=q=>zoomAt(q,pic.clientWidth/2,pic.clientWidth/2),step=d=>{W=null;stop((fr()+d+M[k].len)%M[k].len)};
+$('zin').onclick=()=>mid(1.6);$('zout').onclick=()=>mid(1/1.6);$('prev').onclick=()=>step(-1);$('nxt').onclick=()=>step(1);
+$('play').onclick=()=>{if(v.paused){W=null;go()}else stop()};$('spd').onclick=()=>{slow=!slow;v.playbackRate=slow?.25:1;ui()};$('pos').oninput=e=>{W=null;stop(+e.target.value)};
+$('undo').onclick=()=>{if(W)W=null;else{const a=A.pop();keep();if(a&&db)put(()=>db.doc('tips/'+a.id).delete())}marks();ui()};
+$('sure').onclick=()=>{const a=A.filter(a=>a.lash).pop();a.sure=!a.sure;keep();save(a);ui()};$('hide').onclick=()=>{hide=!hide;marks();ui()};
+$('none').onclick=()=>{const n=M[k].n;if(!A.some(a=>a.none&&a.clip===n)){const a={id:'n'+n,clip:n,none:true,t:Date.now()};A.push(a);keep();save(a)}clip((k+1)%M.length)};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('tx').value);$('copy').textContent='Copied'}catch(e){$('tx').select()}};
+$('cl').innerHTML=M.map((m,i)=>'<button>Clip '+(i+1)+'</button>').join('');document.querySelectorAll('#cl button').forEach((b,i)=>b.onclick=()=>clip(i));
+(function tick(){const f=fr();if($('pos').value!=f)$('pos').value=f;marks();requestAnimationFrame(tick)})();
+clip(0);addEventListener('resize',place);
+(async()=>{let d=null;try{d=await window.claude?.use?.('db')}catch(e){}
+if(d){try{const r=await d.collection('tips').limit(500).get();db=d;const h=new Set();r.docs.forEach(x=>{const q=x.data();if(q&&q.id){h.add(q.id);if(!A.some(a=>a.id===q.id))A.push({...q})}});A.filter(a=>!h.has(a.id)).forEach(save);A.sort((a,b)=>a.t-b.t);keep()}catch(e){db=null}}ready=true;ui()})();
+}
+</script></body></html>

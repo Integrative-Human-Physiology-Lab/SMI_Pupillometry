@@ -1,0 +1,10 @@
+"""finder lines on ONE frame of the video, any opening of the eye, on the processor (card stays free). left picture, middle t1, right t2 (as trained so far). usage: one_frame.py frame"""
+import sys, os, urllib.request as u, numpy as np, cv2; sys.path.insert(0, "detect"); f = int(sys.argv[1]); import lines_t1 as L; W_ = "D:/Komisaruk_Lab/Iris Study/TOOLS/lash_dirnet/"; sys.path.insert(0, W_); import torch, clipnet as c; torch.set_num_threads(8)
+I = cv2.imdecode(np.frombuffer(u.urlopen(f"http://127.0.0.1:8767/v/raw/{f}.png").read(), np.uint8), 0); V = cv2.imdecode(np.frombuffer(u.urlopen(f"http://127.0.0.1:8767/v/local/{f}.png").read(), np.uint8), 1); L.OUT = "D:/Komisaruk_Lab/Iris Study/_cache_one/"; os.makedirs(L.OUT, exist_ok=True); g = lambda p: np.log(p / (1 - p)); S = [V]; R = {}
+for nm, p in (("t1", "kaggle_clip_out/clip_t1.pt"), ("t2", "t2.pt")):
+    n = c.ClipNet(); n.load_state_dict(torch.load(W_ + p, map_location="cpu", weights_only=True)); n.eval(); q = cv2.resize(I, None, fx=.6, fy=.6, interpolation=cv2.INTER_AREA)[:648, :576]
+    with torch.no_grad(): m = n(c.norm(torch.from_numpy(q.copy()).float()[None, None] / 255).expand(1, 7, -1, -1))[0, :12]
+    np.save(L.OUT + f"{f}.npy", (torch.sigmoid(m - g(.15) + g(.3)) * 255).byte().numpy()); _, o = L.tr1(f); R[nm] = o; b = V.copy()
+    for i, x in enumerate(o): cv2.polylines(b, [(x * 16).round().astype(np.int32)], False, [(60, 235, 255), (255, 190, 90), (138, 224, 111), (255, 155, 199), (40, 140, 255)][i % 5], 2, cv2.LINE_AA, 4)
+    S.append(b); print(nm, "lines", len(o))
+y0, y1 = int(sys.argv[2]) if len(sys.argv) > 2 else 200, int(sys.argv[3]) if len(sys.argv) > 3 else 700; h = [cv2.resize(s[y0:y1], None, fx=1.35, fy=1.35, interpolation=cv2.INTER_CUBIC) for s in S]; [cv2.putText(a, t, (10, a.shape[0] - 14), 0, .9, (255, 255, 255), 2, cv2.LINE_AA) for a, t in zip(h, (f"frame {f}", "finder before", "finder after new training"))]; cv2.imwrite(f"nets/one_{f}.png", np.hstack(h)); import pickle; pickle.dump(R, open(f"nets/one_{f}.pkl", "wb"))

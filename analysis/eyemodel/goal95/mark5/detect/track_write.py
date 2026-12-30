@@ -22,7 +22,7 @@ if __name__=="__main__":
         k=h&(K[:,1]>=t)
         if k.sum()>=20 and (K[k,2]<2).mean()>=.95:th=t
     for nm,k in(("chosen on",h),("checked on",~h)):q=K[k&(K[:,1]>=th)];r=K[k&(K[:,1]<th)];print("%s: likeness >= %.2f keeps %d of %d, error median %.2f, within 2 px %.2f | dropped: median %.2f, within 2 px %.2f"%(nm,th,len(q),k.sum(),np.median(q[:,2]),(q[:,2]<2).mean(),np.median(r[:,2]) if len(r) else np.nan,(r[:,2]<2).mean() if len(r) else np.nan))
-    F={}
+    th=max(th,.4);F={}
     for g,s,o in C:
         ok=True
         for n,(f,x,c) in enumerate(o,1):
@@ -36,5 +36,5 @@ if __name__=="__main__":
             if np.median(dist(a,b))>2:bad+=1;continue
             out[f]=[(p*n2+q*n1)/(n1+n2) for p,q in zip(a,b)]
         else:out[f]=v[0][1]
-    pickle.dump(dict(out=out,th=th,arr=K),open(T+"tracked.pkl","wb"));L["tracked"]={str(f):[l.round(1).tolist() for l in x] for f,x in sorted(out.items())};json.dump(L,open("../../lashview/lines_new.json","w"))
+    pickle.dump(dict(out=out,th=th,arr=K,c={f:max(q[2] for q in v) for f,v in F.items()}),open(T+"tracked.pkl","wb"));L["tracked"]={str(f):[l.round(1).tolist() for l in x] for f,x in sorted(out.items())};json.dump(L,open("../../lashview/lines_new.json","w"))
     print("frames in reach",len(glob_ if (glob_:=[1 for q in os.listdir(T) if q.startswith("p")]) else []),"| good",len(G),"| new frames with lashes",len(out),"| two sides disagree",bad);print("WRITEDONE")

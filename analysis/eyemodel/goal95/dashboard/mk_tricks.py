@@ -1,6 +1,10 @@
 # every trick with status and step. d = used in the lash list shown, b = built or tested but not used in it, p = simpler version built, f = tried, no gain, n = not built yet, r = paper not read yet, x = left out on purpose. edit here, run, reload the page
 import json
 T="""Find the lashes|Line finding at several widths|WhiskEras (Steger)|b|3|
+Find the lashes|Time slices: cut along 4 arcs below the lid, stacked over time|Xu 2014|b|3|by eye each lash is one unbroken dark line through time
+Find the lashes|Arcs through a blink: the 4 arcs ride on your lash line|you, on Xu 2014|p|6|calm part works; fast part only partly
+Find the lashes|Arc distances that follow the lash reach|you|p|6|sensible placing, but no better match than fixed distances
+Find the lashes|Arc rows matched in lash order, gaps may stretch|ours|p|6|helps between next frames, not across big lid changes
 Find the lashes|Join pieces with a narrowing cone|WhiskEras|b|3|
 Find the lashes|Follow a line over a short break, mean angle of the last 15 points|WhiskEras|p|3|own simpler tracer
 Find the lashes|Shared root: a loose piece borrows the lower part|WhiskEras|b|3|30 % of borrowed roots wrong on planted lashes
@@ -77,8 +81,8 @@ Crossings and identity|List every way through a crossing|KnotResolver|n|6|
 Crossings and identity|Decide all arms together, allow "do not decide"|Vid2Curve|n|6|
 Crossings and identity|Leave out the merged zone|Vid2Curve|n|6|
 Crossings and identity|Add up clues: movement, direction, darkness, width|Whisk|p|6|movement alone so far
-Crossings and identity|Surest lash first, then its neighbours|Whisk|n|6|
-Crossings and identity|Predict from the movement of the group|WhiskEras|p|6|helped little: 5 % of the drift is shared
+Crossings and identity|Surest lash first, then its neighbours|Whisk|p|6|in the lash memory, being tested; read earlier, not built until 12:47
+Crossings and identity|Predict from the movement of the group|WhiskEras|p|6|helped little for the drift; again in the lash memory, being tested
 Crossings and identity|Reject impossible moves, rescue leftovers|WhiskEras|p|6|order kept, no shared line (today)
 Crossings and identity|Match the whole lash at once|Vid2Curve|p|6|in the joint placing (today)
 3D model|Error counted across the hair only|Vid2Curve|b|7|
