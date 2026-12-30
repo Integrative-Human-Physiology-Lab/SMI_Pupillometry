@@ -8,7 +8,8 @@ import strand_trace as S
 from scipy.spatial import cKDTree
 from scipy.optimize import least_squares
 from concurrent.futures import ProcessPoolExecutor
-OUT=G95+"idcard/";FR=json.load(open("frames.json"));T=np.load(G95+"blend/top.npz");TOP={int(f):t for f,t in zip(T["f"],T["top"])}
+OUT=G95+"idcard/";AMIN=float(os.environ.get("CARD_ANGLE","5"));NAME=os.environ.get("CARDS","cards.pkl")   # CARD_ANGLE=0: no angle rule (Valentin 2026-12-30), write under another CARDS name
+FR=json.load(open("frames.json"));T=np.load(G95+"blend/top.npz");TOP={int(f):t for f,t in zip(T["f"],T["top"])}
 def base(f):
     y=cv2.GaussianBlur(TOP[f][:787].astype(np.float32)[None],(0,0),10)[0].astype(float);x=np.arange(787.);u=np.r_[0,np.cumsum(np.hypot(1,np.diff(y)))];u-=np.interp(393,x,u);t=np.gradient(y);h=np.hypot(1,t);return np.c_[x,y],u,np.c_[1/h,t/h]
 def touv(f,P,B=None):
@@ -31,12 +32,12 @@ def frame(f):
         Q=touv(f,c,B);Q=Q if Q[0,1]<=Q[-1,1] else Q[::-1]
         try:k=card(Q)
         except Exception:continue
-        if not(np.radians(5)<k["a"]<np.radians(175)) or abs(k["b"])>.02 or k["fit"]>4:continue
+        if AMIN and not(np.radians(AMIN)<k["a"]<np.radians(180-AMIN)) or abs(k["b"])>.02 or k["fit"]>4:continue
         o.append({**k,"pts":c,"uv":Q})
     return f,sorted(o,key=lambda k:k["p"])
 if __name__=="__main__":
     with ProcessPoolExecutor(10) as ex:C=dict(ex.map(frame,[f for c,f in FR],chunksize=4))
-    pickle.dump(C,open(OUT+"cards.pkl","wb"))
+    pickle.dump(C,open(OUT+NAME,"wb"))
     for c in range(5):
         F=[f for k,f in FR if k==c];print("clip",c,"cards per frame",[len(C[f]) for f in F])
     A=[k for v in C.values() for k in v];print("cards",len(A),"median misfit of the card to its own line %.2f px, 90 %% below %.2f"%(np.median([k["fit"] for k in A]),np.percentile([k["fit"] for k in A],90)))

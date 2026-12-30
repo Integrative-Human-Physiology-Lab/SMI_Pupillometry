@@ -4,7 +4,7 @@ NOT used by the follower: strand_trace lines of the new frame (that is the check
 import pickle,sys,numpy as np,cv2
 import cards as K
 from scipy.spatial import cKDTree
-C=pickle.load(open(K.OUT+"cards.pkl","rb"));FR=K.FR;NS,HW=16,9;OFF=np.arange(-HW,HW+1,1.5)
+C=pickle.load(open(K.OUT+K.NAME,"rb"));FR=K.FR;NS,HW=16,9;OFF=np.arange(-HW,HW+1,1.5)
 IM={};B={}
 def load(f):
     if f not in IM:
