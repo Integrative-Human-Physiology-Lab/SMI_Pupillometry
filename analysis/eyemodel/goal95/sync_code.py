@@ -2,7 +2,7 @@
 import os,re,sys,shutil,filecmp
 SRC="D:/Komisaruk_Lab/Iris Study/LASH_MATCH/goal95/";DST=os.path.dirname(os.path.abspath(__file__))+"/"
 DIRS=["idcard","blend","lashview","dashboard","quill","closed","codec","physics","centreline"]
-SKIP=re.compile(r"(^|/)(_test|_prof\d*|Extensions|venv|\.venv|site-packages|node_modules|__pycache__|saved|refs?|papers?|tmp|raters|REVIEW|old|f|data|_live)(/|$)",re.I)
+SKIP=re.compile(r"(^|/)(_test|_prof\d*|Extensions|venv|\.venv|site-packages|node_modules|__pycache__|saved|refs?|papers?|tmp|raters|old|f|data|_live)(/|$)",re.I)
 BAD=re.compile(rb"data:image/|base64,[A-Za-z0-9+/]{400}|hf_[A-Za-z0-9]{20}|api[_-]?key\s*[:=]\s*['\"][^'\"]{12}|KGAT_|siderskiy@",re.I)
 new=chg=same=0;held=[]
 for d in DIRS:
