@@ -9,4 +9,5 @@ for c in cs:
 D=dict(fresh=True,versions=V,live=L,frames={k(c):rt.FF[c] for c in cs},low={k(c):rt.LOW[c] for c in cs},start={k(c):6 for c in cs},lid={k(f):round(S.H[f],1) for c in cs for f in rt.FF[c]},single={k(f):[r1(q["pts"][::4]) for q in S.C[f]] for c in cs for f in rt.FF[c]});old=json.load(open("D:/Komisaruk_Lab/Iris Study/LASH_MATCH/goal95/centreline/review/data.json"));print("keys the page had",sorted(old),"missing here",[x for x in old if x not in D],type(old["frames"]).__name__)
 for x in old:
     if x not in D:D[x]=old[x] if x!="tag" else {}
+D["topstep"]=12;D["top"]={k(f):[round(float(y)+.5,1) for y in S.K.TOP[f][:787:12]] for c in cs for f in rt.FF[c]}
 json.dump(D,open(O+"data.json","w"));print(len(G),"numbers,",len(cs),"blinks, data",os.path.getsize(O+"data.json")//1000,"kB")
