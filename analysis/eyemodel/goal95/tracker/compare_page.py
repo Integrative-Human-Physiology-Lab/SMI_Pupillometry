@@ -4,6 +4,7 @@ from lid3d import *
 import core as C,json
 from concurrent.futures import ProcessPoolExecutor
 A="Tracker with the CURVED lid line (numbers as in the 3D lid)";B="3D lid carries the lashes of frame 12"
+LEFT="NEW: tracker with the CURVED lid line";RIGHT="Same lash, same number in every blink"   # what the page opens on: both numbered by the inventory (curve_page.py)
 def one(c):
     F=rt.FF[c];fa=F[11];Q=[(k,p) for k,(p,s) in enumerate(lashes(fa)) if np.hypot(*np.diff(p,axis=0).T).sum()>25];Q.sort(key=lambda q:q[1][:,0].mean());T=C.run(c,bend="root");by={t.seen[fa]:t for t in T if fa in t.seen};X=[by.get(k) for k,_ in Q];u={id(t) for t in X if t};n=len(X);X+=[t for t in T if id(t) not in u];r1=lambda q:[[round(float(x)+.5,1),round(float(y)+.5,1)] for x,y in q]
     return str(c),{str(f):[r1(t.h[f]) if t and f in t.h else None for t in X] for f in F},{str(f):[int(bool(t) and f in t.seen) for t in X] for f in F},n,len(u)
@@ -19,7 +20,7 @@ if __name__=="__main__":
     rep("split=false,play=0,ver,","split=true,play=0,ver,ver2,GN='g',");rep("$('g').append(e);return e","$(GN).append(e);return e")
     rep("for(const q of $('g').children)","for(const q of [...$('g').children,...$('g2').children])")
     rep("function draw(){$('g').replaceChildren();","function draw(){const v=ver;GN='g';dr();GN='g2';ver=ver2;dr();ver=v;GN='g'}\nfunction dr(){$(GN).replaceChildren();")
-    rep("ver=Object.keys(D.versions)[0];","ver="+json.dumps(A)+";ver2="+json.dumps(B)+";pic.classList.add('split');");rep("function ui(){","function ui(){$('tag2').textContent=$('ver2').value.slice(0,40);")
+    rep("ver=Object.keys(D.versions)[0];","ver="+json.dumps(LEFT)+";ver2="+json.dumps(RIGHT)+";pic.classList.add('split');");rep("function ui(){","function ui(){$('tag2').textContent=$('ver2').value.slice(0,40);")
     rep("$('ver').add(new Option(k,k));","{$('ver').add(new Option(k,k));$('ver2').add(new Option(k,k))}$('ver').value=ver;$('ver2').value=ver2;$('ver2').onchange=()=>{ver2=$('ver2').value;draw();ui()};")
     rep('<label>Follower <select id="ver" style="flex:1"></select></label>','<label>Left <select id="ver" style="flex:1"></select></label><label>Right <select id="ver2" style="flex:1"></select></label>')
-    rep("`Clip ${+c+1}, frame ${f+1} of ${n}`+","(split?ver.replace('Tracker with the ','').slice(0,16)+': ':'')+`Clip ${+c+1}, frame ${f+1} of ${n}`+");s=s.replace("<title>Review followed lashes","<title>COMPARE followers");open(H+"page_compare.html","w",encoding="utf8").write(s);print("page written")
+    rep("`Clip ${+c+1}, frame ${f+1} of ${n}`+","(split?ver.slice(0,40)+': ':'')+`Clip ${+c+1}, frame ${f+1} of ${n}`+");s=s.replace("<title>Review followed lashes","<title>COMPARE followers");open(H+"page_compare.html","w",encoding="utf8").write(s);print("page written")
