@@ -41,6 +41,7 @@ if __name__=="__main__":
         F=[f for k,f in FR if k==c];print("clip",c,"cards per frame",[len(C[f]) for f in F])
     A=[k for v in C.values() for k in v];print("cards",len(A),"median misfit of the card to its own line %.2f px, 90 %% below %.2f"%(np.median([k["fit"] for k in A]),np.percentile([k["fit"] for k in A],90)))
     print("position %d..%d px, angle %d..%d deg, bend %.4f..%.4f, length %d..%d px"%(*np.percentile([k["p"] for k in A],[5,95]),*np.degrees(np.percentile([k["a"] for k in A],[5,95])),*np.percentile([k["b"] for k in A],[5,95]),*np.percentile([k["L"] for k in A],[5,95])))
+    if not os.path.exists("f/42992.png"):print("CARDSDONE");sys.exit()
     f=42992;im=cv2.cvtColor(cv2.createCLAHE(2.,(8,8)).apply(cv2.imread(f"f/{f}.png",0)),8);Z=2;y0=690;a=cv2.resize(im[y0:1072,:787],None,fx=Z,fy=Z,interpolation=cv2.INTER_CUBIC);b=a.copy()
     for i,k in enumerate(C[f]):
         col=tuple(int(v) for v in cv2.cvtColor(np.uint8([[[(i*47)%180,190,255]]]),cv2.COLOR_HSV2BGR)[0,0]);q=((toxy(f,curve(k))-[0,y0])*Z).astype(np.int32);cv2.polylines(b,[q],False,col,2,cv2.LINE_AA)

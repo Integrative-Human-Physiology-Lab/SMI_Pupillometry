@@ -4,7 +4,10 @@ fragments are pieces: a found line may be another part of the same lash, so dist
 check: 30 % of the found lines of every frame are hidden from the tracker."""
 import lash_strip as S,numpy as np,pickle,time,sys
 from scipy.spatial import cKDTree
-K=S.K;LOW={0:30,1:21,2:49,4:35};ST={**LOW,3:40};FF={c:[f for q,f in S.FR if q==c] for c in ST};NP=8
+import os,json
+K=S.K;LOW={0:30,1:21,2:49,4:35};ST={**LOW,3:40}
+if os.path.exists('low.json'):LOW={int(k):v for k,v in json.load(open('low.json')).items()};LOW={k:v for k,v in LOW.items() if k not in json.load(open('exclude.json'))} if os.path.exists('exclude.json') else LOW;ST=dict(LOW)
+FF={c:[f for q,f in S.FR if q==c] for c in ST};NP=8
 PL={f:np.polyfit(np.arange(787),K.TOP[f][:787],1) for f in S.C}
 def res(p,n):s=np.r_[0,np.cumsum(np.hypot(*np.diff(p,axis=0).T))];t=np.linspace(0,s[-1],n);return np.c_[np.interp(t,s,p[:,0]),np.interp(t,s,p[:,1])]
 def dirs(P):t=np.gradient(P,axis=-2);return t/(np.linalg.norm(t,axis=-1,keepdims=True)+1e-9)
