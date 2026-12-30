@@ -21,3 +21,7 @@ def pose(ref,f,P,w,D,z,Z,seq,i,fast,memory=True):
     if s>.12:G=np.clip(s*(2.5 if fast else 1.6),.2,.9);z=z+G*(zm-z) if np.abs((zm-z)/[12,.12,.12]).max()<1 else zm
     elif len(st)>1 and memory and not fast:z=st[1][0]
     return z,s
+# BEND (Valentin 2026-12-30): the measured lid line is curved; mv() only knows the straight line through it. bend = curve minus straight line at x. "root": the whole lash rides on the curve at its upper end; "point": every point follows the curve; None = as saved 2026-12-30.
+def bend(f,x):x=np.clip(x,0,786);return np.interp(x,np.arange(787),np.asarray(S.K.TOP[f],float)[:787])-np.polyval(rt.PL[f],x)
+def bent(P,f,how,sg):
+    P=np.asarray(P,float);r=P[0,0] if P[0,1]<=P[-1,1] else P[-1,0];return P+sg*np.c_[np.zeros(len(P)),bend(f,P[:,0]) if how=="point" else np.full(len(P),bend(f,r))]

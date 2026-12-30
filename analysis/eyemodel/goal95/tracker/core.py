@@ -2,14 +2,14 @@
 import os,sys;sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from parts import *
 from scipy.optimize import linear_sum_assignment as LSA
-CFG=dict(finder="strands",place="fixed",memory=True,neigh=False,vote=False,creep=.07,line=.32,pose=1.,blink=16.)
+CFG=dict(finder="strands",place="fixed",memory=True,neigh=False,vote=False,creep=.07,line=.32,pose=1.,blink=16.,bend=None)
 SLOPE=1.5          # prior spread of the height shift, px per 100 px of lid height: from 'depth helps where the lid is > 60 px away, 1.18 -> 1.06' and 1.0-1.5 px left after the shared movement (12-28); not tuned
 class T_:
     def __init__(s,i,m,f,k,slope):s.id=i;s.m=m;s.x=np.zeros(2);s.C=np.diag([4.,SLOPE**2 if slope else 0.]);s.a=.004;s.hit=1;s.miss=0;s.ok=False;s.h={};s.seen={f:k};s.pre={};s.old={};s.back=[];s.H0=S.H[f]
 def walk(seq,drop={},cfg={}):
     g=dict(CFG,**cfg);ref=seq[0];T=[];done=[];nid=0;Z={};z=np.zeros(3);was=False;slope=g["place"]=="height"
     for i,f in enumerate(seq):
-        L=FINDER[g["finder"]](f);ix=[k for k in range(len(L)) if k not in drop.get(f,())];D=[rt.res(L[k],NP) for k in ix];a=seq[i-1] if i else f;fast=abs(S.H[f]-S.H[a])>FAST;s=0
+        L=FINDER[g["finder"]](f);L=[bent(q,f,g["bend"],-1) for q in L] if g["bend"] else L;ix=[k for k in range(len(L)) if k not in drop.get(f,())];D=[rt.res(L[k],NP) for k in ix];a=seq[i-1] if i else f;fast=abs(S.H[f]-S.H[a])>FAST;s=0
         off=lambda t:float(t.x[0]+t.x[1]*np.clip((S.H[f]-t.H0)/100,-3.5,3.5))
         cv={t.id:rt3.shift(t.m,off(t),0) for t in T}
         if T and D:
@@ -43,6 +43,8 @@ def walk(seq,drop={},cfg={}):
         for q in range(len(D)):
             if q not in used:nid+=1;t=T_(nid,rt.ap(Mi,D[q]),f,ix[q],slope);t.h[f]=D[q];T.append(t)
         T=[t for t in T if t.ok or t.miss<=2]
+    if g["bend"]:
+        for t in T:t.h={f:bent(p,f,g["bend"],1) for f,p in t.h.items()};t.pre={f:bent(p,f,g["bend"],1) for f,p in t.pre.items()}
     return [t for t in T if t.ok]
 class J_:pass
 def run(c,drop={},**cfg):
