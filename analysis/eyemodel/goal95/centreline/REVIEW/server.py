@@ -21,7 +21,7 @@ class H(BaseHTTPRequestHandler):
     def do_GET(s):
         if s.headers.get("Host") not in HOSTS:return s.out(b"{}",c=403)
         p=s.path.split("?")[0]
-        if p=="/":return s.out(open(os.path.join(HERE,"page.html"),"rb").read(),"text/html; charset=utf-8")
+        if p=="/":return s.out(open(os.path.join(HERE,os.environ.get('REVIEW_PAGE','page.html')),"rb").read(),"text/html; charset=utf-8")
         if p=="/data.json":return s.out(open(LD.DATA+'centreline/review/data.json','rb').read())
         if p=="/verdicts":
             with LK:return s.out(json.dumps(rd("verdicts.json",{})).encode())
