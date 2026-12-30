@@ -78,6 +78,8 @@ Views (up and down arrows)|NEW: Picture before the recorder's edge smoothing|our
 Follow lashes through time|Kalman tracker, step by step, lost lashes stay estimated|you|p|6|no blink, hidden 20 frames: 0.90 get their number back; on 13 fresh blinks beaten by the next row
 Follow lashes through time|Lashes fixed on the lid, only the lid moves|you|d|6|13 fresh blinks: hidden lines covered 0.49, step by step 0.39, chance 0.12
 Follow lashes through time|Lash number kept over many blinks (inventory)|you|p|6|loops of three blinks agree 0.90, shifted maps 0.50; 19 lashes seen in 6 or more of 13 blinks
+Follow lashes through time|Inventory pieces joined end to end|WhiskEras|f|6|5 pairs only, the gaps are not dark: pieces overlap instead
+Follow lashes through time|Whole lash from all its pieces over time|you|p|6|added parts are really dark in other blinks, but no better than extending the line straight
 Follow lashes through time|ID card: position, angle, bend, length|WhiskEras|b|6|cards redraw their line to 0.5 px; alone they do not carry a lash through a blink
 Follow lashes through time|Uncertainties from our own measurements|you|p|6|no difference on fresh blinks
 Follow lashes through time|Shift with lid height, neighbours, both ways vote together|ours|f|6|best on 4 old blinks, slightly worse on 13 fresh ones
