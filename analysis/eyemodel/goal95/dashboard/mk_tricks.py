@@ -75,6 +75,14 @@ Views (up and down arrows)|NEW: Gaps: inside a structure or between two|ours|n|3
 Views (up and down arrows)|NEW: Recorder's copy arrows: where each block came from|ours|n|3|from the exact decoder, not in the page
 Views (up and down arrows)|NEW: Recorder's news map: where something new was stored|ours|n|3|from the exact decoder, not in the page
 Views (up and down arrows)|NEW: Picture before the recorder's edge smoothing|ours|n|3|from the exact decoder, not in the page
+Follow lashes through time|Kalman tracker, step by step, lost lashes stay estimated|you|p|6|no blink, hidden 20 frames: 0.90 get their number back; on 13 fresh blinks beaten by the next row
+Follow lashes through time|Lashes fixed on the lid, only the lid moves|you|d|6|13 fresh blinks: hidden lines covered 0.49, step by step 0.39, chance 0.12
+Follow lashes through time|Lash number kept over many blinks (inventory)|you|p|6|loops of three blinks agree 0.90, shifted maps 0.50; 19 lashes seen in 6 or more of 13 blinks
+Follow lashes through time|ID card: position, angle, bend, length|WhiskEras|b|6|cards redraw their line to 0.5 px; alone they do not carry a lash through a blink
+Follow lashes through time|Uncertainties from our own measurements|you|p|6|no difference on fresh blinks
+Follow lashes through time|Shift with lid height, neighbours, both ways vote together|ours|f|6|best on 4 old blinks, slightly worse on 13 fresh ones
+Follow lashes through time|Lid movement learned from other blinks|ours|f|6|fast frames 0.05, without it 0.08, chance 0.06
+Follow lashes through time|Search of the lid movement in the picture (GPU)|ours|f|6|slow, and loses the lashes in the fast part
 Crossings and identity|Walk along two lines to find the shared stretch|Whisk|n|6|
 Crossings and identity|One line against two, judged on unseen openings|ours|p|6|cannot decide half of the close pairs; wide dark band around real lashes
 Crossings and identity|List every way through a crossing|KnotResolver|n|6|
