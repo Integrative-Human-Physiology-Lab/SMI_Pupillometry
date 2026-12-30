@@ -1,5 +1,5 @@
 # Valentin's recipe (#129): 1 remove the lashes, 2 boost contrast, 3 smooth along the shadow's direction, 4 memory from lid to lid (neighbour frames shifted by the shadow's own movement)
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from sd_move2 import *
 from sd_soft import traced
 def nb(a,k,s):return cv2.GaussianBlur(a*k,(0,0),s)/(cv2.GaussianBlur(k,(0,0),s)+1e-4)

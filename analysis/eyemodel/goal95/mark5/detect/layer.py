@@ -1,5 +1,5 @@
 # HAIR LAYER (generic, no traces, no clumps): every lash pixel of a frame is lifted h = 1.36 + a*d + b*d^2 mm above the eyeball (d = distance from the lid edge, mm), its shadow cast by a lamp and compared with the dark streaks on the clear white of the same frame
-import sys,json,os,pickle,time;sys.path[:0]=["detect","."]
+import sys,json,os,pickle,time;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import numpy as np,cv2
 from multiprocessing import Pool
 G=json.load(open("geom.json"));POS,FW,RT,UP=(np.array(G[k],float) for k in("pos","fwd","rt","up"));W,H,F=G["W"],G["H"],G["F"];CACHE="detect/layer_data.pkl"

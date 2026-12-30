@@ -1,5 +1,5 @@
 # picture for Valentin: unseen frames; every line is PREDICTED (depth and shape from other openings, turn from the other lashes, place after the blink from other frames of the same opening), never drawn on that frame's own lash
-exec(open("detect/lash_noise.py").read().split("sh=np.array([k for k")[0])
+exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/lash_noise.py").read().split("sh=np.array([k for k")[0])
 import cv2
 D_=pickle.load(open("detect/strand_all.pkl","rb"));OUT=D_["OUT"];Cc=g["C"];kk=g["kk"];cl=cv2.createCLAHE(3,(6,6));err=np.abs(E-A).mean((1,2));cand=[k for k in big];cand=[k for k in cand if min(OUT[h]["corr"] for h in H[ep==k])>=.7][:];sel=[]
 for k in cand:   # the MIDDLE frame of each opening, not the best one

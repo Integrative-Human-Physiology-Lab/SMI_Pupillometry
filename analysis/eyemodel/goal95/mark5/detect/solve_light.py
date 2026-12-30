@@ -1,5 +1,5 @@
 # reverse the light from Valentin's matches: streaks (settled on the picture near their shadows) -> ONE lamp + own tip height and bend per lash (top 1.36), corrected eyeball
-import sys,json,glob;sys.path[:0]=["detect","."]
+import sys,json,glob;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import kboth as B
 from multiprocessing import Pool
 from scipy.optimize import least_squares

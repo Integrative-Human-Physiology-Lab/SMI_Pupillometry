@@ -1,4 +1,4 @@
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from real_off import *
 X=[np.asarray(x,float) for x in pickle.load(open("detect/strand_em.pkl","rb"))["clip"]["X"]];F=[int(f) for f in pickle.load(open("detect/strand_all.pkl","rb"))["G0"]["F"]];V=json.load(open("../../lashview/lines_before_tracked.json"));nm=V["names"];kd=V["kind"]
 def show(n,P):

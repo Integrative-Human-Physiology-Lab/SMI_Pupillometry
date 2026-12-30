@@ -1,5 +1,5 @@
 # how far does a shadow on the iris move the pupil edge? Clean lower edge of real frames (truth = same method without shadow); planted shadows with a soft border lying ALONG the edge (worst case) at different distances. Shift in full-resolution px, + = pupil too big.
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from sd_iris2 import *
 n=np.arange(-12,14,.05)
 def rays(g,t,an):return mc(cv2.GaussianBlur(g,(0,0),.6),[t[1]+np.sin(an)[:,None]*(t[2]+n),t[0]+np.cos(an)[:,None]*(t[2]+n)],order=1,mode="nearest")

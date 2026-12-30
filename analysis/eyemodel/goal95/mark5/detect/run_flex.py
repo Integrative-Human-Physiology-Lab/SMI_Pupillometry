@@ -1,6 +1,6 @@
 # ways to model clump K as something flexible; trident and the piece below K stay single hairs in all of them. Shared shape fitted on frames 31, 34, 37; tested on 32, 33, 35, 36, 38, 39.
 # In a test frame every model gets the same freedom (small sideways shift of the traced lines, smooth background); where K's strands sit there is PREDICTED from the fitted frames (in between: interpolated, after: held).
-import sys,time;sys.path[:0]=["toolbox"]
+import sys,time;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/toolbox"]
 from sandbox import *
 TR=[31,34,37];TE=[32,33,35,36,38,39];FR={n:frame(n) for n in TR+TE};ln=lambda x:float(np.log(x))
 MODELS={"one hair":(1,0,0),"one hair, thickness changes along it":(1,1,0),"2 strands, stiff":(2,0,0),"3 strands, stiff":(3,0,0),"2 strands, can split over time":(2,0,1),"3 strands, can split over time":(3,0,1),"3 strands, split + thickness":(3,1,1),"5 strands, can split over time":(5,0,1)}

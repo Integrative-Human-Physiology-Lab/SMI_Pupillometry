@@ -1,7 +1,7 @@
 # lash set PER OPENING from the lines seen in its own single frames, not from the average list. frames of one opening are laid over each other by the tracker (start picture laid over, rest measured), lines of both finders carried along; a 24-px piece counts when it is seen in >= half of the other frames within 1.6 px.
 # test: a set built WITHOUT frame b, carried into b, against the lines seen in b (within 1.6 px over .85 of the piece). controls: set pushed 20 px sideways; the average list R0-R21 carried the same way
 # rows used: movement, both finders, short pieces, vote over frames. next, one at a time: shadow check, grow ends, one or two, longer look, start at the sure part
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from track_write import *
 from scipy.spatial import cKDTree
 OWN=pickle.load(open(T+"own_lines.pkl","rb"));EPS=np.cumsum(np.r_[0,np.diff(good)>60])

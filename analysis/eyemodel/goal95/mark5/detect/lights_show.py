@@ -1,5 +1,5 @@
 # One picture of the light search (lights4): shadows of the best light on both lid positions, and the miss for every light direction, real against mirrored stripes
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import lights4 as L4,lights as Q
 from lights4 import *
 import matplotlib;matplotlib.use("Agg");import matplotlib.patheffects;import matplotlib.pyplot as plt

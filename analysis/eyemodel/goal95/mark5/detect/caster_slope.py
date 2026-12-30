@@ -1,5 +1,5 @@
 # as caster3d.py, but the hair rises from the lid edge: h = 1.36 + a*d + b*d^2 (d mm from the lid edge in the reference picture). Slope chosen ONLY by predicting unseen shadow frames; then one look per lamp at the lashes
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from caster_vs_lash import *
 HG=np.array([1.4,1.8,2.2,2.6,3,3.4,3.8,4.3,4.9,5.6,6.4,7.4,8.6]);PF=[(a,b) for a in(.3,.6,.9,1.2,1.6,2.1,2.8) for b in(-.2,0,.2)]
 def cand(K,Q,L,C,lid):

@@ -1,5 +1,5 @@
 # where does the page's 12 mm eyeball end in the picture? Camera ray tangent to the ball = its visible edge
-import sys,json;sys.path[:0]=["detect","."]
+import sys,json;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import numpy as np,cv2,views as V
 g=json.load(open("geom.json"));pos,fw,rt,up=(np.array(g[k],float) for k in("pos","fwd","rt","up"));W,H,F=g["W"],g["H"],g["F"];T5=json.load(open("detect/trident5.json"));X=json.load(open("detect/long5.json"))
 def proj(P):c=P-pos;z=c@fw;return np.c_[W-1-(W/2+F*(c@rt)/z)+235-900,H-(H/2+F*(c@up)/z)]

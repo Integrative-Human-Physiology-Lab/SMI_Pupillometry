@@ -1,6 +1,6 @@
 """2-of-3 vote over the three joined passes of memory v4 (shadow finder): lashes of two passes are the same when they lie on each other in most frames where both see them; kept when at least 2 passes agree. Lines that do not ride on the upper lid (place against eye opening) are taken out. Writes track/memory6_final.pkl and the block "memory" of lashview/lines.json.
 state per frame: new (first opening), seen, back (seen again after an opening without it), remembered (predicted place only)."""
-import sys, json, os; sys.path.insert(0, "detect")
+import sys, json, os; sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from memory_join import *
 def load3(BB=None, W=None):
     W = W or pickle.load(open(T + "memory6_join.pkl", "rb")); o = []

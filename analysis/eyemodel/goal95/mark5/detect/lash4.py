@@ -1,5 +1,5 @@
 # lash3 + the simple rule (thin or very dark) for the thick clumps, without the iris border, glints and loose pieces below the lashes
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import numpy as np,cv2,views as V
 import lash3 as A
 from sd_label2 import parts,lines,FR

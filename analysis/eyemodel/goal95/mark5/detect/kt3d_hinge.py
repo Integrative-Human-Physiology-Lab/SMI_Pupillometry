@@ -1,5 +1,5 @@
 # kt3d_fit.py + hinge: a lid pose is one number (how far it is lifted). Rotation and depth of a new frame are tied to the straight line through the training poses, as a function of the clump's image position. Whole lid positions left out.
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from kt3d_fit import *
 import kt3d_fit as K3
 def lmp(C,P0,pr,mu0,sd,it=25):         # pose only, with prior mu0,sd on (rotation 3, tz)

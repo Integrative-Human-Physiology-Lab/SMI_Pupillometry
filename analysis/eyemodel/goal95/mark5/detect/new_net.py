@@ -9,7 +9,7 @@ def net(g0,s):
     g=cv2.resize(g0,None,fx=s,fy=s,interpolation=cv2.INTER_AREA);h,w=g.shape;th,tw=32*((h-1)//32+1),32*((w-1)//32+1);x=np.pad(np.repeat(g[:,:,None],3,2),((32,th-h+32),(32,tw-w+32),(0,0)),mode="reflect");t=F.one_hot(torch.ones(x.shape[:2],dtype=torch.int64),3).permute(2,0,1).float()[None].cuda()
     with torch.no_grad():a=m(((torch.from_numpy(x.transpose(2,0,1).astype(np.float32)/255.)-M)/S)[None].cuda(),t)[0][0,0].cpu().numpy()[32:h+32,32:w+32]
     return cv2.resize(a,(g0.shape[1],g0.shape[0])).clip(0,1)
-src=open("detect/lashnet_left.py").read();exec(src[src.index("def flat"):src.index('if __name__')])
+src=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/lashnet_left.py").read();exec(src[src.index("def flat"):src.index('if __name__')])
 os.makedirs("new/net",exist_ok=True)
 def one(p):
     w=cv2.imread(p,0);g=w[:,:787];e=flat(g);return np.maximum(net(w,.3)[:,:787],np.maximum(net(e,.3),net(e,.45)))

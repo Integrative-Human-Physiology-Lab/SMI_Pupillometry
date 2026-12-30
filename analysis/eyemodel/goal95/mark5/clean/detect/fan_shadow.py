@@ -1,5 +1,5 @@
 # step 3: do shadows cast by the measured lash heights predict the dark pattern on unseen frames, beyond a pattern glued to the lid? rivals: 20 wrong fans (turned sideways, mirrored)
-import sys;sys.path[:0]=["clean/detect","detect"]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))+"/clean/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))+"/detect"]
 import pickle,numpy as np,cv2,time;from multiprocessing import Pool
 import fan_eye as E
 LAMPS={k:np.array(v,float) for k,v in E.G["L"].items()};NAMES=["near","far","temporal"];GP=5

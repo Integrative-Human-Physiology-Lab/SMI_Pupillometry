@@ -1,5 +1,5 @@
 # as k5_fit.py, but only the band Valentin's saved fit follows; every fit starts near his heights or anywhere, shadow mass outside the band counts against it. clump K, clip 5: page sliders (lamp, top, bottom, bulge, tilt, up) fitted to the darkness in frame 22 only; checked on other frames; control = clump moved sideways / mirrored
-import sys,json,numpy as np,cv2,warnings;sys.path.insert(0,"detect");warnings.filterwarnings("ignore")
+import sys,json,numpy as np,cv2,warnings;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect");warnings.filterwarnings("ignore")
 import shadow_engine as SE
 from outline_single import dark
 from multiprocessing import Pool

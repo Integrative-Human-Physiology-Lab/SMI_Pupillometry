@@ -1,5 +1,5 @@
 # ONE 3D shape for all 7 lashes, one lid motion (turn + slide) per frame, all traced frames at once. Reference = frame 40 (sharp). Held-out tests: leave a whole frame's shape information out, and leave one lash out in that frame
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from rigid import *
 import time
 nm=["64","65","66","67","68","71","72"];C3=json.load(open("detect/f3c.json"));f40=dict(zip(nm,json.load(open("detect/f40.json")).values()))

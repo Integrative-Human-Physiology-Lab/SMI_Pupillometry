@@ -1,6 +1,6 @@
 # whole shadow pattern from all lashes together (both lamps, blurred, one strength >=0 per lash, one tip height per lash), with a shared rule for how lashes change as the lid lowers:
 # tilt = the lash turns about its root by a deg per 100 px (height gained = reach*sin, physical), gain = tip gains a mm per 100 px. Everything incl. a chosen on 7 lid heights, scored on the 8th. Same for misplaced groups
-import sys,time;sys.path.insert(0,"detect")
+import sys,time;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 if __name__!="__main__":raise SystemExit
 from gpu_means import *
 from scipy.optimize import nnls

@@ -1,8 +1,8 @@
 # fair comparison for height_motion.py: the whole test repeated on (a) every lash's own real movement moved by a different amount in time (no shared pattern left), (b) real movement in place, but the lashes' directions swapped (a shared pattern in time stays, the geometry of height is gone)
 import os
 for k in("OMP_NUM_THREADS","OPENBLAS_NUM_THREADS","MKL_NUM_THREADS"):os.environ[k]="1"
-import sys;sys.path.insert(0,"detect")
-src=open("detect/height_motion.py").read().split("for nm in RES:")[0];exec(src)
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
+src=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/height_motion.py").read().split("for nm in RES:")[0];exec(src)
 from multiprocessing import Pool
 D={nm:setup(nm) for nm in RES}
 def job(a):

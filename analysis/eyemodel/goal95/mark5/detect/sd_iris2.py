@@ -1,5 +1,5 @@
 # iris shadows, pupil size matched: pupil edge measured on the lower and side rays (never under the lid), every lit frame stretched ring by ring (pupil edge to iris border) onto the frame's own pupil; test with planted shadows
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from sd_iris import *
 from scipy.ndimage import map_coordinates as mc
 A=np.radians(np.arange(5,176,3));RL=98.

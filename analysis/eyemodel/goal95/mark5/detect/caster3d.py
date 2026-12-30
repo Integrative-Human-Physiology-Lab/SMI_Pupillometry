@@ -1,5 +1,5 @@
 # the shadow layer in 3D: dark spot on the eyeball -> back toward the lamp to a hair point at height h -> turned with the lid to the reference pose -> stored where that hair point is SEEN. Prediction = the same way back. Same frames, masks, blocks and gap as twolayer2 (far > 30 px)
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from twolayer3 import *
 from heightrange import caster
 for c in(2,3):BG[c]=(1,1)

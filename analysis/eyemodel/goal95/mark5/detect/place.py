@@ -1,5 +1,5 @@
 # Put K strands, K hairs and trident on the lined-up averages (Valentin's line-up trick), then carry them back to every frame of the block with the measured motion.
-import sys;sys.path[:0]=["detect","toolbox"]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/toolbox"]
 from blocks import *
 import all_frames as AF
 def ap(M,q):return q@M[:,:2].T+M[:,2]

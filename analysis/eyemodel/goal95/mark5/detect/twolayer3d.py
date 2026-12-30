@@ -1,6 +1,6 @@
 # two layers, no lash tracing: log image = eye layer (moves with the iris spots) + dark layer (moves k * lash shift). Hold out one frame, predict it.
 # held-out frame uses only its iris-spot shift and the shift of the LASHES ABOVE; it is scored on the white of the eye below the lash line.
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import io,contextlib
 with contextlib.redirect_stdout(io.StringIO()):from open3d import *
 from feat import *

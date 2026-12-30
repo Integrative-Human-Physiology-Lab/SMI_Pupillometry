@@ -1,5 +1,5 @@
 # shadow of the open-eye 3D shape (66, 71, 72). Light direction scanned; chosen on 13,14, tested on 15,16,17. Only clean eye counts: lashes themselves, the lid side and glints masked.
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import io,contextlib
 with contextlib.redirect_stdout(io.StringIO()):from open3d import *
 from scipy.ndimage import map_coordinates as mc

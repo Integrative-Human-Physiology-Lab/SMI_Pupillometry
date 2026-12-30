@@ -1,5 +1,5 @@
 # picture test: does the cast shadow of K / trident land on darker streaks? old / new ball, top height free / 1.36. Fitted on every other frame, scored on the rest; control = same shadow moved sideways
-import sys,json;sys.path[:0]=["detect","."]
+import sys,json;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import io,contextlib
 with contextlib.redirect_stdout(io.StringIO()):import kt5_3d as M
 from kt5 import *

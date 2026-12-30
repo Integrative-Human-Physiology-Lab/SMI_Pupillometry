@@ -1,5 +1,5 @@
 # longer versions of the middle and right trident lash, clip 5 (Valentin: "now the right lash is actually longer right?"). Followed on pictures lined up on each lash's own end, even / odd frames apart; smooth curve; carried to every frame with the lash. Right: ends on the line beside it, so it may be another lash.
-import sys,json,io,contextlib;sys.path[:0]=["detect","."]
+import sys,json,io,contextlib;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 with contextlib.redirect_stdout(io.StringIO()):from right_tip import *
 X={f:{} for f in T5};S={}
 for key in("?","19"):

@@ -1,5 +1,5 @@
 # turn + slide (6 numbers per frame, same as the flat move). Fair test: in each frame the motion is fitted on 4 lashes and the 5th is predicted. Heights come from the OTHER frames only. Last 15 % of 66 and 68 ignored
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from rigid import *
 N=["64","65","66","67","68"];FR=[1,3,4,5,6,7];cutn={"66","68"};L={n:rs(D[2][n]) for n in N};keep={n:(u<=.85 if n in cutn else u<=1) for n in N}
 HH=lambda h:np.clip(h[0]*(1-u)+h[1]*u+4*u*(1-u)*h[2],-.5,12)

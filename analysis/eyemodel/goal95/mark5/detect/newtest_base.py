@@ -1,5 +1,5 @@
 # new moments, > 30 px from lashes, 5-frame gap: locked 3D shadow against simple explanations: still picture, glued to the lid (same speed), flat height 0 mm on the eye turning, very high hair
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from newtest import *
 import newtest as NTT
 def go(name):

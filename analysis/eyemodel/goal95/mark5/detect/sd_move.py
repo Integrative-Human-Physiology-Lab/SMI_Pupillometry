@@ -1,5 +1,5 @@
 # shadow detector v3: motion test inside the clip. Same spot of the eye, different lid positions: missing light that CHANGES with the lid = shadow (proved); missing light that stays = not proved (mark on the eye, camera, or a shadow that did not move).
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from sd_v2 import *
 FR=list(range(42701,42726))
 def eye_shift(a,b):        # shift of the eye b against a, from the lower white + limbus side, sub-pixel

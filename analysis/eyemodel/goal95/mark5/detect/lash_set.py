@@ -1,6 +1,6 @@
 # one list: traces from ALL openings + the 42 confirmed. longest first claims its pixels (Vid2Curve Model.cpp:485-553); of a later one only the parts that are > 2.2 px from a nearly parallel claimed line stay (>= 14 px)
 import pickle
-s=open("detect/lash_jump.py").read();s=s[:s.index("TA=trace(VA)")];exec(s)
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/lash_jump.py").read();s=s[:s.index("TA=trace(VA)")];exec(s)
 from scipy.spatial import cKDTree
 V=(VA*len(a)+VB*len(b))/ne;NV=(NA*len(a)+NB_*len(b))/ne;TR=trace(V);TN=trace(NV);print("traces from all openings %d, jumps in %d | scrambled %d"%(len(TR),sum(j>0 for _,j in TR),len(TN)))
 def rs(x,n=1.):

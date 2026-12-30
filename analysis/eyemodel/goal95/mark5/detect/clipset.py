@@ -1,5 +1,5 @@
 # #135: one lash set and one clump list per tracked stretch of a clip, never per frame. All frames are lined up on the stretch's common picture (page tracking); lines and every version (path / end) are found there on the even frames, dropped if the odd frames do not show them; the same set is carried back to every frame.
-import sys,json,os,re,glob,pickle;sys.path[:0]=["detect","."]
+import sys,json,os,re,glob,pickle;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import numpy as np,cv2,lash_all as L
 from clumps2 import ov
 V=L.V;G=V.G;y,x=np.mgrid[0:1080,0:787].astype(np.float32);SH=.10

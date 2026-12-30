@@ -1,5 +1,5 @@
 # controls for edge_layer: trust score (darkness + sharpness + lid distance) against lid distance alone, darkness alone, random; and the end measure: oval part of the pupil outline against the moment's lid-high shape
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import pickle,numpy as np;from collections import defaultdict;from multiprocessing import Pool
 from edge_layer import feat,norm
 def bas(d,which):

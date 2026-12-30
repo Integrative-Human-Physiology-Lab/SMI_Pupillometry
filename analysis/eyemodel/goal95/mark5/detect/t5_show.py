@@ -1,4 +1,4 @@
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from t5_where import *
 f=42721;g=cv2.imread(f"f/{f}.png",0).astype(np.float32);_,d=dark(g);z=2;x0,y0,x1,y1=200,430,760,760
 # the stripe: darkest ridge per row between x 300 and 440

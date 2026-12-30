@@ -1,5 +1,5 @@
 # Each version gets its best height (h0, h1, bulge) at one of three lamp heights, chosen on even frames, scored on odd frames, against the same shadow moved sideways.
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from shadow_score import *
 FR=[str(f) for f in range(42612,42620)];D={f:json.load(open(f"_test/grid_{f}.json")) for f in FR};N=[(u,a,b,c) for u in(0,9,18) for a in(1.2,1.5,1.8,2.1,2.4,2.8) for b in(3,3.6,4.2,4.8,5.4,6) for c in(-.9,-.3,.3)]
 def sc(f,L,dx=0):

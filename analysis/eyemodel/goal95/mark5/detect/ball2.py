@@ -1,4 +1,4 @@
-import sys,json;sys.path[:0]=["D:/Komisaruk_Lab/Iris Study/LASH_MATCH/fullrec/code","detect","."]
+import sys,json;sys.path[:0]=["D:/Komisaruk_Lab/Iris Study/LASH_MATCH/fullrec/code",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import numpy as np,cv2,fr_pose as P,globe_edge as E
 g=E.g;pj=lambda X:E.proj(np.atleast_2d(X))[0]+[900,0]
 C2=json.load(open("detect/clip2_pose.json"));k=list(C2)[:3];print("clip2_pose",{q:str(C2[q])[:330] for q in k})

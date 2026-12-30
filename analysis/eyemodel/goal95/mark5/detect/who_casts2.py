@@ -1,5 +1,5 @@
 # fair motion test: streak(f) = learned shape + shadow place of ONE lash point at height h (h = 0: the lash's own picture place = a blurred lash / glued). which h predicts the unseen half best?
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import pickle,numpy as np,fan_eye as E,shadow_heights as SH;from who_casts_lib import dist;import gaze
 E.BALL[:]=np.array(E.G["T"][0])+[-2.78,0,0];B=pickle.load(open("detect/streak14.pkl","rb"));V=pickle.load(open("detect/fan_data.pkl","rb"))[0];LD=pickle.load(open("detect/layer_data.pkl","rb"));F=sorted(B);AX=dict(zip(F,gaze.clip_axes(0,F)));H=np.r_[0,np.arange(.25,9.01,.25)];L=np.array(E.G["L"]["near"],float);rng=np.random.default_rng(0)
 def miss(ref,a,b):

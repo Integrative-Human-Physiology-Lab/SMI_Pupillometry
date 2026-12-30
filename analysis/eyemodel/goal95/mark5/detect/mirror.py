@@ -1,5 +1,5 @@
 # can the stripes be lash reflections in the tear film? max darkening = Fresnel(angle) * brightest surroundings / white of the eye
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import io,contextlib
 with contextlib.redirect_stdout(io.StringIO()):from open3d import *
 from feat import im

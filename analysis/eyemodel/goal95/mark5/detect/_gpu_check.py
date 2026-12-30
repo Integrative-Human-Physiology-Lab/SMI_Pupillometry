@@ -1,4 +1,4 @@
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import fan_gpu as G,numpy as np,torch,time;E=G.E;FS=G.FS
 z=G.setup(0);L=FS.LAMPS["near"];tot=[]
 for i in(5,20,40):

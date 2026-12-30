@@ -1,5 +1,5 @@
 # every view of the marking page: does it tell a lash from the spot beside it? 22 confirmed lashes, clip 1 (19 frames). colours -> one number by a linear rule learnt on half of the lashes, tested on the other half, both ways
-import sys,os,pickle,json,numpy as np,cv2,warnings;warnings.filterwarnings("ignore");sys.path.insert(0,".")
+import sys,os,pickle,json,numpy as np,cv2,warnings;warnings.filterwarnings("ignore");sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
 import views as V
 from concurrent.futures import ThreadPoolExecutor
 X=[np.asarray(x,float) for x in pickle.load(open("detect/strand_em.pkl","rb"))["clip"]["X"]];F=[int(f) for f in pickle.load(open("detect/strand_all.pkl","rb"))["G0"]["F"]]

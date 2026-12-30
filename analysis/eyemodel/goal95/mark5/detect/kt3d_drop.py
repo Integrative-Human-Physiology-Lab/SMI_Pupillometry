@@ -1,5 +1,5 @@
 # kt3d_hinge.py with the doubtful lines c and ? removed from frames 13-17
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import kt3d_fit as K,kt3d_hinge as H,numpy as np
 n=lambda f:int(f)-42608
 for f in K.FRS:

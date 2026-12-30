@@ -1,5 +1,5 @@
 """learned movement (RAFT large, torchvision, trained on public films) against DIS for carrying lashes over a blink: same frames, same judge as carry_dense.py. runs locally."""
-import sys; sys.path.insert(0, "detect"); sys.path.insert(0, "C:/Users/sider/Documents/GitHub/SMI_Pupillometry/analysis/eyemodel/montecarlo_v2")
+import sys; sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect"); sys.path.insert(0, "C:/Users/sider/Documents/GitHub/SMI_Pupillometry/analysis/eyemodel/montecarlo_v2")
 import mc2_gpu; mc2_gpu.acquire("learned movement between lash frames")
 import torch; from torchvision.models.optical_flow import raft_large, Raft_Large_Weights as RW
 from carry_dense import *

@@ -1,5 +1,5 @@
 # what faint shadows are there? white of the eye with lashes filled in, divided by its own smooth brightness, contrast x8; one frame vs 5 frames lined up on the lid
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import numpy as np,cv2,lash_all as L
 def fill(g,m,s=25):
     w=(~m).astype(np.float32);return cv2.GaussianBlur(g*w,(0,0),s)/np.maximum(cv2.GaussianBlur(w,(0,0),s),1e-3)

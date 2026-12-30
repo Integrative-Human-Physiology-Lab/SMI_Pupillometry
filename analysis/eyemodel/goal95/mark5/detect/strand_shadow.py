@@ -1,5 +1,5 @@
 # shadows from SINGLE lashes (video strands, repeat across the blink) instead of the averaged clumps. each lash its own rise / bend / side + strength; same global search, same target (AREA=3: streaks A, B, C), same 14 wrong places, planted fakes in the same run
-exec(open("detect/gsearch.py").read().replace("range(0,K,115)","range(0,K,23)").replace("GRT[a:a+115]","GRT[a:a+23]").replace("Q=sum((DI[i].float()@DI[i].float().T) for i in tr)/len(tr)","Q=gram(DI,tr)"))
+exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/gsearch.py").read().replace("range(0,K,115)","range(0,K,23)").replace("GRT[a:a+115]","GRT[a:a+23]").replace("Q=sum((DI[i].float()@DI[i].float().T) for i in tr)/len(tr)","Q=gram(DI,tr)"))
 def gram(DI,tr):   # same matrix, built in blocks (memory)
     n=len(DI[0]);Q=torch.zeros(n,n,device=dv)
     for i in tr:

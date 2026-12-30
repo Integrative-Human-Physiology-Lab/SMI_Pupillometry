@@ -1,5 +1,5 @@
 # clean averages at several lid heights: lash lines redrawn on them; per lash one lamp + tip height + rise chosen on all lid heights but one, scored on the one left out; against slid / mirrored placements through the same search. rival: streak pattern glued to the lid. receiver = white of the eye (12 mm ball; gazes are mixed in the averages)
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import pickle,numpy as np,cv2,fan_eye as E,shadow_heights as SH;from subpix_real import ridgepath
 E.BALL[:]=np.array(E.G["T"][0])+[-2.78,0,0];M=pickle.load(open("detect/lid_means2.pkl","rb"));V=pickle.load(open("detect/fan_data.pkl","rb"))[0];LD=pickle.load(open("detect/layer_data.pkl","rb"));good=pickle.load(open("clean/detect/fan_data.pkl","rb"))[0];FR=sorted(M,key=lambda f:M[f]["lid"][500]);n=len(FR);AX=np.array([-1.,0,0]);u=np.linspace(0,1,24);TIP=np.arange(1.5,8.01,.1);CD=[(l,r,t) for l in("near","far") for r in(1.,2.) for t in TIP]
 D=[];OK=[];DS=[]

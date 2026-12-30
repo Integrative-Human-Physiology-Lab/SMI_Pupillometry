@@ -1,5 +1,5 @@
 # fresh half-closed frames after clip 1 (file 2 starts at 49380): crop, register the lash band to clip 1 (translation by template, then affine ECC), dark contrast D -> detect/fresh2.pkl
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import cv2,numpy as np,pickle,os,time
 z=np.load("../../../fullrec/frames.npz",allow_pickle=True);p,o=z["pupil_full"],z["openness"];n=np.arange(56000,73400);k=(o[n]>.3)&(o[n]<.87)&(p[n,0]<900);W=set(n[k].tolist())|{50040};os.makedirs("fresh2",exist_ok=True)
 if len(os.listdir("fresh2"))<len(W):

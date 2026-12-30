@@ -1,7 +1,7 @@
-import sys,json;sys.path[:0]=["toolbox","detect"]
+import sys,json;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/toolbox",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect"]
 from same_hair import curve,sub
 from lineup import *
-exec(open("detect/extend_before.py").read().split("G={")[0].split("B=json")[0]);src=open("detect/extend_before.py").read();ns=src[src.index("def snap"):src.index("G={")];exec(ns)
+exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/extend_before.py").read().split("G={")[0].split("B=json")[0]);src=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/extend_before.py").read();ns=src[src.index("def snap"):src.index("G={")];exec(ns)
 B=json.load(open("toolbox/test_before.json"));E0=json.load(open("detect/before_ext.json"));R="42616";D={};T3=json.load(open("detect/trident.json"))
 for f in sorted(B):          # frames 4-11: shift, turn and stretch of all 7 lashes carries the long lines; then they settle on Curve network
     P=np.vstack([rs(B[R][k]) for k in B[f]])-[900,0];Q=np.vstack([rs(B[f][k]) for k in B[f]])-[900,0];M=np.linalg.lstsq(np.c_[P,np.ones(len(P))],Q,rcond=None)[0].T

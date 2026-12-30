@@ -1,5 +1,5 @@
 # Follow the crossing pair left of K through all of clip 5 (from frame 1) and through the skipped frames of clip 2 (from 25 both ways); average the lined-up patches (picture + networks).
-import sys;sys.path[:0]=["detect","toolbox"]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/toolbox"]
 import numpy as np,cv2
 import follow_left as FL
 def load(fs):

@@ -1,5 +1,5 @@
 # is the model's tracked place (strand_all X, basis of the 1.05 / .67 px scores) the same lash as the one found by shape in the traced lines? first 22 lashes, 4 long openings, common lash coordinates
-s=open("detect/inside_known.py").read();exec(s[:s.index("for e in(55625")])
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/inside_known.py").read();exec(s[:s.index("for e in(55625")])
 S=pickle.load(open("detect/strand_all.pkl","rb"));C=[np.asarray(c,float) for c in S["C"]];CA=np.concatenate(C);P=pickle.load(open("detect/inside_known.pkl","rb"));A_=[]
 for e in P:
     F=[int(np.nonzero(H==h)[0][0]) for h in R[e]["F"]];T=dens(F[1::2]);Y=[]

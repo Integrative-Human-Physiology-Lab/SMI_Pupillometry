@@ -1,5 +1,5 @@
 # shadow clumps as shapes: smooth the detector map, split at weak necks (watershed), keep the big ones, outline each
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from feat import *;from skimage.segmentation import watershed;from skimage.feature import peak_local_max
 def blobs(f,which="shadow",T=60,sg=4,amin=700,dist=22):
     m=cv2.GaussianBlur(np.load(D+f"detect/maps/{f}.npz")[which].astype(np.float32),(0,0),sg);b=(m>T).astype(np.uint8);b=cv2.morphologyEx(b,cv2.MORPH_OPEN,np.ones((7,7),np.uint8));e=cv2.GaussianBlur(cv2.distanceTransform(b,cv2.DIST_L2,5),(0,0),3)

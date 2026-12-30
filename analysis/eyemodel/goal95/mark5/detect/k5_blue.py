@@ -1,5 +1,5 @@
 # K's shadow in clip 5 fitted to the detector's blue areas (both arms + the gap), sliders of the page. Fit frame 22, check the others. Score = overlap (Dice) in the band region on visible white.
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from k5_fit import *
 from k5_near import H
 Yg,Xg=np.mgrid[:90,:167];XW,YW=Xg*S+X0,Yg*S+Y0;REG=(XW>90)&(XW<330)&(YW>525)&(YW<690);M={}

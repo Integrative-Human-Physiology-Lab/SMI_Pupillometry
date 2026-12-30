@@ -1,5 +1,5 @@
 # Which light(s)? 6 lashes x 6 stripes x all light directions. For each: best height along the lash (3 knots, SAME in both lid positions) -> px between stripe and thrown shadow. Then assign lashes to stripes with 1, 2, 3 lights.
-import sys,json,itertools,warnings,time;sys.path.insert(0,"detect");warnings.filterwarnings("ignore")
+import sys,json,itertools,warnings,time;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect");warnings.filterwarnings("ignore")
 import numpy as np,cv2
 from multiprocessing import Pool
 from shadow_engine import cast,T_,LAMP,U

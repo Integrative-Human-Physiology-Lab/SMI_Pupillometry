@@ -1,7 +1,7 @@
 # candidate missing lashes over the slow video; carried by the fan's own movement (not fitted one by one yet)
 import pickle
 from scipy.ndimage import gaussian_filter1d as gf
-s=open("detect/lash_video.py").read();q=pickle.load(open("detect/lash_missing.pkl","rb"));import numpy as np
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/lash_video.py").read();q=pickle.load(open("detect/lash_missing.pkl","rb"));import numpy as np
 lo=q["lo"];keep=[]
 D0=pickle.load(open("detect/strand_all.pkl","rb"));A0=np.concatenate([np.asarray(c,float) for c in D0["C"]]);hi=np.ceil(A0.max(0)+60);lx=np.floor(A0.min(0)-60)
 for p,a,b in q["new"]:

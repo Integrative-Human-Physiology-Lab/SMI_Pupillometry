@@ -1,5 +1,5 @@
 # shadows below the clumps: how much light is missing against the bright level around (upper envelope, cannot dip into a shadow), split by depth: strong = lash clump, weak = shadow; still parts (same in every lid position) out
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from sd_simple import *
 def env(m,bad,r=45):          # bright level around each spot: 85th-percentile-like upper envelope, smoothed
     k=(~bad).astype(np.float32);s=nb(m,k,4)*(cv2.GaussianBlur(k,(0,0),4)>.2);sm=cv2.resize(s,None,fx=.25,fy=.25,interpolation=3);e=cv2.dilate(sm,cv2.getStructuringElement(2,(2*r//4+1,2*r//4+1)));e=cv2.erode(e,cv2.getStructuringElement(2,(r//4*2+1,r//4*2+1)));return cv2.GaussianBlur(cv2.resize(e,(787,1080)),(0,0),14)

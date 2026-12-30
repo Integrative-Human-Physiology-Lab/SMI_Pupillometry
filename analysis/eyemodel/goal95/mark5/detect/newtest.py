@@ -1,5 +1,5 @@
 # LOCKED TEST on new moments: near lamp, h = 1.36 + .9 d + .2 d^2, nothing refitted. Rules in OPEN_QUESTIONS (written before this ran). One picture at a time (no averaging over frames), EyelashNet only
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from caster_slope import *
 import newtrack as NT
 from faint_look import fill

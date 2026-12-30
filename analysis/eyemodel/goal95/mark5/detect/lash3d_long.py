@@ -1,5 +1,5 @@
 # depth per lash from many separate moments; 7 folds over MOMENTS: depth from the others, scored on the held-out ones. frame's affine motion there comes from the other lashes. robust weights (a hair that jumped to its neighbour must not pull)
-import sys,pickle,numpy as np;sys.path.insert(0,"detect")
+import sys,pickle,numpy as np;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 D=pickle.load(open("detect/strand_long.pkl","rb"));C=D["C"];OUT=D["OUT"];H=sorted(OUT);L=len(C);U=np.linspace(-1,1,6);BZ=np.stack([np.ones_like(U),U,U**2-.45],-1);BZ=np.repeat(BZ[None],L,0);K=np.deg2rad(4.7)/100
 kk=[np.linspace(2,len(c)-3,6).round().astype(int) for c in C];PM=np.stack([c[k] for c,k in zip(C,kk)]);C0=PM.mean((0,1));Q=(PM-C0)/100
 def gather(H):

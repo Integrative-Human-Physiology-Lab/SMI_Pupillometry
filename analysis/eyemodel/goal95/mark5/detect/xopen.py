@@ -1,5 +1,5 @@
 # crossings in the wide-open new moments; same junction test and thresholds from the planted crossings (index > 0 paler in front, -.7..0 darker in front, < -.7 add up / see-through)
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import xjunc as X
 from xjunc import *
 import layer

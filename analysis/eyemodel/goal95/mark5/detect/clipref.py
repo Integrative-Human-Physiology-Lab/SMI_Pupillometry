@@ -1,4 +1,4 @@
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import numpy as np,cv2,lash_all as L,json
 G=L.V.G;print({k:(np.shape(v) if hasattr(v,"__len__") else v) for k,v in G.items()})
 for c in range(5):

@@ -1,8 +1,8 @@
 # the misses of all lashes drift alike with the lid height: which ONE shared number removes it? candidates per 100 px of lid lowering: eyeball moves sideways / up-down / in depth, lashes gain height, lashes scale in height. fitted on the other lashes, tested on the lash left out AND lid heights left out for its own height
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import gpu_means as GM
 from gpu_means import *
-exec(open("detect/shadow_px.py").read().split("R=[]")[0].split("from gpu_means import *")[1])
+exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/shadow_px.py").read().split("R=[]")[0].split("from gpu_means import *")[1])
 KS=["50006:14","50006:15","50006:12","50006:18","50006:102"];HT=T(np.arange(1.6,7.01,.1));PF=1.36+(HT-1.36)[:,None]*u[None];lidy=np.array([l[500] for l in L.lid]);z=(lidy-lidy[:8].mean())/100;C0=GM.C.clone();use=range(8)
 def tab(k,mode,a):   # mean |distance| per height and lid height, coverage
     e=torch.full((len(HT),8),float("nan"),device=dv);g=torch.zeros((len(HT),8),device=dv)

@@ -1,5 +1,5 @@
 # K gets the same freedom as the trident (Valentin 2026-12-27: "I don't see K changing like T is"). K's traced tip is used only up to x = 700; past it: as traced / stops there / one free tip / splits into two free tips. Mixed with one hair / 2nd hair ends / joins / straight on, and with the trident long behind or in front.
-import sys;sys.path[:0]=["toolbox","detect"]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/toolbox",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect"]
 from run_many import *
 XC=700.;HN=26;KN=NP-HN
 def at_(p,i):j=i.floor().long().clamp(0,len(p)-2);f=(i-j)[:,None];return p[j]*(1-f)+p[j+1]*f

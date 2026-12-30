@@ -1,5 +1,5 @@
 # how far does the eye move within clip 5, and how far does the lid? pupil track, picture match of the white (with / without the part fixed to the camera), lid border from the page's lid data or the bright-skin edge
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from sd_v2 import *
 FR=list(range(42701,42727));G={f:cv2.imread(f"f/{f}.png",0)[:,:787] for f in FR}
 b=lambda g,s:cv2.GaussianBlur(cv2.medianBlur(g,5).astype(np.float32),(0,0),s)

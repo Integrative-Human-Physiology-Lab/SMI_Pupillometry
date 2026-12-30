@@ -1,5 +1,5 @@
 # smooth the frame 19 lines, settle them on the dark centre (max 6 px sideways), write lines_new.json (numbers 31+, shown in that frame only)
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from feat import *
 from scipy.ndimage import map_coordinates as mc,gaussian_filter1d as gf
 f=42627;O=[np.array(q) for q in json.load(open("detect/f42627.json"))];a=cv2.GaussianBlur(np.log(np.minimum(im(f),170).astype(np.float32)+8),(0,0),2);out=[];rep=[]

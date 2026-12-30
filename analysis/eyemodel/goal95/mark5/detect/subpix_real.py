@@ -1,5 +1,5 @@
 # which line finder repeats best on REAL frames? same line in neighbouring frames; best affine between them removed; leftover across the line / sqrt 2 = error of one frame. also share of points kept
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import pickle,numpy as np,cv2;from multiprocessing import Pool
 import subpix as S;from subpix import mc
 def smooth(v,k):return np.convolve(np.pad(v,k,mode="edge"),np.ones(2*k+1)/(2*k+1),"valid")

@@ -1,4 +1,4 @@
-import sys;sys.path[:0]=["detect"]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect"]
 import numpy as np,strand_forms as SF,collections
 C=collections.Counter();n=0
 for f in SF.FR+SF.REST:

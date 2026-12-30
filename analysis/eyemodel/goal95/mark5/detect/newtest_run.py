@@ -1,4 +1,4 @@
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from newtest import *
 if __name__=="__main__":
     ini2();import newtest;N=list(newtest.DN);NEW=[n for n in N if n[0]=="n"];J=[(n,"real",0) for n in N]+[(n,"slid pattern",s) for s in range(24) for n in N]+[(n,"scrambled lid",s) for s in range(12) for n in N]

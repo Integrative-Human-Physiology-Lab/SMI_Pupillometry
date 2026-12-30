@@ -1,6 +1,6 @@
 # which hair continues below K? Test on the average of frames 30-40 (and halves of it), hairs followed as far as they are seen. (a) extend hair, (b) one smooth curve through hair + piece: residual and bend at the join
-import sys;sys.path[:0]=["detect"]
-s=open("detect/through.py").read().split("def maps(n)")[0];exec(s);t=open("detect/through.py").read();exec(t[t.index("def follow("):t.index("for n,H,tail in")])
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect"]
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/through.py").read().split("def maps(n)")[0];exec(s);t=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/through.py").read();exec(t[t.index("def follow("):t.index("for n,H,tail in")])
 z=np.load("detect/stack3040.npz");rw=np.minimum(z["raw"],190).astype(np.float32);g=np.log(rw+8);R=0
 for sg in(2,3):
     b=cv2.GaussianBlur(g,(0,0),sg);xx=cv2.Sobel(b,5,2,0);yy=cv2.Sobel(b,5,0,2);xy=cv2.Sobel(b,5,1,1);R=np.maximum(R,sg*sg*((xx+yy)/2+np.sqrt(((xx-yy)/2)**2+xy**2)))

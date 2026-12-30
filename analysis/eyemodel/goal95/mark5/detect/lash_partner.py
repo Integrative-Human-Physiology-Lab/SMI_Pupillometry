@@ -1,6 +1,6 @@
 # KnotResolver / WhiskEras question "which lower piece belongs to which upper piece?" answered by MOVEMENT over many frames. test with known answer: lashes cut in two, 12 px taken out, halves followed on their own
-import sys;sys.path.insert(0,"detect")
-exec(open("detect/strand_em.py").read().split("def run(start=None)")[0])
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
+exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/strand_em.py").read().split("def run(start=None)")[0])
 Dn=pickle.load(open("detect/strand_all.pkl","rb"));OA=Dn["OUT"];HH=[h for h in sorted(OA) if OA[h]["corr"]>=.65];PC=[];TAG=[]
 for i,c in enumerate(C):
     if len(c)>=30:m=len(c)//2;PC+=[c[:m-3],c[m+3:]];TAG+=[(i,0),(i,1)]

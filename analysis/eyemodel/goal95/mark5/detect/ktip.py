@@ -1,5 +1,5 @@
 # clump K's lower edge followed to its real tip: cheapest path on the three evidence maps, frame by frame. Start = where the yellow lines 14/6 end their lower edge, end = found as the farthest point still supported
-import sys;sys.path[:0]=["detect"]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect"]
 from tridfit import *
 from skimage.graph import MCP_Geometric
 def em(n):

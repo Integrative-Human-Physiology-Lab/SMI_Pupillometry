@@ -1,5 +1,5 @@
 # shadow detector for all clips: sd_label2 + where the white of the eye is: upper lid border and lower lid line found as smooth paths, pupil and iris (with its border) from the pupil track. Shadow is only claimed on the white.
-import sys,os;sys.path[:0]=["detect","."]
+import sys,os;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import sd_label as S1
 from sd_label2 import *
 from sd_all import tex,mt

@@ -1,5 +1,5 @@
 # Valentin's cue (#161): do shadows A, B, C fade / soften with lid height? area carried with the lid as in AREA=3. strength = spread of the 2-16 px band of log brightness; softness = share of its fine part (2-5 px) in the whole. single frame at each height AND the averages; lashes of the same frames as comparison
-import sys,os;sys.path[:0]=["detect","."];os.environ["AREA"]="3"
+import sys,os;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))];os.environ["AREA"]="3"
 import lid_means_fit as L,numpy as np,cv2
 from scipy.stats import spearmanr
 def band(A,bad,a,b):

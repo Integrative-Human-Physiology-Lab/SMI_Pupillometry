@@ -1,7 +1,7 @@
 # open-eye frames 5..17 only (no contact with the lower lid). Three long lines: 66 (lower edge + tip), 71 = A, 72 = B, each a free smooth 3D curve; one lid motion per frame, frame 11 = reference.
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import io,contextlib
-_p=open("detect/joint3.py").read().split("u=np.linspace(0,1,40)")[0]
+_p=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/joint3.py").read().split("u=np.linspace(0,1,40)")[0]
 with contextlib.redirect_stdout(io.StringIO()):exec(_p)
 from scipy.special import comb
 TB=json.load(open("detect/triback.json"));FR=list(range(5,18));REF_=11;FM=[f for f in FR if f!=REF_];A=["66","71","72"]

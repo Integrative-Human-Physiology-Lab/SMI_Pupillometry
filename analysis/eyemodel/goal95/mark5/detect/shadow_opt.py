@@ -1,4 +1,4 @@
-import sys,time;sys.path.insert(0,"detect")
+import sys,time;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import warnings;warnings.filterwarnings("ignore")
 from shadow_engine import *
 from scipy.optimize import differential_evolution as DE,minimize

@@ -1,5 +1,5 @@
 # longer a+b tail and 19 (versions already in hairs.json), dots = dark line measured in the pixels near them, grey = no clear dark line
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from kt3d_ridge import *
 FR=(10,16,29,36);T=[]
 if __name__=="__main__":

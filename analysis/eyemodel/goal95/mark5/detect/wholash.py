@@ -1,5 +1,5 @@
 # which lash throws the dark streak just left of the left trident shadow? trace the streak, then for every lash line of clip 5: best tip height + bend (top 1.36, lamp 1) that puts its shadow on the streak
-import sys,json,pickle;sys.path[:0]=["detect","."]
+import sys,json,pickle;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import kboth as B
 from scipy.optimize import least_squares
 B.init();kt5,np,cv2,Q=B.kt5,B.np,B.cv2,B.kt5.Q;o=json.load(open("live.json"));f=o["frame"];print("screen",o["clip"],f-42699,o["shows"],(o.get("cast") or {}).get("eye"),json.dumps((o.get("cast") or {}).get("knobs")));f=f if f in B.PT else 42713

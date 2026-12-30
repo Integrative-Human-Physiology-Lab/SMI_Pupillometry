@@ -1,5 +1,5 @@
 # how far are the lines from the lashes really seen in each frame? lash map (17 still views) searched +-8 px across each 24-px piece; offset where the map is highest, only pieces with a clear peak. control = the same lines pushed 20 px along the band (falls on other lashes or nothing)
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from track_write import *
 OO=np.arange(-8,8.01,.5)
 def off(x,E,push=0.):

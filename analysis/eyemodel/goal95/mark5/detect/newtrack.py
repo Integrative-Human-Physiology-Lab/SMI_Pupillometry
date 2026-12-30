@@ -18,6 +18,6 @@ def follow(P,lid0,i0):
             if v>.25:cx,cy=a,b
     return U,sc
 if __name__=="__main__":
-    import sys,pickle;sys.path[:0]=["detect","."];D=pickle.load(open("detect/layer_data.pkl","rb"))
+    import sys,pickle;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))];D=pickle.load(open("detect/layer_data.pkl","rb"))
     for o in pickle.load(open("detect/twolayer.pkl","rb")):
         fr=o["fr"];i0=int(np.hypot(*o["U"].T).argmin());P=[hp(cv2.imread(f"f/{f}.png",0)[:,:787]) for f in fr];U,s=follow(P,D[fr[i0]]["lid"],i0);V=o["U"]-o["U"][i0];g=s>.35;e=np.hypot(*(U-V).T);print("clip",o["c"]+1,"tracked %d of %d | against the page tracker: median difference %.1f px, 90%% %.1f | lid range y %.0f"%(g.sum(),len(fr),np.median(e[g]),np.percentile(e[g],90),np.ptp(V[:,1])),"corr x %.2f y %.2f"%tuple(np.corrcoef(U[g,k],V[g,k])[0,1] for k in(0,1)))

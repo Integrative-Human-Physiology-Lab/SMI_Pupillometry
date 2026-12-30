@@ -1,5 +1,5 @@
 # believable lines refined with the smooth sub-pixel path (scale 1.5); a line that jumps more than 2.5 px keeps its old place
-import sys;sys.path[:0]=["detect"]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))+"/detect"]
 import pickle,numpy as np
 from subpix_real import ridgepath,pre
 W=pickle.load(open("detect/fan_data.pkl","rb"));G=pickle.load(open("clean/detect/fan_data.pkl","rb"));O={};n=j=0

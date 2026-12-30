@@ -1,5 +1,5 @@
 # are the own moves of the lashes one common pattern (depth: move = lash's depth x frame's turn) or each its own? loadings learnt on half of the openings; on the other half the frame's factors come from HALF of the lashes and must predict the moves of the OTHER lashes. controls: loadings shuffled between lashes; nothing predicted (= 0)
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from real_fix import *
 def moves(P,ST,lam=1.):   # shift per lash (whole lash) with a weight
     o=[]

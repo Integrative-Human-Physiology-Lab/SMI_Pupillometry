@@ -1,5 +1,5 @@
 # do real lashes sit where the 3D shadow layer says the hair is? layer (no lashes used) against the detected lashes at the reference pose, no free shift; slide test and mirrored lashes as controls
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from caster3d import *
 def bp(a,s1=1.2,s2=8):return cv2.GaussianBlur(a,(0,0),s1)-cv2.GaussianBlur(a,(0,0),s2)
 def lash(c,src):

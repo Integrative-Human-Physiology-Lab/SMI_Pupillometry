@@ -1,5 +1,5 @@
 # is the stop rule good over long stretches, and why do chains stop? chains run THROUGH other good frames (up to 25 steps), error known at each of them
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from track_write import *
 def lchain(a):
     g,s=a;f=g;x=G[g];o=[];I0=np.load(T+f"p{g}.npy");Ia=I0

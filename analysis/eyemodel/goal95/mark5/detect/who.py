@@ -1,5 +1,5 @@
 # which new lines (64-72) are the lashes of Valentin's clump (GL2)? compare in frames 4..11 where both exist
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import io,contextlib
 with contextlib.redirect_stdout(io.StringIO()):from c2cast import *
 import json

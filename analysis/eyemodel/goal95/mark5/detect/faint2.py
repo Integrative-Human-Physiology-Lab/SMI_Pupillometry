@@ -1,5 +1,5 @@
 # faint.py + rules against false marks: stay 55 px above the lower lid and out of the eye corner, stripe taller than wide-ish, its top must hang on a lash or on a strong shadow (gap <= 40 px). Writes v/faintshadow for all frames; test with planted stripes.
-import sys,os;sys.path[:0]=["detect","."]
+import sys,os;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import numpy as np,cv2,faint as A,lash_all as L
 def lashm(f):return cv2.dilate(((L.rd(f"v/lashnet2/{f}.png")>60)|(L.rd(f"v/ucs/{f}.png")>60)).astype(np.uint8),np.ones((5,5)))>0
 def old(f):q=np.load(f"detect/maps/sb_{f}.npz");return q["shadow"]&~q["lash"]

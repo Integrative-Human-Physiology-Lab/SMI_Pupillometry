@@ -1,6 +1,6 @@
 # shadow detector v3: motion test. Clip 5 frames 10-24: eye still (<=2 px), lid moves ~45 px. A spot darker now than at another lid height (>=18 px away) = moving = lash or shadow; sharp or very dark = lash; the rest = shadow.
 # needs no hour-long lit level, so it also works over the iris side. Controls: same lid height (must give ~0), planted still stripe (must not be called), planted moving stripe (must be called).
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import numpy as np,cv2
 FR=list(range(42709,42724));LID=dict(zip(FR,[441,422,415,408,404,403,403,399,399,398,397,395,396,399,413]));SH={42710:(1,1),42711:(1,1),42712:(0,-1),42713:(0,-1),42718:(0,1),42721:(0,1),42722:(0,2),42723:(1,0)}
 G={f:cv2.warpAffine(cv2.imread(f"f/{f}.png",0)[:,:787],np.float32([[1,0,-SH.get(f,(0,0))[0]],[0,1,-SH.get(f,(0,0))[1]]]),(787,1080),borderMode=1) for f in FR}

@@ -1,6 +1,6 @@
 # frozen test: depths, mean shapes, lash list, model, match limit all from frames 50100-56000; scored on 56000-71751
-import sys;sys.path.insert(0,"detect")
-s_=open("detect/strand_em.py").read().split("def run(start=None)")[0];exec(s_)
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
+s_=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/strand_em.py").read().split("def run(start=None)")[0];exec(s_)
 import strand_set as SS
 O2=pickle.load(open("detect/fresh2.pkl","rb"));LD=pickle.load(open("detect/layer_data.pkl","rb"));p3=np.array([[300,400],[700,420],[480,600],[600,520.]]);xx=np.arange(250,650);H2=sorted(O2);N2={};AF={}
 OLD=pickle.load(open("detect/strand_em.pkl","rb"))["OUT"]
@@ -15,7 +15,7 @@ for f in("lash3d_long3","lash_modes","lash_modes2","lash_roots","lash_clean"):
     t=open(f"detect/c_{f}.py").read().replace("strand_clean.pkl","strand_all.pkl")
     for a in("lash3d_long3","lash_modes2","lash_modes","lash_roots","lash_clean"):t=t.replace(f"detect/c_{a}.py",f"detect/a_{a}.py")
     open(f"detect/a_{f}.py","w").write(t)
-exec(open("detect/a_lash_clean.py").read().split('\nif __name__=="__main__":')[0],g)
+exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/a_lash_clean.py").read().split('\nif __name__=="__main__":')[0],g)
 L,O,N,HH,ep=g["L"],g["O"],g["N"],np.array(g["H"]),g["ep"];M=g["overlap"](g["C"]);EX=(np.maximum(M,M.T)>=.15)|np.eye(L,dtype=bool);XF,Bz=g["MODELS"]["plate (affine), depth"];BZ=g["BZ"];lstw=g["lstw"];A=np.nonzero(HH<56000)[0];T=np.nonzero(HH>=56000)[0];print("learn on",len(A),"frames, test on",len(T),"frames,",len(np.unique(ep[T])),"moments")
 def sc(te,z,s):
     X=np.concatenate([XF(te),N[te]*np.einsum("hpk,hk->hp",Bz,z)[None,...,None]],-1);y=O[te]-np.einsum("hpk,hk->hp",BZ,s);E=np.zeros_like(y)

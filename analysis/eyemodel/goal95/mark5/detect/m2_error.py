@@ -1,6 +1,6 @@
 # M2. 3D error with the repaired places, 8 long openings, 42 lashes. place = joint place, refined below 1 px on the traced lines. model: per opening affine (6) + one parallax direction (2); per lash depth at base and tip (2) + own shape (2).
 # leave one opening out: depth and shape from 7, then the held opening's 8 numbers from lashes that do NOT touch the tested one. also: how well do two halves of the opening agree (limit of the measurement). planted first
-s=open("detect/place_joint.py").read();exec(s[:s.index('if __name__=="__main__":')])
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/place_joint.py").read();exec(s[:s.index('if __name__=="__main__":')])
 Lg=[e for e in np.unique(ep) if (ep==e).sum()>=5];U6=np.linspace(0,1,6);six=lambda y:np.c_[np.interp(U6*(len(y)-1),np.arange(len(y)),y[:,0]),np.interp(U6*(len(y)-1),np.arange(len(y)),y[:,1])]
 P0=np.array([six(x) for x in al]);MU=P0.reshape(-1,2).mean(0);Bb=np.c_[1-U6,U6];XA=np.concatenate([np.concatenate([NO[:,None,[a]]*np.c_[(P0[i]-MU)/100,np.ones(6)][None] if 0 else np.stack([NO[i,a]*np.c_[(P0[i]-MU)/100,np.ones(6)] for i in range(N)]) for a in(0,1)],-1)],0)  # N x 6 x 6
 touch=np.zeros((N,N),bool)

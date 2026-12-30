@@ -1,6 +1,6 @@
 # carry the lash list outward from the good frames, frame by frame, with the toolbox: movement (dense flow on fine detail) -> affine of the whole band -> pull onto the lash map made of 17 still views (rule learnt on clip 1 only) -> small own move per lash.
 # test: start at one good frame, arrive at another good frame that is NOT used; compare with its own positions. against: lines left where they were, movement only, mirrored own-move control
-import sys,os,json,pickle,numpy as np,cv2,warnings;warnings.filterwarnings("ignore");sys.path.insert(0,".")
+import sys,os,json,pickle,numpy as np,cv2,warnings;warnings.filterwarnings("ignore");sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
 from concurrent.futures import ProcessPoolExecutor
 from scipy.ndimage import map_coordinates as mc,gaussian_filter1d as g1
 cv2.setNumThreads(1);T="../../track/";L=json.load(open("../../lashview/lines.json"));G={int(k):[np.array(l) for l in v] for k,v in L["frames"].items()};good=sorted(G);N0=49380

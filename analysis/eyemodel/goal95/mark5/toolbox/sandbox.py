@@ -3,7 +3,7 @@ Unity export: 3D tubes, one z-buffer so the nearer lash hides the farther, thin-
 Fitted on some frames: distance from the camera at both ends, thickness and darkness of each line (shared by all frames). Per frame: smooth background, small sideways shift of the traced lines.
 Tested on other frames: the shared values are frozen. Every near/far side of the focus plane is tried."""
 import sys,json,itertools,os
-sys.path[:0]=["C:/Users/sider/Documents/GitHub/SMI_Pupillometry/analysis/eyemodel/montecarlo_v2","toolbox"]
+sys.path[:0]=["C:/Users/sider/Documents/GitHub/SMI_Pupillometry/analysis/eyemodel/montecarlo_v2",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/toolbox"]
 import mc2_gpu;mc2_gpu.acquire("mark5 sandbox")
 import numpy as np,cv2,torch
 import mc2_scene as SC,mc2_render as R

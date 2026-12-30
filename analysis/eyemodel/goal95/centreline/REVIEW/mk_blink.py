@@ -1,6 +1,6 @@
 # adds the two through-the-blink runs (idcard/blinkrun.py) in front of the other versions
 import sys,json,pickle
-sys.path.insert(0,"D:/Komisaruk_Lab/Iris Study/LASH_MATCH/goal95/idcard")
+sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))+"/idcard")
 import rt,lash_strip as S
 P="D:/Komisaruk_Lab/Iris Study/LASH_MATCH/goal95/centreline/review/";D=json.load(open(P+"data.json"));B=pickle.load(open(S.K.OUT+"blinkrun.pkl","rb"));r1=lambda q:[[round(float(x)+.5,1),round(float(y)+.5,1)] for x,y in q];N={"lid from the GPU search":"Blink: lid move from GPU search","lid from Kalman alone":"Blink: lid move from Kalman alone"};V={};D["start"]={}
 for k,nm in N.items():

@@ -1,8 +1,9 @@
 # Local review page for followed lashes. This computer only. verdicts.json: Valentin's answers; history.jsonl: every change; live.json: what is on screen
 import json,os,time,threading,sys
 from http.server import ThreadingHTTPServer,BaseHTTPRequestHandler
-HERE=os.path.dirname(os.path.abspath(__file__));M5=os.path.join(HERE,'..','mark5');sys.path.insert(0,M5);os.chdir(M5);import views;os.chdir(HERE)
-D=os.environ.get('REVIEW_DIR',HERE);PORT=int(os.environ.get('REVIEW_PORT','8772'));LK=threading.Lock();HOSTS={f"127.0.0.1:{PORT}",f"localhost:{PORT}"}
+import os,sys;sys.path.insert(0,os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))));import lashdata as LD
+HERE=os.path.dirname(os.path.abspath(__file__));M5=LD.MARK5;sys.path.insert(0,LD.CODE+'mark5');os.chdir(M5);import views;os.chdir(HERE)
+D=os.environ.get('REVIEW_DIR',LD.DATA+'centreline/review');PORT=int(os.environ.get('REVIEW_PORT','8772'));LK=threading.Lock();HOSTS={f"127.0.0.1:{PORT}",f"localhost:{PORT}"}
 def rd(n,d):
     try:return json.load(open(os.path.join(D,n),encoding="utf8"))
     except FileNotFoundError:return d
@@ -21,7 +22,7 @@ class H(BaseHTTPRequestHandler):
         if s.headers.get("Host") not in HOSTS:return s.out(b"{}",c=403)
         p=s.path.split("?")[0]
         if p=="/":return s.out(open(os.path.join(HERE,"page.html"),"rb").read(),"text/html; charset=utf-8")
-        if p=="/data.json":return s.out(open(os.path.join(HERE,"data.json"),"rb").read())
+        if p=="/data.json":return s.out(open(LD.DATA+'centreline/review/data.json','rb').read())
         if p=="/verdicts":
             with LK:return s.out(json.dumps(rd("verdicts.json",{})).encode())
         if p=="/views":return s.out(json.dumps(views.LIST).encode())

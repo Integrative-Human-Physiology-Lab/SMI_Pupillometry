@@ -1,5 +1,5 @@
 # lashes fade in and out (Valentin, #164): support per short piece (24 px, every 12 px), not per whole line. a piece counts in an opening when one line there covers >= .85 of it within 1.6 px. pieces confirmed on the other half; then chained when they overlap along one seen line. control = openings scrambled
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from lash_mergen3 import *
 def job2(a):
     on,seeds,vot=a;global _B

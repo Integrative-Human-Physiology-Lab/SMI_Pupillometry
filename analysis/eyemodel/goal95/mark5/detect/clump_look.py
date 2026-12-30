@@ -1,4 +1,4 @@
-exec(open("detect/gsearch.py").read())
+exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/gsearch.py").read())
 print("lash lines known:",len(L.P),{k:sum(q is not None for q in v) for k,v in L.P.items()})
 o=[]
 C_=(np.array([[230,184,0],[86,180,233],[47,191,143],[255,127,80],[204,121,167],[181,230,85],[143,155,255],[255,179,198],[0,213,213],[208,139,69],[201,160,255],[255,224,138],[127,208,127],[255,107,138]])[:,::-1])

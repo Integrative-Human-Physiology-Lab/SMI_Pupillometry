@@ -1,5 +1,5 @@
 # shadow of K and T on the eye for each fitted arrangement: 3D lines (depth from the fit) -> 12 mm eye. Lights: the goggle lamps (geom.json) and the effective light of light_model/RESULTS.md (az -5, el +11; a proxy, not a lamp).
-import sys,json;sys.path[:0]=["toolbox","detect"]
+import sys,json;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/toolbox",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect"]
 from same_hair import lift,proj
 from lineup import rs
 import numpy as np

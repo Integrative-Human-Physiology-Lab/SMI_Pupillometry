@@ -1,6 +1,6 @@
 # which lashes are really ONE hair? held-out error per lash and per place along it (plate + depth); and: do the root half and the tip half of a lash move together in what is left over?
 import sys
-exec(open("detect/lash_roots.py").read().split('\nif __name__=="__main__":')[0])
+exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/lash_roots.py").read().split('\nif __name__=="__main__":')[0])
 ue=np.unique(ep);p=np.random.default_rng(0).permutation(len(ue));F=[np.isin(ep,ue[p[i::7]]) for i in range(7)];XF,B=MODELS["plate (affine), depth"];E=np.zeros_like(O)
 for te in F:
     tr,te=np.nonzero(~te)[0],np.nonzero(te)[0];b=fitr(tr,XF,B,seeds=2);z,s=b[1],b[2];X=np.concatenate([XF(te),N[te]*np.einsum("hpk,hk->hp",B,z)[None,...,None]],-1);y=O[te]-np.einsum("hpk,hk->hp",BZ,s)

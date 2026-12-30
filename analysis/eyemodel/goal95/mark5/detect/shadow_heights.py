@@ -1,5 +1,5 @@
 # shadows choose the heights. per lash: its OBSERVED line in each frame lifted by a height profile (root 1.36 mm, tip 1.5-7 mm, straight or late rise), shadow from each lamp on eye with cornea; tip + lamp + rise chosen on training frames, scored on unseen frame blocks (5-frame gap). wrong sets (lines slid sideways / mirrored) go through the SAME search. no lid motion model. PLANT=x adds shadows (sd x) with random tip heights
-import sys,os;sys.path.insert(0,"detect")
+import sys,os;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import pickle,numpy as np,cv2;from multiprocessing import Pool
 import fan_eye as E,fan_shadow as FS,gaze as GZ
 LD=None;GP=5;TIP=np.arange(1.5,7.01,.1);RISE=(1.,2.);LN=FS.NAMES;PL=float(os.environ.get("PLANT","0"));CC=np.array([0,0,-5.96])

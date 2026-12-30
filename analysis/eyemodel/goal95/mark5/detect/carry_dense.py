@@ -1,6 +1,6 @@
 """does a dense movement field carry the lashes over a blink better than the flat pose? lines of frame a (another opening, most alike eye opening) -> frame b. judged by the OTHER finder's map (d3) and by the lines t1 sees in b.
 ways: flat pose | + DIS flow with smooth levels (gaussian 0/8/16/30 px) | median of 3 start frames. control: line pushed 6 / 12 px sideways BEFORE carrying"""
-import sys; sys.path.insert(0, "detect")
+import sys; sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from lash_memory3 import *
 from scipy.ndimage import gaussian_filter as gf
 N1 = pickle.load(open(T + "own_t1.pkl", "rb")); cv2.setNumThreads(1)

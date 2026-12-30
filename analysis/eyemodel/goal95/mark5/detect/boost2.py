@@ -1,5 +1,5 @@
 # boosted picture, version 2: every frame is evened out on its own first (divided by its smooth brightness, lashes masked), then averaged with soft edges, only with neighbours where the lid moved < MV px against this frame
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import numpy as np,cv2,lash_all as L
 from faint_look import fill
 from multiprocessing import Pool

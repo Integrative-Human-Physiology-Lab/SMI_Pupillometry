@@ -1,4 +1,4 @@
-import sys,json;sys.path[:0]=["detect","."]
+import sys,json;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import numpy as np,cv2
 o=json.load(open("live.json"));f=o["frame"];print({k:o.get(k) for k in("clip","frame","shows","view","mouse","traced","strength")});v=o.get("view") or [0,0,960,1080]
 x0,y0=max(0,int(v[0])),max(0,int(v[1]));x1,y1=min(787,int(v[0]+v[2])),min(1080,int(v[1]+v[3]));print("crop",x0,y0,x1,y1)

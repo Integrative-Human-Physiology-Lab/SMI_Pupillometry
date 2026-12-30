@@ -1,6 +1,6 @@
 # the held-out test without self-prediction: lashes that run on top of each other never predict each other. then the list repaired by rule: S-bends cut, doubled stretches dropped
 import sys
-exec(open("detect/c_lash_roots.py").read().split('\nif __name__=="__main__":')[0])
+exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/c_lash_roots.py").read().split('\nif __name__=="__main__":')[0])
 from scipy.spatial import cKDTree
 def overlap(C,tol=6.):   # share of lash a lying on lash b
     M=np.zeros((len(C),len(C)))

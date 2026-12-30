@@ -1,5 +1,5 @@
 # lights.py again with the missing lashes (Lash 5, one right of 19, the dark one left of K) and the split stripe as two branches. Shadow s1a and s1b share the upper part.
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import lights as Q
 from lights import *
 L5=json.load(open("detect/lash5.json"))

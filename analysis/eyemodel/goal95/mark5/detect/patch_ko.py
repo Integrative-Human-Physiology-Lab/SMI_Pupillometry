@@ -1,6 +1,6 @@
 import itertools
 # P flips the trident, O flips clump K, separately (Valentin 2026-12-27). Frames 4-11: own lists; frames 28-41: next arrangement with the same other clump. O past the last one = K as he left it.
-import sys;sys.path[:0]=["detect"]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect"]
 from patch_before import *
 S=json.load(open("detect/before_scores.json"));g=lambda own,k2,ks:{f:{k:v for k,v in build(f,own,k2).items() if k in ks} for f in B}
 def kform(f,h2,tip):      # K: how the 2nd hair goes x what the tip does

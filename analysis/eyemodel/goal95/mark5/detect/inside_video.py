@@ -1,6 +1,6 @@
 # new lash pieces inside single openings that also pass the change test; slow video, left plain, right grey = the 42, colour = new, numbered per opening
 import sys;sys.argv=["x"]
-s=open("detect/change_own.py").read();a=s.index("    sets={");s=s[:a]+'''    keep=[]
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/change_own.py").read();a=s.index("    sets={");s=s[:a]+'''    keep=[]
     for p in new:
         q=sc(p,0)
         if q is not None and q[0]>0 and q[1]>0:keep.append(p)

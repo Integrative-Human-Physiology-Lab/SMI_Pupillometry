@@ -1,5 +1,5 @@
 # dark pattern on the clear white = layer fixed on the eye + layer that moves with the lid (fraction gx, gy of the lid's movement). Learnt on some frames, tested on a left-out block of frames. No lashes used
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from layer import *
 import layer,lash_all as L
 def lidmove(a):

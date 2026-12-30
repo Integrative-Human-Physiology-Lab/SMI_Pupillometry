@@ -1,5 +1,5 @@
 # GPU: every lash on the clean averages: lamp (near, far, both from the same height) x tip height x rise, leave one lid height out, direction-aware ridge score, ~2400 wrong placements per lash (slid 1 px steps, mirrored, turned +-15 deg)
-import sys,time;sys.path[:0]=["detect","C:/Users/sider/Documents/GitHub/SMI_Pupillometry/analysis/eyemodel/montecarlo_v2"]
+import sys,time;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect","C:/Users/sider/Documents/GitHub/SMI_Pupillometry/analysis/eyemodel/montecarlo_v2"]
 import mc2_gpu;mc2_gpu.acquire("gpu_means")
 import torch,numpy as np,pickle,cv2,lid_means_fit as L;E,SH,n=L.E,L.SH,L.n;dv="cuda";T=lambda a:torch.as_tensor(np.asarray(a),dtype=torch.float32,device=dv)
 W_,H_,FF=E.G["W"],E.G["H"],E.G["F"];POS,FW,RT,UP,C=map(T,(E.POS,E.FW,E.RT,E.UP,E.BALL));LP={l:T(E.G["L"][l]) for l in("near","far")};K=[]

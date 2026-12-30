@@ -1,4 +1,4 @@
-import sys;sys.path[:0]=["detect"]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect"]
 from tridfit import *
 U=json.load(open("detect/tridfit31.json"));g=cv2.createCLAHE(3,(4,4)).apply(np.minimum(I[30],190)[560:800,1440:1690]);T=[]
 for nm,z in(("Clip 2 frame 31, raw",None),("A",U[0][1]),("B",U[1][1])):

@@ -1,6 +1,6 @@
 # what else moves the lashes? non-rigid factor model (Bregler/Tomasi): after affine + depth x lid, K more shared patterns. per lash loadings (3 along it) from the training moments; in a held-out frame the pattern sizes come from the OTHER lashes only
 import sys;sys.argv=["x","-1"]
-exec(open("detect/e_lash3d_long3.py").read().split('if __name__=="__main__":')[0])
+exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/e_lash3d_long3.py").read().split('if __name__=="__main__":')[0])
 def lstw(A,y,rid):
     w=np.ones_like(y)
     for _ in range(6):c=np.linalg.solve(np.einsum("...nk,...n,...nj->...kj",A,w,A)+rid,np.einsum("...nk,...n->...k",A,w*y)[...,None])[...,0];r=y-np.einsum("...nk,...k->...n",A,c);w=1/np.maximum(1,np.abs(r)/.7)

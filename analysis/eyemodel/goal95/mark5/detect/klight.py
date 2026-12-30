@@ -1,5 +1,5 @@
 # best lamp place for K's shadow, K's shape held. Score = local darkness (%) under the cast shadow in clear view, frames 10-24; fitted on every other frame, checked on the rest and with the shadow moved
-import sys,json;sys.path[:0]=["detect","."]
+import sys,json;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import kt5,boost2 as Bo
 from kt5 import *
 KG=[np.array(h["p"],float) for h in json.load(open("_test/k_42718.json"))["g"]];KG=[q+([900,0] if q[:,0].max()<900 else 0) for q in KG];bx=box(KG);U=np.vstack([bx(q) for q in KG]);CM=[Q.fwd(q-[900,0],42718) for q in KG];FR=[f for f in range(42709,42724)]

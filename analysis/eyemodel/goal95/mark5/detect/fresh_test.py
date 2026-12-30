@@ -1,5 +1,5 @@
 # BLIND TEST (rules fixed 12-28 before looking): clip 1 lashes with frozen height and lamp on fresh frames 50100-56000. contrast along the predicted shadow against slid / mirrored placements of the same lash
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import pickle,numpy as np,cv2,gaze,fan_eye as E,shadow_heights as SH
 E.BALL[:]=np.array(E.G["T"][0])+[-2.78,0,0];O=pickle.load(open("detect/fresh.pkl","rb"));V=pickle.load(open("detect/fan_data.pkl","rb"))[0];LD=pickle.load(open("detect/layer_data.pkl","rb"));u=np.linspace(0,1,24);yy,xx=np.mgrid[:540,:394]*2
 F=[];X0={}

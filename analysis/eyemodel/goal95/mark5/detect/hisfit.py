@@ -1,5 +1,5 @@
 # Valentin's shadow as it is on their screen (live.json), drawn on the contrast view, and scored on every open frame
-import sys,json;sys.path[:0]=["detect","."]
+import sys,json;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import kboth as B,re
 B.init();kt5,np,cv2=B.kt5,B.np,B.cv2;o=json.load(open("live.json"));c=o["cast"];k=c["knobs"] or {};f=o["frame"];print({a:o[a] for a in("clip","frame","shows")},"eyeball",c.get("eye"),"moves",c["moves"],"lamp",c["lamp"],"\n",json.dumps(k))
 new=c.get("eye")=="corrected";kt5.GE["T"][4]=[-2.27,-.49,0] if new else [.5132816850235433,-.48711946697064357,0]

@@ -1,7 +1,7 @@
 """LASH MEMORY v3 (ideas 177, 178). A remembered lash looks for ITSELF in the finder's map near the place it should be (Whisk: predict and look; WhiskEras: predict, reject, rescue), surest lash first; what it uses is taken away from the others (no two lashes on one line). Lines nobody explains become new lashes. Out of view = kept.
 Rows used: 12 directions (crossing lashes stay apart), flat pose, own sideways move remembered by eye opening, neighbours move alike, short pieces with their own support, surest first, forward and backward, nothing forgotten. Left out: clumps, depth, frames outside the 238.
 Tests: planted (identity known); two finders = two separate memories must pair the same lashes early and late; next opening predicted, control pushed aside. Pose from the old average list."""
-import sys, os; sys.path.insert(0, "detect")
+import sys, os; sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from lash_memory import *
 from scipy.ndimage import map_coordinates as mc
 OF_ = np.arange(-8, 8.01, .5); TL = np.array([-.06, -.03, 0, .03, .06]); EV = {"t1": "D:/Komisaruk_Lab/Iris Study/_cache_t1/", "d3": "D:/Komisaruk_Lab/Iris Study/_cache_d3/"}

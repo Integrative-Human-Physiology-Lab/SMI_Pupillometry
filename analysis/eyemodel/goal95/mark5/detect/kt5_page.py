@@ -1,5 +1,5 @@
 # trident lines of clip 5 for the page (T3) + check of its shadow, cast with Valentin's K settings, against the contrast boosted picture
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from kt5 import *
 import boost2 as Bo
 rs=lambda q,n=30:np.c_[tuple(np.interp(np.linspace(0,1,n),np.linspace(0,1,len(q)),q[:,k]) for k in(0,1))]

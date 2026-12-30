@@ -1,6 +1,6 @@
 """Depth ORDER from the lid motion: 6 lashes (65, 66 = K's edge, 67, 68, 71, 72) seen before (frame 8) and after the blink (frame 40), one stiff lid motion for all.
 For every imposed difference 'trident depth minus K depth at the crossing' the rest is refitted; if the misfit has a clear lowest point, the motion fixes the order. Repeated leaving out each lash, and with made-up data where the answer is known."""
-import sys;sys.path[:0]=["detect"]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect"]
 from same_hair import *
 N=["65","66","67","68","71","72"];Q40={str(x["line"]):sub(x["pts"]) for x in json.load(open("lines.json"))["lines"] if x["frame"]==42648 and x.get("only")}
 AF={k:rs(Q40[k],50) for k in N};BE={k:rs(sub(B[k]),50) for k in N};BE["71"]=rs(sub(E["71"]),60);BE["72"]=rs(sub(E["72"]),60);u=np.linspace(0,1,50)

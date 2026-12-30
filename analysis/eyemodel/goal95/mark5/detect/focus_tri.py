@@ -1,4 +1,4 @@
-import sys;sys.path[:0]=["toolbox"]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/toolbox"]
 from focus import *
 A=json.load(open("detect/trident.json"));K=json.load(open("detect/ktip.json"));raw={}
 def report(nm,fr,get):

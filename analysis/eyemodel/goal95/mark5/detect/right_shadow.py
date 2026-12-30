@@ -1,4 +1,4 @@
-import sys,json;sys.path[:0]=["detect","."]
+import sys,json;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from kt5 import *
 import boost2 as Bo
 o=json.load(open("live.json"));f=o["frame"] if o["clip"]==5 else 42711;k=(o.get("cast") or {}).get("knobs") or {};T5=json.load(open("detect/trident5.json"));X=json.load(open("detect/long5.json"));print("frame",f-42699,"lamp",k.get("lamp"),"knobs",{a:k[a] for a in k if a[0]=="L" or a=="T"})

@@ -1,5 +1,5 @@
 # Shadow stripes on the white as lines, per lid position (mean of a few frames; the eye hardly moves inside a block). Lash pixels masked. -> detect/stripes.json
-import sys,json,warnings;sys.path[:0]=["detect"];warnings.filterwarnings("ignore")
+import sys,json,warnings;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect"];warnings.filterwarnings("ignore")
 import numpy as np,cv2
 from linegraph import ridge
 from skimage.morphology import skeletonize,remove_small_objects

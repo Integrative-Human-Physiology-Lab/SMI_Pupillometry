@@ -1,6 +1,6 @@
 # the hairs B, C, D (+ its end below K), E after the blink, followed frame to frame on lash network + curve network + dark lines. Names given later. Check: there and back again
-import sys;sys.path[:0]=["detect"]
-s=open("detect/through.py").read().split("for n,H,tail in")[0];exec(s)
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect"]
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/through.py").read().split("for n,H,tail in")[0];exec(s)
 def maps(n):
     M=0
     for k,w in(("ucs",1.),("lashnet",.7)):v=cv2.imread("v/%s/%d.png"%(k,42608+n),0).astype(np.float32)/255;M=M+w*cv2.GaussianBlur(v,(0,0),1.5)

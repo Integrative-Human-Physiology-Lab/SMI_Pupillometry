@@ -1,5 +1,5 @@
 # Shadow test with the whole lashes. Fit heights + light on ONE lid position, score on the OTHER (never seen). Controls: lashes mirrored, and lashes moved sideways. A light only counts if the real lashes beat every control on the unseen position.
-import sys,time,warnings;sys.path.insert(0,"detect");warnings.filterwarnings("ignore")
+import sys,time,warnings;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect");warnings.filterwarnings("ignore")
 from shadow_engine import *
 import shadow_engine as E
 from scipy.optimize import differential_evolution as DE

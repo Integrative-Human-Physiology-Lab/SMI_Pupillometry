@@ -1,5 +1,5 @@
 # settle the carried lashes in frames 3..11 on their own ridge (max 12 px sideways, smooth), then write lines
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from f2c import *
 J=json.load(open("detect/f2c.json"));mv={}
 for g in range(42611,42620):

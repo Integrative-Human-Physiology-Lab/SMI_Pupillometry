@@ -1,5 +1,5 @@
 # fair check of the owner of the piece below K: in EVERY version "?" and 18 are carried down to K's middle line, so only the part from there on differs
-import sys;sys.path[:0]=["toolbox","detect"]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/toolbox",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect"]
 from run_tree import *
 import run_tree as RT
 def below(F,n,src="?e",dst="?"):

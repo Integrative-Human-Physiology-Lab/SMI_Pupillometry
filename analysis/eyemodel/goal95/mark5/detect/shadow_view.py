@@ -1,4 +1,4 @@
-import sys;sys.path[:0]=["detect","toolbox"]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/toolbox"]
 from shadow_poss import *
 import cv2
 g=cv2.imread("f/42644.png",0)[330:1000,60:787];a=cv2.createCLAHE(3,(8,8)).apply(np.minimum(g,170));W=[];P=json.load(open("detect/poss.json"))

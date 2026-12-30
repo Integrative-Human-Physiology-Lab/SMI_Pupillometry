@@ -1,5 +1,5 @@
 # shadow detector v2: (rule 2) missing light against the lit level of the whole hour, (rule 1) sharp = lash, soft = shadow. Nothing is trained; output = strength of the shadow in % of the light, plus its softness (edge width).
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from sd_lit import *
 def lit2(f0,f1,n=1500,seed=0,q=70,xmax=None):
     op=np.nanmax(OP[f0:f1]);i=np.arange(len(P));ok=np.isfinite(P).all(1)&((i<f0-1500)|(i>f1+1500))&(OP>min(op+.12,.9))

@@ -1,5 +1,5 @@
 # same lash, other moment: reference pictures lined up (affine from matched features on lashes/skin), nearest pieces compared. Also only the part ACROSS the lash line (along a straight lash a piece can slide unnoticed). Control: the lined-up picture slid 30-90 px
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from newtest import *
 R={n:o for n,k,o in pickle.load(open("detect/relmove.pkl","rb")) if o};N=[n for n in R if n!="new 8.9 min"]
 pic=lambda n:cv2.imread(("new/f/%d.png" if n[0]=="n" else "f/%d.png")%R[n]["f0"],0)[:,:787]

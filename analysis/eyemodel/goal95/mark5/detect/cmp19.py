@@ -1,4 +1,4 @@
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from feat import *
 import json
 A={k:np.array(v) for k,v in json.load(open("detect/f2c.json"))["42610"].items()};B={str(l["line"]):np.array(l["pts"])-[900,0] for l in json.load(open("lines.json"))["lines"] if l.get("view")=="clip2_f19"}

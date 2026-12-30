@@ -1,5 +1,5 @@
 # 2 unknowns: light direction. For each direction, every stripe gives one 3D lash (quadratic, 9 numbers, lid frame) whose shadow must follow that stripe in ALL frames (lid motion fixed from open3d). Then: does that lash land on real lashes in the camera pictures (never used in the fit)?
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import io,contextlib
 with contextlib.redirect_stdout(io.StringIO()):from open3d import *
 from scipy.ndimage import map_coordinates as mc

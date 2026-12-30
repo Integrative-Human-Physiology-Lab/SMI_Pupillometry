@@ -1,5 +1,5 @@
 # open-eye 3D shape (frames 5-17) placed in frame 40 with the lid pose only (6 numbers); every ordered choice of 3 of the 7 traced lashes. Slide free or penalised.
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import io,contextlib,itertools
 with contextlib.redirect_stdout(io.StringIO()):from open3d import *
 X={a:np.array(v_) for a,v_ in json.load(open("detect/open3d.json"))["X"].items()};D=json.load(open("detect/f40.json"));q={n:rs(np.array(v_),40) for n,v_ in D.items()}

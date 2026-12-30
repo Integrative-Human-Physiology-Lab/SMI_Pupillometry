@@ -1,7 +1,7 @@
 # TRANSFER: heights and lamp frozen from clip 1 (blocks' median), tested in clip 5 on the same lashes (12, 18, 19, 15, 14 matched by place); nothing fitted in clip 5
 # per lash version of shadow_heights.py: which single lashes have a verified shadow? each against 58 wrong placements of itself, Benjamini-Hochberg over all lashes
 # shadows choose the heights. per lash: its OBSERVED line in each frame lifted by a height profile (root 1.36 mm, tip 1.5-7 mm, straight or late rise), shadow from each lamp on eye with cornea; tip + lamp + rise chosen on training frames, scored on unseen frame blocks (5-frame gap). wrong sets (lines slid sideways / mirrored) go through the SAME search. no lid motion model. PLANT=x adds shadows (sd x) with random tip heights
-import sys,os;sys.path.insert(0,"detect")
+import sys,os;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import pickle,numpy as np,cv2;from multiprocessing import Pool
 import fan_eye as E,fan_shadow as FS,gaze as GZ
 LD=None;GP=5;TIP=np.arange(1.5,7.01,.1);RISE=(1.,);FIX={"12":5.1,"18":5.3,"19":5.0,"15":3.5,"14":2.8};LN=FS.NAMES;PL=float(os.environ.get("PLANT","0"));CC=np.array([0,0,-5.96])

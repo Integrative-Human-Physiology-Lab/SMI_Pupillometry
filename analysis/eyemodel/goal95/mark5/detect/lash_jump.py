@@ -1,6 +1,6 @@
 # tracer on the votes (one per opening, 12 directions), with Whisk-style jumps over crossings: go straight on up to 10 px, all exits looked at, turn <= 20 deg, direction kept from before the crossing. start >= .35, follow >= .28 (strict level: scrambled openings give ~0). control = scrambled openings, and confirmation in the other half
 import pickle
-s=open("detect/lash_round.py").read().split("def find(")[0];exec(s)
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/lash_round.py").read().split("def find(")[0];exec(s)
 from scipy.ndimage import map_coordinates
 HI,LO=.35,.28
 def samp(V,x,th):   # vote at x (N,2 local) for direction th; direction read between the two nearest bins

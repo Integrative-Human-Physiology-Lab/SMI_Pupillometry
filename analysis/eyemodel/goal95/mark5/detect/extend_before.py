@@ -1,5 +1,5 @@
 # 71 and 72 to their real tips before the blink, traced on the lined-up frames 7-11, then carried into each frame by the lash motion. 68 up to where it can be separated.
-import sys;sys.path[:0]=["toolbox"]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/toolbox"]
 from lineup import *
 B=json.load(open("toolbox/test_before.json"));REF="42616";u,_,left=lineup(B,"ucs",REF);w,_,_=lineup(B,"raw",REF)
 b=cv2.GaussianBlur(np.log(np.maximum(w,15)-13).astype(np.float32),(0,0),2);r=np.clip(cv2.GaussianBlur(b,(0,0),9)-b,0,.5)*2;Mu=2*cv2.GaussianBlur(u.astype(np.float32)/255,(0,0),3)+2*r     # wide blur: the network line is flat-topped, its middle must be the peak

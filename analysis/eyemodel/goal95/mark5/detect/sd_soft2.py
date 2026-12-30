@@ -1,5 +1,5 @@
 # rule 1, measured fairly: profile ACROSS the stripe averaged ALONG it (+-14 px), Gaussian fit -> sigma and depth. Calibrated on planted stripes of known sigma at the shadow's own depth.
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from sd_soft import *
 from scipy.ndimage import map_coordinates as mc
 from scipy.optimize import curve_fit

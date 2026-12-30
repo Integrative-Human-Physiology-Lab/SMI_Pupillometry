@@ -1,6 +1,6 @@
 # hide one lash in one frame, predict it from the single-bend model; against a flat move learned from the other lashes (better of the two nearest frames)
-import sys;sys.path[:0]=["detect","."]
-s=open("detect/arc.py").read().split('if __name__=="__main__":')[0];exec(s)
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/arc.py").read().split('if __name__=="__main__":')[0];exec(s)
 from multiprocessing import Pool
 full={k:v for k,v in ob0.items()}
 for a,b in zip(N7,K7):full[40,a]=rs(np.array(D40[b]),40)

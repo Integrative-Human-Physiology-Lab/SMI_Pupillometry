@@ -1,5 +1,5 @@
 # all kept lash lines refined to sub-pixel -> sub/detect/fan_data.pkl (same layout), widths/contrast/error bars in sub/detect/fan_width.pkl. points with a poor error bar are bridged from good neighbours
-import sys;sys.path[:0]=["detect"]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))+"/detect"]
 import pickle,numpy as np,cv2;from multiprocessing import Pool;from subpix import refine
 def one(a):
     f,L=a;cv2.setNumThreads(1);g=cv2.GaussianBlur(np.minimum(cv2.medianBlur(cv2.imread(f"f/{f}.png",0)[:,:787],3),190).astype(np.float32),(0,0),.7);o=[]

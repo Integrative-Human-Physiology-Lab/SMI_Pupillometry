@@ -1,5 +1,5 @@
 # Valentin's hand fit as the start; new shadow score = darker on the line than 9 px to both sides of it (follows a streak, not a patch). Fit on even open frames, test on odd open and on blink frames; controls: moved aside, mirrored picture
-import sys,json,glob,pickle,time;sys.path[:0]=["detect","."]
+import sys,json,glob,pickle,time;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import numpy as np,torch,omega2 as A
 O=A.O;N8=["K left edge","K far left","K mid 1","K mid 2","K right","trident left","trident middle","trident right"]
 def setup():

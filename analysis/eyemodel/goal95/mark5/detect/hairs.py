@@ -1,6 +1,6 @@
 # Whole hairs A,B,C (K) and 18,?,19 (T) from the pieces of the line graph; every end the data shows is an option:
 #  0 stops where it meets the band | 1 runs along the band to K's tip | 2 half way down the lower line | 3 to the end of the lower line.  19: 0 stops at K, 1 where it fades, 2 to the glint/last trace.
-import sys,json;sys.path[:0]=["detect","toolbox"]
+import sys,json;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/toolbox"]
 from place import *
 from lash5 import prof,mc
 from scipy.ndimage import gaussian_filter1d as gf

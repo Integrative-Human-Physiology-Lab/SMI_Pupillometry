@@ -1,5 +1,5 @@
 # GPU: do the tracked lashes' shadows add to (glued pattern + lid shadow) on unseen blocks? real and wrong sets treated ALIKE (mean of the same solutions). ~230 wrong sets: turned, mirrored, wrong frames; by height scale; by lamp angle. PLANT=x adds the shadow with .5 mm height error, a 3 mm lamp and a random row
-import sys,os,time,pickle;sys.path.insert(0,"detect")
+import sys,os,time,pickle;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import fan_gpu as G,numpy as np,torch;E,FS,LN=G.E,G.FS,G.LN;PL=float(os.environ.get("PLANT","0"))
 def run(c):
     t0=time.time();G.AMP,G.SEED=PL,c;z=G.setup(c);f=G.Fast(z);n=z.n;LP=[FS.LAMPS[l] for l in LN];M=lambda fn,lamps=LP:sum(f.draw(fn(X),lamps) for X in z.tracked)/len(z.tracked)

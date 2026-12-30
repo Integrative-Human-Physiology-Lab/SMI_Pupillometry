@@ -1,6 +1,6 @@
 # ONE stiff 3D curve for the group's lower edge (66), frames 1-11, 40 and the confirmed upturned tip in 13-17.
 # Lid motion: one shared hinge axis through the eye centre, one angle per frame, small slide (mm, penalised). Control: tip mirrored to bend down.
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import io,contextlib
 with contextlib.redirect_stdout(io.StringIO()):
     from joint3d import *

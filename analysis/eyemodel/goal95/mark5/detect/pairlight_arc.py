@@ -1,6 +1,6 @@
 # light from lash-shadow pairs. Lash 3D from the seven-lash fit (heights may be corrected by a + b*s, shared); fit light + a,b on frames 8,11; predict stripes in 13,15,17
-import sys,itertools;sys.path[:0]=["detect","."]
-src=open("detect/seven.py").read().split("import time\n")[0].replace("return b.cost,e,","globals().update(FZ=z,FMO=mo,FF_=F);return b.cost,e,")
+import sys,itertools;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
+src=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/seven.py").read().split("import time\n")[0].replace("return b.cost,e,","globals().update(FZ=z,FMO=mo,FF_=F);return b.cost,e,")
 exec(src)
 S={k:{int(f):np.array(p,float) for f,p in v.items()} for k,v in json.load(open("detect/stripes2.json")).items()}
 def shadow(X,L):      # L unit vector towards the light; hit of the ray X - t L with the 12 mm eye (first hit), nan if missed

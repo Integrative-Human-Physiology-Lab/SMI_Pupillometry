@@ -20,6 +20,6 @@ def carry(X):
     for _ in range(5):c=np.linalg.lstsq(Q*w[:,None],X*w[:,None],rcond=None)[0];w=1/np.sqrt(np.maximum(1,np.hypot(*(X-Q@c).T)/.7))
     g=lambda k:np.c_[k,np.ones(len(k))]@c
     return [g(k) for k in keep],[g(rs(a)) for a in al]
-s=open("detect/lash_video.py").read()
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/lash_video.py").read()
 s=s.replace("hs=np.array(sorted(S))","OLD={h:v[1] for h,v in S.items()};Q_={h:carry(v[1]) for h,v in S.items()};S={h:(v[0],Q_[h][0]) for h,v in S.items()};L=len(keep);hs=np.array(sorted(S))",1).replace("P=np.concatenate([np.concatenate(S[h][1]) for h in r])","P=np.concatenate([np.concatenate(OLD[h]) for h in r])").replace("        for i,x in enumerate(S[h][1]):","        for x in Q_[h][1]:cv2.polylines(b,[(((np.asarray(x)-[x0,y0])*Z)*8).round().astype(np.int32)],False,(150,150,150),1,cv2.LINE_AA,3)\n        for i,x in enumerate(S[h][1]):").replace("right: numbered lashes","right: grey = the 42 you confirmed, colour = NEW lines").replace("str(i),p","'M%d'%i,p").replace("lash_video_1229","lash_video_M_1229")
 exec(s)

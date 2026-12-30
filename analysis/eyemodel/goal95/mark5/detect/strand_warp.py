@@ -1,5 +1,5 @@
 # Xu 2014 sec. 4.2 for one camera: every strand is carried through EVERY frame with its own movement. start = the shared lash motion (affine); unknown = sideways offset o(s,t) of each strand; pulled to the dark-line centre points of the single frame (ICP, radius shrinks), smooth along the strand and over time. movement ALONG a hair cannot be seen (their "barberpole" remark), so only the sideways part is solved
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import numpy as np,cv2,pickle,scipy.sparse as sp,scipy.sparse.linalg as sl
 import strand_trace as S
 from scipy.spatial import cKDTree

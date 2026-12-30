@@ -1,6 +1,6 @@
 # each lash turns about its own root; roots ride on the lid edge, which moves as a smooth curve. per frame: root movement (quadratic along the lid, 2D: 6 numbers) + one turn/scale for all lash directions (2x2: 4) + depth direction (2). per lash: depth along it, zero at the root. against: one rigid plate (8 numbers) and the same 12 numbers with other meanings
 import sys
-exec(open("detect/a_lash_modes2.py").read().split("ue=np.unique(ep)")[0].replace("print(","(lambda *a,**k:None)("))
+exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/a_lash_modes2.py").read().split("ue=np.unique(ep)")[0].replace("print(","(lambda *a,**k:None)("))
 ref=np.asarray(D["G0"]["lid"],float);RT_=[]
 for c in C:   # follow the lash back to the lid edge along its own direction at the start (at most 60 px)
     d=c[0]-c[min(6,len(c)-1)];d/=np.hypot(*d);p=c[0].copy();q=p.copy()

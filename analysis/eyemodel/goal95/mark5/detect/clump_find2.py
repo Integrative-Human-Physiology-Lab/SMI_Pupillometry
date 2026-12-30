@@ -1,5 +1,5 @@
 # clump detector v2: solid dark cores (wider than one lash) in the lash-aligned mean picture grow over their holes; from v1, whole lash area of clip 1, not told where K is: holes of the finder map that keep their shape over the frames (in lash coordinates) are joined over shared walls; growth stops at gaps that do not keep it. null: holes tested at a wrong place. score at the end only: overlap with K drawn by Valentin
-s=open("detect/hole_kinds2_cpu.py").read();a=s.index("allp=np.concatenate");i=s.index("def aff(f)");j=s.index("left=np.vstack")
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/hole_kinds2_cpu.py").read();a=s.index("allp=np.concatenate");i=s.index("def aff(f)");j=s.index("left=np.vstack")
 exec(s[:a].rstrip(";"));allX=X[h0];x0,y0=np.maximum(allX.min(0)-40,0).astype(int);x1,y1=(allX.max(0)+40).astype(int);x1=min(x1,787);y1=min(y1,1080);W,H=x1-x0,y1-y0;off=np.array([x0,y0])
 exec(s[i:j]);left=np.vstack([o(q[k]) for k in(8,7,14)]);right=np.vstack([o(q[k]) for k in(17,11)]+[o(q[15])]);t24=q[24] if q[24][0,0]<q[24][-1,0] else q[24][::-1];K=np.zeros((H,W),np.uint8);cv2.fillPoly(K,[(np.vstack([left,t24,right[::-1]])-off).round().astype(np.int32)],1);K=K>0
 print("area",W,H,"K",int(K.sum()),"px")

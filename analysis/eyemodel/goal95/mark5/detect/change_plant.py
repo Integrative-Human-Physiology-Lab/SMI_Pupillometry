@@ -1,5 +1,5 @@
 # Valentin #165: is a faint moving lash easier to find by the change between two frames than by its darkness? artificial, recorder-like H.264 (QP 26). null = the same video WITHOUT lashes, same places. movement given (best case for both)
-s=open("detect/codec_plant.py").read();s=s[:s.index("for noise in(")];exec(s)
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/codec_plant.py").read();s=s[:s.index("for noise in(")];exec(s)
 DK=(3,5,8);L=[(26+i*22.,DK[i%3],1.2,.18+.12*np.sin(i*1.7)) for i in range(15)]
 def make2(noise,on,still):
     V=[]

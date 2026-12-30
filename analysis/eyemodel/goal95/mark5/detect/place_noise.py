@@ -1,7 +1,7 @@
 # measuring noise of a lash's place in ONE frame: same frame, same start, fitted twice from separate halves of the pixels (6 px chequerboard). full-picture noise ~ half of their difference. plus picture match of rejected neighbours
-import sys;sys.path.insert(0,"detect")
-src=open("detect/strand_em.py").read().split("us=[np.linspace")[0];exec(src)
-s2=open("detect/strand_long2.py").read();s2=s2[s2.index("def place("):s2.index('\nif __name__=="__main__":')]
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
+src=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/strand_em.py").read().split("us=[np.linspace")[0];exec(src)
+s2=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/strand_long2.py").read();s2=s2[s2.index("def place("):s2.index('\nif __name__=="__main__":')]
 s2=s2.replace("def place(","def placeh(").replace("lam=(.02,.05,.02),margin=45):","lam=(.02,.05,.02),margin=45,half=0):").replace("M=grow(8);","yy_,xx_=torch.meshgrid(torch.arange(H,device=dev)+int(lo[1]),torch.arange(Wd,device=dev)+int(lo[0]),indexing='ij');cb=(((yy_//6+xx_//6)%2)==half).float();M=grow(8)*cb;")
 assert "half=0" in s2 and "cb=" in s2;exec(s2)
 OA=pickle.load(open("detect/strand_all.pkl","rb"))["OUT"];HG=[h for h in sorted(OA) if OA[h]["corr"]>=.7];r=np.random.default_rng(0);hs_=sorted(r.permutation(HG)[:72]);D2=[];Df=[];OF=[]

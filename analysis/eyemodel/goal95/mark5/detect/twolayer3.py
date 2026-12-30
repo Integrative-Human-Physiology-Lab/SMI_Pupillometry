@@ -1,5 +1,5 @@
 # (1) picture: real streaks of unseen frames next to the prediction. (2) does the shadow layer look like the lashes (never used)? slide the lash picture over the layer, with stretch and shear; compare the best match with the lashes of other clips / mirrored lashes
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from twolayer import *
 import twolayer as T2
 O0={o["c"]:o for o in pickle.load(open("detect/twolayer.pkl","rb"))};BG={0:(1,1.3),1:(1,1.7),4:(1,1.2)}

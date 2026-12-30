@@ -1,5 +1,5 @@
 # T holds several possibilities (Valentin #105): P flips. From every tested arrangement (long.json, long2.json, many2.json), sorted by the error below K on unseen frames; near-duplicates (lines within 4 px, same order) kept once.
-import sys,json,os,re;sys.path[:0]=["toolbox","detect"]
+import sys,json,os,re;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/toolbox",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect"]
 from same_hair import curve,sub
 from lineup import *
 D=json.load(open("detect/trident_long.json"));K=json.load(open("detect/ktip.json"));Q=("18","?","19");H=[]

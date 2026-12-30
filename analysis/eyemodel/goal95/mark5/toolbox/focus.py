@@ -1,6 +1,6 @@
 """FOCUS and OCCLUSION for followed lashes, with the project's camera model (montecarlo_v2/mc2_render: focus 73 mm, aperture 3.2 mm, F 4764 px, camera blur 1.1 px, grey = 14 + 241 Y^0.45).
 width(img, line): width (sigma, px) and depth of the dark line at points along it; to_depth(sigma): the two distances (nearer / farther than focus) that would blur a hair of given thickness that much."""
-import sys;sys.path[:0]=["toolbox"]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/toolbox"]
 from lineup import *
 from scipy.optimize import least_squares as LS
 FOCUS,APER,F_,SIG0=73.,3.2,4764.1,1.1

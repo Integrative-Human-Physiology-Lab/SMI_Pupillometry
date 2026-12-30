@@ -1,5 +1,5 @@
 # faint3 with noise measured locally (odd minus even frames, smoothed over ~25 px) and more neighbour frames; test skips places already marked
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import faint3 as T3
 from faint3 import *
 def blur(t,s=12):

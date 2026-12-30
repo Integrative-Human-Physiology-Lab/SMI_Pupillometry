@@ -1,6 +1,6 @@
 # (1) repeatability of the streak centres: early against late averages, along the predicted lines. (2) the shared height gain given to MISPLACED groups too (same slide for all lashes), same fit, same left-out rules
-import sys,time;sys.path.insert(0,"detect")
-exec(open("detect/shared_motion.py").read().split("base={k")[0])
+import sys,time;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
+exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/shared_motion.py").read().split("base={k")[0])
 import gpu_means as GM
 P0={k:list(L.P[k]) for k in KS};gr=np.arange(-1,1.01,.1)
 def ev():

@@ -1,5 +1,5 @@
 # is it measuring error or real drift inside an opening? alternate frames (same time span) against first/second half; and place against time in 4 parts
-s=open("detect/m2b_direct.py").read();exec(s.split('\nif __name__=="__main__":')[0])
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/m2b_direct.py").read();exec(s.split('\nif __name__=="__main__":')[0])
 def job3(e):
     AF=affs();T=dens(np.nonzero(ep==e)[0]);Uc,S_=cost(T,.012);z,m=solve(Uc,.02,.4);Yj=[list(moves(al[i]))[z[i]][1] for i in range(N)];st=strips(e,Yj,AF);n=len(st);h=n//2;av=lambda S,i:np.mean([q[i] for q in S],0);o=[]
     pair4=[k for k in range(n) if k%4 in(0,3)];rest=[k for k in range(n) if k%4 in(1,2)]

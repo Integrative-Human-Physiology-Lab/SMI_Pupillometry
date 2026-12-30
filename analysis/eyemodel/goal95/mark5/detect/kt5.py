@@ -1,5 +1,5 @@
 # clip 5: K and the trident are two things (Valentin, 2026-12-28). (1) do they move apart in the blink? (2) trident shadow with Valentin's own K settings (fit_clumpA_42718)
-import sys,json,pickle;sys.path[:0]=["detect","."]
+import sys,json,pickle;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import numpy as np,cv2,clipset as Q,lash_all as L
 GE=json.load(open("_test/geom.json"))
 B=pickle.load(open("detect/clipset2.pkl","rb"));b=[v for k,v in B.items() if k[0]==4][0];H=b["H"];V=lambda i,n:min(H[i]["all"],key=lambda a:abs(len(a)-n))

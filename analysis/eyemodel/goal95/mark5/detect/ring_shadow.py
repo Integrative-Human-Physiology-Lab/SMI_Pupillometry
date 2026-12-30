@@ -1,5 +1,5 @@
 # iris edge minus the calibrated ring, by angle; does it follow the lid, on unseen moments? position error of the ring taken off with OTHER angles only
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import pickle,numpy as np
 from iris_ring import TH,C_,S_
 D=np.degrees(TH);Z=[z for z in pickle.load(open("detect/iris_ring.pkl","rb")) if z[2]];ks=sorted({z[0] for z in Z});M=np.array([ks.index(z[0]) for z in Z])

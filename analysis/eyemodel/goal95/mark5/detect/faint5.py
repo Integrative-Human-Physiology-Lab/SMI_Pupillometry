@@ -1,5 +1,5 @@
 # page view v/faintshadow, version 2: 7 frames, local noise, Z 3, stripe 44 px, darkness > .4 %; iris margin 425 px, eye corner cut at x 715
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from faint4 import *
 Zo=B.zone;yy,xx=np.mgrid[0:1080,0:787]
 def zone2(f):

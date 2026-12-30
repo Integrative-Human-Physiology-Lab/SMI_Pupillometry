@@ -1,5 +1,5 @@
 # full-resolution crops around the pupil: clip 2 frames 12-18 and up to 140 lit frames per target gaze, read in order from the raw video (read only)
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from sd_iris2 import *
 TG=[42620,42621,42622,42623,42624,42625,42626];need=set(TG);C={}
 for f in TG:

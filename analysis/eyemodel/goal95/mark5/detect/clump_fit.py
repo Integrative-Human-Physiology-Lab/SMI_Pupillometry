@@ -1,5 +1,5 @@
 # area_fit.py with ONE height shape per clump (his sheet: base, tip, bulge, tilt) instead of a free height per lash; one strength per clump; same ends for the whole clump. Same held-out frame and moved-lash controls.
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from area_fit import *
 CL={"K":"ABC","T":"DEF","L":"LS"};HS=np.array([(a,b,c,d) for a in(.4,1.2,2.2) for b in(1.,2.,3.,4.2,5.5,7.) for c in(-.8,0,.8) for d in(-1.2,0,1.2)]);ZG=np.array([.2,.6,1.2,2,3,4,5,6,7,8.2])
 def cshapes(f,c,v,L,mir):

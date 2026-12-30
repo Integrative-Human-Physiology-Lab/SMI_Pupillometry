@@ -1,4 +1,4 @@
-import sys;sys.argv=["x"];exec(open("detect/c2.py").read().split("for f in(42617")[0])
+import sys;sys.argv=["x"];exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/c2.py").read().split("for f in(42617")[0])
 g=np.mean([flat(f) for f in(42621,42622,42623,42624,42625)],0);g=cv2.GaussianBlur(g,(0,0),sigmaX=1.5,sigmaY=7);M=[]
 for n,x0,y0,y1 in(("1",450,508,665),("2",506,515,665),("3",564,525,640)):
     xs=np.arange(x0-22,x0+17);ys=np.arange(y0,y1);v=-g[y0:y1,xs[0]:xs[-1]+1]-.00002*np.abs(xs-x0);c=v[0].copy();B=[];d=np.abs(xs[:,None]-xs[None])

@@ -1,5 +1,5 @@
 # two list lines close together: one lash or two? in the SAME frame, is there one traced line on each (two different traced lines side by side, >= 2.5 px apart), or only ever one of them? each finder on its own (two finders draw the same lash twice)
-s=open("detect/five_tricks.py").read();exec(s.split('\nif __name__=="__main__":')[0])
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/five_tricks.py").read();exec(s.split('\nif __name__=="__main__":')[0])
 def pairs(X):
     o=[]
     for i in range(len(X)):

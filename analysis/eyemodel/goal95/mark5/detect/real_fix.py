@@ -1,6 +1,6 @@
 # lines sit beside their lashes in other openings. two repairs, scored with the checked ruler (real_off.py):
 # A steady: one smooth offset per lash place, learnt on half of the openings, scored on the other half (3 rounds). B own: per frame each lash gets a shift + tilt, learnt on every second piece, scored on the pieces between; strength from half 1. control B: offsets borrowed from another random frame
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from real_off import *
 def rs(x,n=2.):d=np.r_[0,np.cumsum(np.hypot(*np.diff(x,axis=0).T))];q=np.arange(0,d[-1]+1e-6,n);return np.c_[np.interp(q,d,x[:,0]),np.interp(q,d,x[:,1])]
 def prof(x,E):   # per lash: places x offsets, steps of 2 px of the list line; soft average over 24 px

@@ -1,6 +1,6 @@
 # seven lashes as real hairs: planar arc with one smooth bend (curvature grows linearly along it): root(3) direction(2) bend plane(1) length k0 k1. One lid motion per frame.
-import sys;sys.path[:0]=["detect","."]
-src=open("detect/seven.py").read().split("def go(")[0];exec(src)
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
+src=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/seven.py").read().split("def go(")[0];exec(src)
 N=40;u=np.linspace(0,1,N)
 def hair(q):          # q: root px(2)/50, height, az, el, roll, length mm, k0, k1  (total bend angles in rad)
     X0,_=lift(q[None,:2]*50,np.array([q[2]]));t=np.array([np.cos(q[4])*np.sin(q[3]),np.sin(q[4]),-np.cos(q[4])*np.cos(q[3])]);a=np.cross(t,[0,1.,0]);a/=np.linalg.norm(a)+1e-9;b=np.cross(t,a);nn=np.cos(q[5])*a+np.sin(q[5])*b

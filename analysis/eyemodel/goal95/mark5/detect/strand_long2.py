@@ -1,6 +1,6 @@
 # strand_long.py with coarse-to-fine: 1) whole fan (affine per frame) on blurred pictures, blur shrinking; 2) then each lash its own shift/turn/bend. test: clip 1 frames started from wrong places
-import sys;sys.path.insert(0,"detect")
-exec(open("detect/strand_long.py").read().split('\nif __name__=="__main__":')[0])
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
+exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/strand_long.py").read().split('\nif __name__=="__main__":')[0])
 def blur(I,s):
     if s<=0:return I
     x=torch.arange(-int(3*s)-1,int(3*s)+2,device=I.device).float();g=torch.exp(-x**2/2/s**2);g/=g.sum();r=len(x)//2;return torch.nn.functional.conv2d(torch.nn.functional.conv2d(I[:,None],g[None,None,None],padding=(0,r)),g[None,None,:,None],padding=(r,0))[:,0]

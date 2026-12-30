@@ -1,7 +1,7 @@
 # share of the streak pattern explained by Valentin's hand fit (K + trident, heights untouched), scored like the clump fits: same band, same share formula; only one strength >=0 per clump is fitted. frame 14 (tuned) and the other open clip 5 frames; same shadows slid sideways as control
-import sys,json,glob;sys.path[:0]=["detect","."]
+import sys,json,glob;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import numpy as np,cv2;from scipy.optimize import nnls
-s=open("detect/histest.py").read();exec(s[:s.index('for n in("18"')])
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/histest.py").read();exec(s[:s.index('for n in("18"')])
 NM=("K","18","?","19");DXS=[0]+[d for d in range(-120,121,10) if abs(d)>=30]
 def bp(I):return cv2.GaussianBlur(I,(0,0),1.2)-cv2.GaussianBlur(I,(0,0),4.3)
 def draw(n,f,dx):

@@ -1,6 +1,6 @@
 # better traces (best path along the dark ridge between the picked points), narrow band, then: shift(tip-root) = flat turn/scale/tilt M*(tip-root vector) + height * headset direction
 import re,numpy as np,cv2,pickle,heapq
-src=open("detect/parallax4.py").read();exec(src[:src.index("u=np.array")]);from skimage.graph import route_through_array
+src=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/parallax4.py").read();exec(src[:src.index("u=np.array")]);from skimage.graph import route_through_array
 u=np.array([85,116.])/np.hypot(85,116);v=np.array([-u[1],u[0]]);t=np.linspace(0,1,60)
 D0=DK[A];cost0=np.exp(-np.clip(D0,-5,25)/4)+.02
 def near(p,r=9):x,y=int(p[0]),int(p[1]);w=D0[y-r:y+r+1,x-r:x+r+1];j,i=np.unravel_index(w.argmax(),w.shape);return x-r+i,y-r+j

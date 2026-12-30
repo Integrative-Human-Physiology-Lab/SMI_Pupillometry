@@ -1,6 +1,7 @@
 # every image-level transformation of the inventory that can be computed for ANY frame of the five clips; 960x1080, same pixels as the raw picture
 import os,json,base64,numpy as np,cv2,threading
-D=os.path.dirname(os.path.abspath(__file__));FD=os.path.join(D,"f");L=json.load(open(os.path.join(D,"frames.json")));IX={f:i for i,(c,f) in enumerate(L)};LK=threading.Lock()
+import os,sys;sys.path.insert(0,os.path.dirname(os.path.dirname(os.path.abspath(__file__))));import lashdata as LD
+D=LD.MARK5.rstrip("/");FD=os.path.join(D,"f");L=json.load(open(os.path.join(D,"frames.json")));IX={f:i for i,(c,f) in enumerate(L)};LK=threading.Lock()
 G=json.load(open(os.path.join(D,"..","phone_trace","site","motion.json")));MO=np.frombuffer(base64.b64decode(G["data"]),np.int16).reshape(-1,G["ny"],G["nx"],2).astype(np.float32)/G["k"]
 LIST=[("raw","Raw","The camera picture, untouched"),("local","Local contrast","Contrast raised in each small area (CLAHE)"),("log","Log brightness","Opens up the dark areas"),("flat","Evened light","Slow light changes divided out, so shadows and lashes stand out"),
 ("hp","Fine detail","Everything wider than about 6 px removed: the view the closed-eye score uses"),("mid","Soft shadows","Only shapes 6 to 25 px wide: soft shadows and blurred lashes"),

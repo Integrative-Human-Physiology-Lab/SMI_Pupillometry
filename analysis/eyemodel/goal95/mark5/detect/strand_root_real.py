@@ -1,5 +1,5 @@
-import sys;sys.path.insert(0,"detect")
-exec(open("detect/strand_root.py").read().split('\nif __name__=="__main__":')[0])
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
+exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/strand_root.py").read().split('\nif __name__=="__main__":')[0])
 import strand_set as SS
 g=SS.CFG[0];M,m=g["M"],g["m"];toB=lambda p:np.c_[p-m,np.ones(len(p))]@M;Z={}
 for nm in("mt4a","mt4"):

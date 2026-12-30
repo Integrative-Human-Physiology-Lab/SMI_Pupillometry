@@ -4,7 +4,7 @@ import json,numpy as np,cv2,pickle,sys
 from scipy.ndimage import map_coordinates as mc
 from collections import defaultdict
 J=json.load(open("lines.json"));T=J["tracks"];CL={f:c for c,f in json.load(open("frames.json"))};L=defaultdict(dict)
-sys.path[:0]=["detect","."]
+sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import lash_all as LA
 def ridge(f):
     g=cv2.GaussianBlur(np.minimum(cv2.medianBlur(cv2.imread(f"f/{f}.png",0),3),190).astype(np.float32),(0,0),1.5);return np.log(cv2.GaussianBlur(g,(0,0),8)+4)-np.log(g+4)

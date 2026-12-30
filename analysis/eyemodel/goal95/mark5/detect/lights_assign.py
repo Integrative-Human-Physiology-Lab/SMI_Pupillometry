@@ -1,5 +1,5 @@
 # 1, 2, 3 lights: best assignment of lashes to stripes (one lash makes one stripe per light), real stripes against fake ones with the same freedom
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import lights as Q
 from lights import *
 from scipy.optimize import linear_sum_assignment as lsa

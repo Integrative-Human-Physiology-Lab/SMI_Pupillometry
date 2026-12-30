@@ -1,5 +1,5 @@
 # how sharp is lash 66 along its length, frame by frame? cross profiles averaged over a stretch, width = sigma of a fitted dark ridge (with sloping background); also lid speed and a direction check
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from feat import *
 from scipy.ndimage import map_coordinates as mc,gaussian_filter1d as gf
 from scipy.optimize import least_squares as LS

@@ -1,5 +1,5 @@
 # clump_fit.py unchanged, many more wrong placements. RULE (written before the run): score = honest pick (light chosen on the two fitted frames, scored on the third, mean of 3). p = (1 + fakes >= real) / (1 + fakes) over ALL fakes: shifts, mirrored, mirrored + shifts. Supported if p <= .05.
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import area_fit as A
 SH=[s for a in(25,40,55,70,85,100,115) for s in(a,-a)];C0=dict(A.SHIFT);A.SHIFT.clear()
 import clump_fit as C

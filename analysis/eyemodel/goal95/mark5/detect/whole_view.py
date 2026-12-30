@@ -1,6 +1,6 @@
 # measured pattern | model | left over, at 4 lid heights (gain .2, heights from all lid heights); ceiling = early against late halves
-import sys;sys.path.insert(0,"detect")
-s=open("detect/whole_pattern.py").read();exec(s[:s.index('RU=[("none"')].replace('if __name__!="__main__":raise SystemExit',""))
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/whole_pattern.py").read();exec(s[:s.index('RU=[("none"')].replace('if __name__!="__main__":raise SystemExit',""))
 from wp_fit import fit
 GG,BB=templates("gain",.2);ix,x,tr=fit(GG.sum(0),BB.sum(0));print("strength per lash",{k[6:]:(round(float(HT[i%nh]),1),round(float(v),3)) for k,i,v in zip(KS,ix,x)},"explained in fit %.3f"%(-tr/8))
 def pat(A,i):

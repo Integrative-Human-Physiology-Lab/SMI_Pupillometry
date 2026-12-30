@@ -1,5 +1,5 @@
 # Valentin's trident + K settings (corrected eyeball), unchanged, on every open frame: darkness under each shadow against the same shadow moved sideways
-import sys,json,glob;sys.path[:0]=["detect","."]
+import sys,json,glob;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import kboth as B
 B.init();kt5,np=B.kt5,B.np;src=sorted(glob.glob("detect/valentin_fit_*.json"))[-1];o=json.load(open(src));k=o["cast"]["knobs"];print(src,"set at frame",o["frame"]-42699)
 T5=json.load(open("detect/trident5.json"));X=json.load(open("detect/long5.json"));DX=list(range(-60,61,5));R={}

@@ -1,5 +1,5 @@
 # control for who_casts.py: same search on fake streaks (the real one slid sideways / mirrored / tilted, same ride with the lid)
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import pickle,numpy as np,gaze,fan_eye as E,shadow_heights as SH;from multiprocessing import Pool
 def prep():
     E.BALL[:]=np.array(E.G["T"][0])+[-2.78,0,0];B=pickle.load(open("detect/streak14.pkl","rb"));V=pickle.load(open("detect/fan_data.pkl","rb"))[0];good=pickle.load(open("clean/detect/fan_data.pkl","rb"))[0];F=sorted(B);AX=dict(zip(F,gaze.clip_axes(0,F)));H=np.arange(1.5,9.01,.15);u=np.linspace(0,1,24);C=[]

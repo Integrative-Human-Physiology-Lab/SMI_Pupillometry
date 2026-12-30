@@ -1,4 +1,4 @@
-import sys,json;sys.path[:0]=["detect","."]
+import sys,json;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from kt5 import *
 import io,contextlib
 with contextlib.redirect_stdout(io.StringIO()):from kt5_3d import lift

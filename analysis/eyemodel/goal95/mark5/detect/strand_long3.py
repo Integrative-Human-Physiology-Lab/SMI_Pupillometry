@@ -1,6 +1,6 @@
 # all registered fresh frames, coarse-to-fine; two different starts per frame: where both end in the same place the lash is trusted
-import sys;sys.path.insert(0,"detect")
-exec(open("detect/strand_long2.py").read().split('\nif __name__=="__main__":')[0])
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
+exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/strand_long2.py").read().split('\nif __name__=="__main__":')[0])
 import strand_set as SS
 Z=pickle.load(open("detect/strand_long.pkl","rb"));C,G0,ini=Z["C"],Z["G0"],Z["ini"];O=pickle.load(open("detect/fresh.pkl","rb"));LD=pickle.load(open("detect/layer_data.pkl","rb"));p3=np.array([[300,400],[700,420],[480,600],[600,520.]]);r=np.random.default_rng(0)
 def aff(h):

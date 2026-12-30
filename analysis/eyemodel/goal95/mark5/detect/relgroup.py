@@ -1,5 +1,5 @@
 # pieces that move together = same hair / clump? For neighbouring pieces (< 60 px): is the drift difference smaller when both lie on one continuous dark line than when they lie on different lines? Then: does the drift difference in one moment predict that in another moment
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from newtest import *
 from skimage.graph import route_through_array
 Rr={}

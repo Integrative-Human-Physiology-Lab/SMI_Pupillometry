@@ -1,5 +1,5 @@
 # inverse: every straight streak found by rule -> for each height profile (top, bottom) and lamp, the line in the picture where its caster must be -> is there a dark lash along it, at all lid heights with the SAME heights? control: the same caster curves slid sideways 15-90 px, same search
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from gpu_means import *
 use=range(8);NP=24;v=torch.linspace(0,1,NP,device=dv);HG=T(np.arange(1.,7.01,.25));H0,H1=torch.meshgrid(HG,HG,indexing="ij");sel=((H1-H0).abs()<=3.);H0,H1=H0[sel],H1[sel];PQ=H0[:,None]+(H1-H0)[:,None]*v
 def ridge(s,i,need=0):   # s (B,NP,2) full px, direction-aware ridge, mean along

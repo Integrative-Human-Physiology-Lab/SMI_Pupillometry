@@ -1,8 +1,8 @@
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from track_out import *
 import os
 def ctx():
-    e={};s=open("detect/m2b_direct.py").read();exec(s.split('\nif __name__=="__main__":')[0],e);return e
+    e={};s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/m2b_direct.py").read();exec(s.split('\nif __name__=="__main__":')[0],e);return e
 if __name__=="__main__":
     e=ctx();AF=e["affs"]();Da=pickle.load(open("detect/lash_frames_60.pkl","rb"));Db=pickle.load(open("detect/lash_frames_n3.pkl","rb"));H=[int(f) for f in Da["H"]];print("frames traced",len(H),"in list frames",len(set(H)&set(G)),"lines per frame",np.median([len(l) for l in Da["FL"]]),np.median([len(l) for l in Db["FL"]]))
     fr={f:[[np.c_[np.asarray(l,float),np.ones(len(l))]@AF[f] for l in d["FL"][i]] for d in(Da,Db)] for i,f in enumerate(H) if f in AF};pickle.dump(fr,open(T+"own_lines.pkl","wb"));out=[]

@@ -1,4 +1,4 @@
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from k5_blue import *
 K=np.array([1.4,6.7,-1.4,-.6,-1.2]);f=42721;print("his",[round(dice(g,H,"near"),2) for g in FR],"new",[round(dice(g,K,"near"),2) for g in FR])
 v=cv2.imread(f"v/clumpshadow/{f}.png");g=cv2.imread(f"f/{f}.png",0).astype(float);z=2;x0,y0,x1,y1=60,430,480,720;c=cv2.resize(cv2.cvtColor(np.clip((g-8)*1.7,0,255).astype(np.uint8),8)[y0:y1,x0:x1],None,fx=z,fy=z,interpolation=2);T=[]

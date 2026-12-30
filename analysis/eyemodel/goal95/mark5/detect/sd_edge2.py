@@ -1,5 +1,5 @@
 # does dividing out the measured shadow bring the pupil edge back? Shadow on a 50-degree sector of the lower edge; pupil circle and lit iris are found again FROM THE SHADOWED frame (nothing known in advance). The light is read on the iris only, from 2 quarter px outside the edge, and carried inwards.
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import io,contextlib
 with contextlib.redirect_stdout(io.StringIO()):from sd_edge import *
 import sd_iris2 as I2

@@ -1,5 +1,5 @@
 # trace lashes in one frame: thin dark lines followed step by step through the direction-split filter bank, so crossing lines stay separate
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from track import *;import views as V
 K2={(s,t):ker(s,t,9) for s in(1.6,2.4,3.4) for t in TH}
 def trace(f,lo=.02,hi=.045):

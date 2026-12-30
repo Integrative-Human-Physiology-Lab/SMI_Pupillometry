@@ -1,6 +1,6 @@
 # find the lash pattern again after a fast lid movement: no chain. for a frame, good frames of OTHER openings with the nearest eye opening are laid over it (search +-90 px down/up, +-45 sideways, 5 height stretches, half size), then the movement tool measures what is left (twice), likeness picks the best start.
 # test first on the good frames themselves (own opening never used as a start), then on every frame in reach
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from track_write import *
 Z=np.load("../../../fullrec/frames.npz",allow_pickle=True)["openness"];EP=dict(zip(good,np.cumsum(np.r_[0,np.diff(good)>60])));_c={}
 def hf(I):return cv2.resize(hpv(I),(480,540),interpolation=cv2.INTER_AREA).astype(np.float32)

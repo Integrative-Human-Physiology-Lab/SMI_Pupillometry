@@ -1,5 +1,5 @@
 # distance in full-picture px from the predicted shadow to the nearest streak centre (ridge maximum across the line within 14 px), height chosen on the other lid heights; same for wrong placements (any dense pattern gives some distance)
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from gpu_means import *
 OFF=torch.arange(-14,14.1,.5,device=dv)
 def dist(s,i):   # s (B,24,2) full px -> signed offset to the strongest ridge, strength, valid

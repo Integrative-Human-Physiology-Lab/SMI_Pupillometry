@@ -1,6 +1,7 @@
 # does the 7-frame finder tell lash from shadow on the REAL video? the 22 confirmed lashes of clip 1 against Valentin's confirmed shadows A, B, C (same frames). against: same training with one frame, and the two finders in use. finder pictures at size .6
 sys_auc=0
-import sys;sys.path.insert(0,"../../quill");from rule import auc
+import os,sys;sys.path.insert(0,os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))));import lashdata as LD
+import sys;sys.path.insert(0,LD.CODE+"quill");from rule import auc
 import sys,json,pickle,numpy as np,cv2
 sys.path.insert(0,"C:/Users/sider/Documents/GitHub/SMI_Pupillometry/analysis/eyemodel/montecarlo_v2");sys.path.insert(0,"D:/Komisaruk_Lab/Iris Study/TOOLS/lash_dirnet")
 import mc2_gpu;mc2_gpu.acquire("clip finder on real frames");import torch,clipnet as c,dirnet as dn

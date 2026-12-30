@@ -1,6 +1,6 @@
 # carry the lashes from every good frame outward (up to 25 frames, or to the next good frame) with 'direct every step' (best without a pull, track_out2.py). trust = likeness of the start picture laid over the frame, lash band only.
 # the limit for trust comes from chains that ARRIVE at another good frame (error known there), half of the openings; reported on the other half. between two good frames both sides must agree within 2 px.
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from track_out2 import *
 def like(x0_,x,Ia,Ib):
     P0=np.concatenate(x0_);P=np.concatenate(x);M=np.linalg.lstsq(np.c_[P0,np.ones(len(P0))],P,rcond=None)[0].T;W=hpv(cv2.warpAffine(Ia,M,(960,1080),borderMode=cv2.BORDER_REPLICATE)).astype(float);B=hpv(Ib).astype(float);m=np.zeros(B.shape,np.uint8)

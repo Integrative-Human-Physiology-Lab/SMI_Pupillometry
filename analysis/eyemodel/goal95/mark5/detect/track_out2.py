@@ -1,7 +1,7 @@
 # tracker, version 2: movement alone won (track_out.py). which way of removing drift helps? settings picked on half of the openings, reported on the other half.
 # rows used: fine detail view, 17 still views (map), movement. left out so far: copy directions, exact decoder pictures, 12 finder directions, longer look where a lash is alone, start at the sure part, 3D (one at a time after this).
 # NOTE: the reference positions are themselves one flat fit per frame, so this measures agreement with that fit, not the true lash error.
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from track_out import *
 def flow(A,B,P,x0,y0,x1,y1):
     d=cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM).calc(np.ascontiguousarray(A[y0:y1,x0:x1]),np.ascontiguousarray(B[y0:y1,x0:x1]),None);return np.stack([mc(d[...,k],[P[:,1]-y0,P[:,0]-x0],order=1,mode="nearest") for k in(0,1)],1)

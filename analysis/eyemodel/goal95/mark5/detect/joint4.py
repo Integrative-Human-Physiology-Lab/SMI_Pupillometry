@@ -1,5 +1,5 @@
 # all 7 lashes, one lid motion per frame, frames 1-17 + 40. Lash 66 = free smooth 3D curve incl. the upturned tip (tip end pinned in 14-16); the others as in v2. Then project into frame 19 (never used).
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import io,contextlib,itertools
 with contextlib.redirect_stdout(io.StringIO()):
     from joint3d2 import *

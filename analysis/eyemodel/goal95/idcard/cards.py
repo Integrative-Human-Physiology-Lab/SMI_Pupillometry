@@ -2,7 +2,8 @@
 base line = followed lash line (theirs: straight snout line). every line of our WhiskEras version in every SINGLE frame -> card: position on the lash line (px), angle to it, bend (parabola y = b x^2 in the lash's own axes), length.
 output cards.pkl {frame: [dict(p,a,b,L,xm,D,fit,pts,uv)]}"""
 import os,sys,json,pickle,numpy as np,cv2
-G95="D:/Komisaruk_Lab/Iris Study/LASH_MATCH/goal95/";M=G95+"centreline/mark5/";os.chdir(M);sys.path[:0]=[M+"detect",G95+"blend"]
+import os,sys;sys.path.insert(0,os.path.dirname(os.path.dirname(os.path.abspath(__file__))));import lashdata as LD
+G95=LD.DATA;M=G95+"centreline/mark5/";os.chdir(M);sys.path[:0]=[LD.CODE+"mark5/detect",LD.CODE+"mark5",LD.CODE+"blend",LD.CODE+"idcard"]
 import strand_trace as S
 from scipy.spatial import cKDTree
 from scipy.optimize import least_squares

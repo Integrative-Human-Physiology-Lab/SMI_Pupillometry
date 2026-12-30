@@ -1,5 +1,5 @@
 # OMEGA with many options (Valentin): random tip heights, root height 1.36 +- .2, who owns K's tail, thin lashes in or out, lash length 0-50 % longer than traced (believed if a few frames show it; blurred tips elsewhere count less). Ranked by the fit only; judged on the shadows of the blink frames, which no fit has seen
-import sys,pickle,time,json;sys.path[:0]=["detect","."]
+import sys,pickle,time,json;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import numpy as np,torch,cv2
 import omega as O
 from multiprocessing import Pool

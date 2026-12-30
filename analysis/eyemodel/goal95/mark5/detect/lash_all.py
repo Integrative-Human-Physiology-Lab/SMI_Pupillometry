@@ -1,6 +1,6 @@
 # #133: the K/T method on ALL lashes, no hand-placed points, any frame.
 # 1 line up neighbour frames (page tracking field) and average picture + networks. 2 graph of every dark line. 3 a lash = start at an upper end and walk down; at every branch every continuation that does not turn sharply is another version; every branch point and end is a possible end; small gaps may be jumped if the direction fits. 4 a version is dropped only if the frames NOT used in the average do not show its last part.
-import sys,json;sys.path[:0]=["detect","."]
+import sys,json;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import numpy as np,cv2,views as V
 from linegraph import ridge,hyst,skeletonize,remove_small_objects,label,convolve,sg
 IX={f:i for i,(c,f) in enumerate(V.L)};CL={f:c for c,f in V.L};y_,x_=np.mgrid[0:1080,0:787].astype(np.float32);I={}

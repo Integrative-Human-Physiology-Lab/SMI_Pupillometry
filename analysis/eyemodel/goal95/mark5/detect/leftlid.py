@@ -1,5 +1,5 @@
 # how do the LEFT lashes move? 2D registration of the lash network (shift + affine), frame to frame and over the jump 11->13; compared with what the right-hand lid motion predicts at each lash height
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import io,contextlib
 with contextlib.redirect_stdout(io.StringIO()):from light5 import *
 import cv2

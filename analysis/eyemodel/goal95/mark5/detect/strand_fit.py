@@ -1,6 +1,6 @@
 # strand warping, second way: all strands of a frame are DRAWN together (dark lines, log picture, so darkness adds up at a crossing) and fitted to every single frame at once.
 # per strand: small static correction of its shape, width, darkness along it; per frame its own movement = sideways shift + turn + bend (a stiff hair), on top of the shared lash motion. robust error, only near strands. planted hairs first
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 sys.path.insert(0,"C:/Users/sider/Documents/GitHub/SMI_Pupillometry/analysis/eyemodel/montecarlo_v2")
 import os;import mc2_gpu;mc2_gpu.acquire("strand fit") if __name__=="__main__" else None
 import numpy as np,cv2,torch,pickle,time

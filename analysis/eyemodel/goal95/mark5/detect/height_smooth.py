@@ -1,7 +1,7 @@
 # height, or just a smooth (not affine) stretch of the picture with the lid? sizes per lash (px sideways per 10 px of lid) compared with a smooth quadratic field of place; what is left over must still repeat across the blink, and neighbours that cross must differ
-import sys,io,contextlib;sys.path.insert(0,"detect")
+import sys,io,contextlib;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import numpy as np
-with contextlib.redirect_stdout(io.StringIO()):exec(open("detect/height_lid.py").read())
+with contextlib.redirect_stdout(io.StringIO()):exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/height_lid.py").read())
 D={}
 for nm in RES:
     O,N,U,P=setup(nm);l=lidh(nm);l=l-l.mean();w=list(range(O.shape[1]));o=deaff(O,N,P,w);s=np.einsum("t,thp->hp",l,o)/(l@l)*10;res=o-l[:,None,None]/10*s;se=np.sqrt((res**2).sum(0)/(len(l)-2)/(l@l))*10;D[nm]=(s,se,N.mean(0),P.mean(0),o,l)

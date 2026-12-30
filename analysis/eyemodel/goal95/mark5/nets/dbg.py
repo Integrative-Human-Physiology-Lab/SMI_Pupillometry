@@ -1,4 +1,4 @@
-import sys; sys.path.insert(0,"detect")
+import sys; sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from memory_plant import *
 S_=plant(1,0.);r=np.random.default_rng(100);LN=lines_of("t1");LN={f:list(LN[f])+[x+r.normal(0,.7)*nrm_(x) for _,_,x,v,_ in S_.get(f,[]) if v] for f in good}
 def get(f):

@@ -1,5 +1,5 @@
 # EyelashNet on the page picture + on the brightened picture at two sizes, highest of the three -> v/lashnet2 (page's own v/lashnet is left alone)
-import sys,os,json;sys.path.insert(0,"detect")
+import sys,os,json;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from lashnet_left import *
 os.makedirs("v/lashnet2",exist_ok=True)
 for c,f in json.load(open("frames.json")):

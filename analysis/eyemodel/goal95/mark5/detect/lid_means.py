@@ -1,5 +1,5 @@
 # clean averages of clip 1 + fresh frames at each lid height, all lined up on one clip 1 frame per height -> detect/lid_means.pkl, nets/lid_means.png
-import sys,os;sys.path[:0]=["detect","."]
+import sys,os;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import cv2,numpy as np,pickle;from collections import defaultdict
 LD=pickle.load(open("detect/layer_data.pkl","rb"));G=defaultdict(list)
 for d in("fresh","fresh2"):

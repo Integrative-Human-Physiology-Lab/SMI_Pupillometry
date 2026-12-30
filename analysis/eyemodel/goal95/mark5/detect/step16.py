@@ -1,5 +1,5 @@
 # step the fixed 3D clump frame to frame: small change allowed from the previous frame. Test: start at frame 3, step 4..11 without using the traces, compare with the traces; then 12..17. Control: flipped clump stepped the same way
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from f16 import *
 def step(f,Y,p,s=0):
     E=ev(f);w=np.array([.2,.12,.12,1.,1.,1.]);B=[(a-b,a+b) for a,b in zip(p,w)]

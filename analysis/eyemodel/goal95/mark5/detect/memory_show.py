@@ -1,5 +1,5 @@
 """look at the lash memory: same number = same colour in frames of different openings; solid = seen now, thin grey = remembered. usage: memory_show.py old|t1"""
-import os, sys; os.environ["LINES"] = sys.argv[1]; sys.path.insert(0, "detect")
+import os, sys; os.environ["LINES"] = sys.argv[1]; sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import lash_memory as m, numpy as np, cv2, pickle, colorsys
 D = m.real(); q = pickle.load(open(m.T + ("memory.pkl" if sys.argv[1] == "old" else f"memory_{sys.argv[1]}.pkl"), "rb")); V = q["V"]; m.HZ = q["HZ"]; n = m.Counter(b for l in V for b in set(l) if b >= 0); eo = m.defaultdict(set); [eo[b].add(m.EP[d[0]]) for d, l in zip(D, V) for b in l if b >= 0]; top = {b for b in n if len(eo[b]) >= 5}; print("numbers in 5+ openings", len(top), "lines per number and frame", round(np.mean([c for l in V for b, c in m.Counter(l).items() if b >= 0]), 2))
 B = {i: x for i, x, *_ in q["B"]}; e = [m.EP[d[0]] for d in D]; pick = [max((k for k in range(len(D)) if e[k] == o), key=lambda k: sum(b in top for b in V[k])) for o, _ in m.Counter(e).most_common(6)]; col = lambda i: tuple(int(255 * c) for c in colorsys.hsv_to_rgb((i * .618) % 1, .75, 1)); R = []

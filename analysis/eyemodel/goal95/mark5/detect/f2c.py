@@ -1,5 +1,5 @@
 # frame 2 lashes at full length (guide points read off the network zoom, settled on the dark centre), then carried to frames 3..11 with the clump motion already found (chain2: affine per frame)
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from feat import *
 from scipy.ndimage import map_coordinates as mc,gaussian_filter1d as gf
 f=42610;a=cv2.GaussianBlur(np.log(np.minimum(im(f),170).astype(np.float32)+8),(0,0),1.3);nt=lambda f:cv2.GaussianBlur(cv2.imread(f"v/lashnet/{f}.png",0).astype(np.float32)/255,(0,0),1.2)

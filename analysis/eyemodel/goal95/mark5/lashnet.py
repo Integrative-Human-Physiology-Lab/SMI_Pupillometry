@@ -1,7 +1,8 @@
 # EyelashNet (authors' weights) on every frame of the five clips, as mc2_eyelashnet.py (scale 0.3, no trimap)
 import sys,os,json;R="C:/Users/sider/Documents/GitHub/SMI_Pupillometry/analysis/eyemodel/montecarlo_v2";sys.path.insert(0,R)
 import mc2_gpu;mc2_gpu.acquire("EyelashNet mark5")
-D=os.path.dirname(os.path.abspath(__file__));T="D:/Komisaruk_Lab/Iris Study/TOOLS/EyelashNet";sys.path.insert(0,T+"/src")
+import os,sys;sys.path.insert(0,os.path.dirname(os.path.dirname(os.path.abspath(__file__))));import lashdata as LD
+D=LD.MARK5.rstrip("/");T="D:/Komisaruk_Lab/Iris Study/TOOLS/EyelashNet";sys.path.insert(0,T+"/src")
 import numpy as np,cv2,toml,torch,torch.nn.functional as F,utils,networks
 from utils import CONFIG
 utils.load_config(toml.load(T+"/src/config/EyelashNet.toml"));m=networks.get_generator(encoder=CONFIG.model.arch.encoder,decoder=CONFIG.model.arch.decoder).cuda()

@@ -1,8 +1,8 @@
 # clumps by rule (dark peaks + watershed at one lid height, labels carried to the others by optical flow between neighbouring lid heights) instead of strips; ball radius RB as a parameter (Meta scans: 12.8).
 # Valentin #149: the whole dark lash mass of the picture casts, cut into G groups along the lid by rule, nothing traced. every dark pixel gets a height = 1.36 + rise(distance from the lid) per group, plus the lash tilt from geometry (4.7 deg / 100 px lid); both lamps; one strength >=0 per group. heights + strengths from 7 lid heights, scored on the 8th; control = the whole mass slid along the lid
-import sys,time;sys.path.insert(0,"detect")
+import sys,time;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 if __name__=="__main__":
-    s=open("detect/whole_pattern.py").read();exec(s[s.index("import sys"):s.index("def templates")].replace('if __name__!="__main__":raise SystemExit',""))
+    s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/whole_pattern.py").read();exec(s[s.index("import sys"):s.index("def templates")].replace('if __name__!="__main__":raise SystemExit',""))
     from wp_fit40 import job
     from multiprocessing import Pool
     MM=1/57.4;yy,xx=np.mgrid[:1080:2,:788:2].astype(float);CA=[]

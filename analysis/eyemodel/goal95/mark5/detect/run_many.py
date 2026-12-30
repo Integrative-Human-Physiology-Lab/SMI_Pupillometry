@@ -1,6 +1,6 @@
 # hundreds of possibilities (Valentin 2026-12-27). Random mixes of: each trident lash stops at K or runs on (start length 30-150 px, start turn, start bend), each in front of or behind K; K's second hair ends / joins / slides / straight on / absent.
 # Stage 1: short fit on frames 31, 34, 37. Stage 2: best 14 by the FITTED frames only -> full fit -> unseen frames. The traced piece below K and the lash lengths before the blink are never used; both are checked at the end.
-import sys;sys.path[:0]=["toolbox","detect"]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/toolbox",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect"]
 import io,contextlib,time
 from run_long import *
 Q=("18","?","19")

@@ -1,6 +1,6 @@
 # Valentin 2026-12-27: "the trident is long and behind K". Each trident lash is carried on past its trace as a smooth curve: small turn, bend and length free, the same in all frames (stiff).
 # The traced piece below K is NOT given to any version. Versions: stops at K / long, behind K / long, in front of K / long only one of them. K = two joining hairs in all.
-import sys;sys.path[:0]=["toolbox","detect"]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/toolbox",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect"]
 import run_tree as RT
 from run_tree import *
 E_=26                                                     # points on the carried-on part

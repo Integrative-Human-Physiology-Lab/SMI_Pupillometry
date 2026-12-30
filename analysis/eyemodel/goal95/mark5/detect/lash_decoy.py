@@ -1,6 +1,6 @@
 # every line of the list tested on its own against decoys (real lines copied 5-12 px aside, > 3 px from every line, same directions). all drawn and fitted TOGETHER: darkness/shape learned in clip 1, then placed in 60 later frames. value of a line = how much worse the picture within 4 px of it gets when it alone is taken out
-import sys;sys.path.insert(0,"detect")
-exec(open("detect/strand_em.py").read().split("us=[np.linspace")[0])
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
+exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/strand_em.py").read().split("us=[np.linspace")[0])
 from scipy.spatial import cKDTree
 S_=[np.asarray(x[::2],np.float32) for x in pickle.load(open("detect/lash_set.pkl","rb"))["S"]];r=np.random.default_rng(0);allp=np.concatenate(S_);t=cKDTree(allp);DE=[]
 for k in r.permutation(np.repeat(np.arange(len(S_)),6)):

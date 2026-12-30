@@ -1,5 +1,5 @@
 # Lash 5 in clip 2, traced in the picture itself (it was only Valentin's clip 5 drawing moved by the lid motion). Dark-line path between root, bend and tip; the three points are followed from frame 11 (42619).
-import sys,json,numpy as np,cv2;sys.path[:0]=["detect","toolbox"]
+import sys,json,numpy as np,cv2;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/toolbox"]
 from lashtrack import *
 from skimage.graph import route_through_array
 S=json.load(open("detect/strands.json"));Z0=np.array(S["42619"]["g"][7]["p"])-[900,0]

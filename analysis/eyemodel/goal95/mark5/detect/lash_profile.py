@@ -1,6 +1,6 @@
 # each lash gets a freer height profile (root height, tip height, bend), shared height gain .2 mm / 100 px kept; all chosen on the other lid heights, tested on the one left out. same for misplaced lashes
-import sys;sys.path.insert(0,"detect")
-exec(open("detect/shared_motion.py").read().split("base={k")[0])
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
+exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/shared_motion.py").read().split("base={k")[0])
 P0={k:list(L.P[k]) for k in KS}
 def grid(roots,rises):return torch.stack([r+(h-r)*u**b for r in roots for b in rises for h in HT.tolist()])
 SETS={"root 1.36, straight":grid([1.36],[1.]),"+ bend":grid([1.36],[.5,.7,1.,1.5,2.,3.]),"+ root height":grid([.6,1.,1.36,1.8],[1.]),"+ both":grid([.6,1.,1.36,1.8],[.5,.7,1.,1.5,2.,3.])}

@@ -1,6 +1,6 @@
 # metric step (Tomasi-Kanade 1992 sec 3.4, scaled orthography): the 2x3 camera of every frame must be scale x two perpendicular unit rows. finds the one 3x3 that does it -> depth in px/mm, turn in degrees. checked on a planted fan first
 import sys
-exec(open("detect/lash_modes2.py").read().split("ue=np.unique(ep)")[0].replace("print(","(lambda *a,**k:None)("))
+exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/lash_modes2.py").read().split("ue=np.unique(ep)")[0].replace("print(","(lambda *a,**k:None)("))
 from scipy.optimize import least_squares
 def cams(ix,z,s):
     Zp=np.einsum("hpk,hk->hp",BZ,z);X=np.concatenate([XA[ix],N[ix]*Zp[None,...,None]],-1);y=O[ix]-np.einsum("hpk,hk->hp",BZ,s);q=lstw(X.reshape(len(ix),-1,8),y.reshape(len(ix),-1),np.diag([.3]*6+[.05]*2));A0=np.array([OUT[H[i]]["C"] for i in ix]);J=np.zeros((len(ix),2,3));J[:,:,:2]=A0[:,:2].transpose(0,2,1);J[:,0,0]+=q[:,2]/100;J[:,0,1]+=q[:,3]/100;J[:,1,0]+=q[:,4]/100;J[:,1,1]+=q[:,5]/100;J[:,:,2]=q[:,6:];return J

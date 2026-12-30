@@ -1,5 +1,5 @@
 # frame 3 traced directly on the network, then each frame 4..11: clump motion (chain2) from frame 3 + a bend shared by the whole group (quadratic) fitted to that frame's network. Shared bend = lashes cannot hop one by one
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from f2c import *
 from scipy.optimize import differential_evolution as DE
 f=42611;a=cv2.GaussianBlur(np.log(np.minimum(im(f),170).astype(np.float32)+8),(0,0),1.3)

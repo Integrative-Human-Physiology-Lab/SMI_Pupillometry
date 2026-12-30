@@ -1,5 +1,5 @@
 # full lashes traced in frame 1 (eye shut), followed into frames 2..11. Step 1->2 and 2->3: affine then a gentle quadratic bend. Compared with the independent set traced in frame 3
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from chain2 import *
 O=[np.array(q) for q in json.load(open("detect/f42609.json"))];g_=lambda n:O[n-1]
 SRC={"61":g_(1)[1:],"62":g_(2),"63":g_(3)[1:],"64":np.vstack([g_(12)[1:],g_(13)]),"65":g_(14),"66":g_(20)[1:],"67":g_(24)[1:],"68":g_(22),"69":g_(30)[1:]}

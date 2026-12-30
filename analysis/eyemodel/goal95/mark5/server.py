@@ -2,7 +2,11 @@
 import json,os,time,threading,mimetypes
 from http.server import ThreadingHTTPServer,BaseHTTPRequestHandler
 import views
-D=os.path.dirname(os.path.abspath(__file__));PORT=8765;LK=threading.Lock();HOSTS={f"127.0.0.1:{PORT}",f"localhost:{PORT}"}
+import os,sys;sys.path.insert(0,os.path.dirname(os.path.dirname(os.path.abspath(__file__))));import lashdata as LD
+HERE=os.path.dirname(os.path.abspath(__file__));D=os.environ.get("MARK_DIR",LD.MARK5.rstrip("/"));PD=LD.MARK5;PORT=int(os.environ.get("MARK_PORT","8765"));LK=threading.Lock();HOSTS={f"127.0.0.1:{PORT}",f"localhost:{PORT}"}
+import re
+def page():      # page code from the repo, measured data and marks written into it from the data folder
+    s=open(os.path.join(HERE,"page.html"),"rb").read();return re.sub(rb"/\*@data:(\w+)\*/",lambda m:open(os.path.join(PD,"page_data",m.group(1).decode()+".txt"),"rb").read(),s)
 def rd(n,d):
     try:return json.load(open(os.path.join(D,n),encoding="utf8"))
     except FileNotFoundError:return d
@@ -22,7 +26,7 @@ class H(BaseHTTPRequestHandler):
     def do_GET(s):
         if not s.ok():return
         p=s.path.split("?")[0]
-        if p=="/":return s.out(open(os.path.join(D,"page.html"),"rb").read(),"text/html; charset=utf-8")
+        if p=="/":return s.out(page(),"text/html; charset=utf-8")
         if p=="/marks":
             with LK:return s.out(json.dumps(rd("marks.json",{})).encode())
         if p=="/chat":
@@ -31,9 +35,9 @@ class H(BaseHTTPRequestHandler):
                 except FileNotFoundError:return s.out(b"[]")
         if p=="/claude":return s.out(json.dumps(rd("claude.json",{})).encode())
         if p in("/frames.json","/lines.json","/geom.json","/motion.json"):
-            f=os.path.join(D,p[1:]) if p!="/motion.json" else os.path.join(D,"..","phone_trace","site","motion.json");return s.out(open(f,"rb").read())
+            f=os.path.join(D,p[1:]) if p!="/motion.json" else os.path.join(PD,"..","phone_trace","site","motion.json");return s.out(open(f,"rb").read())
         q=p[3:-4]
-        if p.startswith("/f/") and p.endswith(".png") and q.isdigit() and os.path.exists(os.path.join(D,"f",q+".png")):return s.out(open(os.path.join(D,"f",q+".png"),"rb").read(),"image/png",cache="max-age=86400")
+        if p.startswith("/f/") and p.endswith(".png") and q.isdigit() and os.path.exists(os.path.join(PD,"f",q+".png")):return s.out(open(os.path.join(PD,"f",q+".png"),"rb").read(),"image/png",cache="max-age=86400")
         if p=="/views":return s.out(json.dumps(views.LIST).encode())
         w=p.split("/")
         if len(w)==4 and w[1]=="v" and w[2] in views.KEYS and w[3][:-4].isdigit() and int(w[3][:-4]) in views.IX:

@@ -1,5 +1,5 @@
 # shadow below the clumps, labelled: lash (deep or thin dark), shadow (weak soft dark that starts at a lash and is not the same at other lid heights), still (same at every lid height)
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from sd_below import *
 T0,T1,TL=.04,.065,.19
 def parts(g,al=True):

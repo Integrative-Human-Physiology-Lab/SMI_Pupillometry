@@ -1,4 +1,4 @@
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from lights import *
 def show(L,title,fn):
     R=[];LL=Ld(*L) if isinstance(L,tuple) else LAMP[L];C=dict(A=(80,225,255),B=(60,170,255),C=(90,255,200),D=(255,170,90),E=(217,122,255),F=(120,255,120));nm=dict(A="a",B="b",C="c",D="18",E="?",F="19")

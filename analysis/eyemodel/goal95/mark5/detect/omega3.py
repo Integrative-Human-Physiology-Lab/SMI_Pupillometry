@@ -1,5 +1,5 @@
 # OMEGA, breeding: options swap single lashes (tip, bend, length) and mutate, short refits from the parent's lid motion; selection on the open even frames only. Physical bounds: tips .8-9 mm. Final test: shadows in the blink frames. Same with mirrored shadows as control
-import sys,pickle,time;sys.path[:0]=["detect","."]
+import sys,pickle,time;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import numpy as np,torch
 import omega2 as A
 from multiprocessing import Pool

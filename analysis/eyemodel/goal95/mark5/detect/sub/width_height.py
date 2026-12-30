@@ -1,5 +1,5 @@
 # does focus width agree with the height found from motion? along each lash: median fitted sigma per point over frames, against height above the eye there. separate frames for each (first half: height, second half: width). controls: heights of other lashes; position in the picture alone
-import sys;sys.path[:0]=["sub/detect","detect"]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))+"/sub/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))+"/detect"]
 import pickle,numpy as np,os
 import fan_eye as E
 W=pickle.load(open("sub/detect/fan_data.pkl","rb"));B=pickle.load(open("sub/detect/fan_width.pkl","rb"));good=pickle.load(open("clean/detect/fan_data.pkl","rb"));rng=np.random.default_rng(0);k_=sys.argv[1] if len(sys.argv)>1 else "1"

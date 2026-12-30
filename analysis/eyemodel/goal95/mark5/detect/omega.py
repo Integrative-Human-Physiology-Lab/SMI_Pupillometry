@@ -1,5 +1,5 @@
 # OMEGA, clip 5: every lash = ONE stiff 3D curve (root 1.36 mm above the corrected eyeball) carried by the lid; fitted to the lash detector in all frames and, optionally, to the shadows of lamp 1 in the open frames
-import sys,json,pickle,time,os;sys.path[:0]=["detect","."]
+import sys,json,pickle,time,os;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import io,contextlib
 import numpy as np,cv2,torch
 torch.set_num_threads(4);DEV="cpu";CACHE="detect/omega_data.pkl";FA=list(range(42700,42731))

@@ -1,5 +1,5 @@
 # old against corrected ball centre: (1) which lash heights give the K shadow Valentin approved; (2) K + trident lid motion, all heights free but one per lash root / tip, half the frames held out
-import sys,json;sys.path[:0]=["detect","."]
+import sys,json;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import kt5 as K5,io,contextlib
 with contextlib.redirect_stdout(io.StringIO()):import kt5_3d as M
 from kt5 import *

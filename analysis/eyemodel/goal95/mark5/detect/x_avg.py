@@ -1,5 +1,5 @@
 # The crossing pair averaged over its frames: clip 5 (4-8, 27-30), and clip 2 followed from frame 26 on (25 -> 26 jumps 80 px, further than the search range).
-import sys;sys.path[:0]=["detect","toolbox"]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/toolbox"]
 from follow_x import *
 def avg(T,fs,R=(110,110),z=3):
     A=[];U=[]

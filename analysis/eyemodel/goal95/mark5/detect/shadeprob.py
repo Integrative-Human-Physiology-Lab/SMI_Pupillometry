@@ -1,5 +1,5 @@
 # probability of shadow per spot, several possibilities (fractions of the lid movement) weighted by how well each predicts INSIDE the learning frames; checked on unseen blocks
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from twolayer3 import *
 from scipy.optimize import minimize
 BG[3]=(1,1);OPT=[(x,y) for x in(.5,1,1.5) for y in(.8,1,1.2,1.4,1.7,2)];TH=2.

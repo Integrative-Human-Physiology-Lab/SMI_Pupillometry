@@ -1,5 +1,5 @@
 # the old 22-lash places in the same test as m2_error.py
-s=open("detect/m2_error.py").read();exec(s.split('\nif __name__=="__main__":')[0])
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/m2_error.py").read();exec(s.split('\nif __name__=="__main__":')[0])
 O=pickle.load(open("detect/strand_all.pkl","rb"));C=[np.asarray(c,float) for c in O["C"]];al=[rs(c,2.) for c in C];N=22;DIR=np.array([(x[-1]-x[0])/np.hypot(*(x[-1]-x[0])) for x in al]);NO=np.c_[-DIR[:,1],DIR[:,0]];P0=np.array([six(x) for x in al]);MU=P0.reshape(-1,2).mean(0);XA=np.concatenate([np.stack([NO[i,a]*np.c_[(P0[i]-MU)/100,np.ones(6)] for i in range(N)]) for a in(0,1)],-1);touch=np.array([[i==j or (cKDTree(al[i]).query(al[j])[0]<4).mean()>.15 for j in range(N)] for i in range(N)])
 Cc=np.concatenate(C);co={}
 for f,o in O["OUT"].items():

@@ -1,6 +1,6 @@
 # ALL K x T versions (clip 2, 90 x 60 = 5400) against the new shadow map (#132). RULE, written before the run: each clump is straight from root height h0 to tip height h1 (one value for all frames), lamp near or far, no other freedom. Heights and versions are chosen on frames 4-10, scored on frames 11-18 (Dice with the blue, visible white only).
 # Null: the same whole search with both clumps moved sideways or mirrored. Supported if the real place beats every fake on the unseen frames.
-import sys,json,itertools;sys.path[:0]=["detect","."]
+import sys,json,itertools;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import numpy as np,cv2,shadow_engine as SE
 from multiprocessing import Pool
 SE.T_=np.array(SE.G["T"][1]);H=json.load(open("detect/hairs.json"));FR=list(range(42612,42627));TR=[f for f in FR if f<=42618];TE=[f for f in FR if f>42618];S=4;X0,X1,Y0,Y1=230,560,420,740

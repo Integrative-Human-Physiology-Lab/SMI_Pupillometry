@@ -1,5 +1,5 @@
 # does the recorder's compression hold a slowly drifting faint lash at its old place? each planted lash drifts on its own at constant speed; background still, or jittering as a whole; H.264 as in codec_plant.py. whole-lash place per frame, lag along the drift, stairs, and what alternate frames / first-second half would show
-s=open("detect/codec_plant.py").read();exec(s[:s.index("for noise in(3.,6.):")])
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/codec_plant.py").read();exec(s[:s.index("for noise in(3.,6.):")])
 SP=(.02,.05,.1,.2);AM=(4,8,16);L=[(26+i*28.,AM[i%3],1.8,.1,SP[i//3]) for i in range(12)];T=90;PH=np.random.default_rng(1).uniform(0,4,12)
 def run(noise,jit,seed):
     r=np.random.default_rng(seed);mv=np.zeros((T,2))

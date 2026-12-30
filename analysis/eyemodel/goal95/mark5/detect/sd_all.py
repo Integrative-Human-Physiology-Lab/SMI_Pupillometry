@@ -1,5 +1,5 @@
 # the detector on every clip of the page, same settings: lid movement and eye movement measured from the pictures; writes v/shadowbelow/<frame>.png
-import sys,os;sys.path[:0]=["detect","."]
+import sys,os;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import sd_label2 as S2
 from sd_label2 import *
 import views as V

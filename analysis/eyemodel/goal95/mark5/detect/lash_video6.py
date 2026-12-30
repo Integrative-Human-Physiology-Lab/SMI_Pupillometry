@@ -1,5 +1,5 @@
 # slow video for Valentin (K8): left plain, right the same frames. blue = lashes they confirmed (part of the 42), yellow = new lines, dashed orange = may be one lash or two; coloured areas = holes that kept their shape in that opening
-s=open("detect/one_two2.py").read();exec(s.split('\nif __name__=="__main__":')[0])
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/one_two2.py").read();exec(s.split('\nif __name__=="__main__":')[0])
 import subprocess,shutil
 R=pickle.load(open("detect/five_tricks.pkl","rb"));D=pickle.load(open("detect/one_two2.pkl","rb"));F_=R["grown"];zz={(p[0],p[1]):(p[2],q[0]) for p,q in zip(D["Pr"],D["c"])};pz=lambda i,j:zz.get((i,j),zz.get((j,i)));keep=[];amb=set()
 for i in sorted(range(len(F_)),key=lambda i:-len(F_[i])):

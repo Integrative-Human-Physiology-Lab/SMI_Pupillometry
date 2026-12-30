@@ -1,4 +1,4 @@
-import sys; sys.path.insert(0,"detect")
+import sys; sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import memory_plant,lash_memory5
 memory_plant.walk4=lash_memory5.walk4
 from memory_plant import *

@@ -1,7 +1,7 @@
 # does the shared leftover pattern follow the MEASURED lid height (nothing free over time)? per lash only a size along it (a+b*u) x lid height; fitted on half of the frames (blocks), scored on the other half. then: do the sizes from one stretch of video predict the other stretch, across the blink?
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import numpy as np
-exec(open("detect/height_motion.py").read().split("for nm in RES:")[0])
+exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/height_motion.py").read().split("for nm in RES:")[0])
 def pred(O,N,P,U,l,vert=False):
     T,L=O.shape[:2];o=np.zeros_like(O);q=np.zeros_like(O);l=l-l.mean();B=np.stack([np.ones_like(U),U],-1);C=np.zeros((L,2));f=(np.arange(T)>=T//2).astype(int)
     for h in range(L):

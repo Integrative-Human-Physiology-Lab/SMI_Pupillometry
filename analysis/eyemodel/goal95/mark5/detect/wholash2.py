@@ -1,4 +1,4 @@
-import sys,json;sys.path[:0]=["detect","."]
+import sys,json;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import kboth as B
 from scipy.optimize import least_squares
 B.init();kt5,np,cv2,Q=B.kt5,B.np,B.cv2,B.kt5.Q;f0=42715

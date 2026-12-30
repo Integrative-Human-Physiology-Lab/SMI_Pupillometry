@@ -1,5 +1,5 @@
 # M2e. follow each lash through time: response of a line at every offset and tilt per frame, smooth path (jumps cost), against one fixed place. blocks of 3 frames left out and predicted from the frames around them. planted lines with known drift give the true error; settings chosen on planted (lashes 0-20), reported on planted 21-41, then real
-s=open("detect/m2b_direct.py").read();exec(s.split('\nif __name__=="__main__":')[0])
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/m2b_direct.py").read();exec(s.split('\nif __name__=="__main__":')[0])
 OFS=np.arange(-4,4.01,.1);TT=np.array([-1.,-.5,0.,.5,1.])
 def resp(S):   # one strip -> offsets x tilts
     Q=S-g1(S,16,axis=1);R=-np.apply_along_axis(lambda v:np.convolve(v,KW,"same"),1,Q);R=np.minimum(R,np.quantile(R,.98));n=len(R);u=np.linspace(-1,1,n);return np.stack([mc(R,[np.repeat(np.arange(n)[:,None],len(OFS),1),(OFS[None]+t*u[:,None]-QF[0])/.25],order=1,mode="nearest").mean(0) for t in TT],1)

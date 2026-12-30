@@ -1,5 +1,5 @@
 # four thin lashes right of the trident (clip 5 frame 8): settle on the lash detector, follow, and cast with lamp 1 for a range of tip heights
-import sys,json;sys.path[:0]=["detect","."]
+import sys,json;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import kboth as B
 B.init();kt5,np,cv2,Q=B.kt5,B.np,B.cv2,B.kt5.Q;f0=42707;t=np.linspace(0,1,40)
 H={"1":[(648,632),(665,662),(680,690),(697,718)],"2":[(655,645),(685,672),(720,692)],"3":[(655,628),(690,650),(725,675),(760,698)],"4":[(598,562),(630,585),(660,606),(700,630)]}

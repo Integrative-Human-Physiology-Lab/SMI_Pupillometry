@@ -1,5 +1,5 @@
 # do the stripes S1-S4 move with the eye (iris patches) or not? all relative to frame 11
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from feat import *
 S=json.load(open("detect/stripes2.json"));hp=lambda f:cv2.GaussianBlur(im(42608+f).astype(np.float32),(0,0),2)
 g3=lambda f:cv2.GaussianBlur(im(42608+f).astype(np.float32),(0,0),1.2)-cv2.GaussianBlur(im(42608+f).astype(np.float32),(0,0),7)

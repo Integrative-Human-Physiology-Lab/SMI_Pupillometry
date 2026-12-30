@@ -1,4 +1,4 @@
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from stripes import *
 O=json.load(open("detect/stripes.json"))
 S={8:{"S1":[(331,530),(330,550),(329,570),(327,588)],"S2":[(363,524),(360,545),(356,570),(351,592)],"S3":[(396,558),(389,582),(380,608),(368,632)],"S4":[(463,588),(460,612),(455,638),(449,660)]},11:{"S1":[(334,522),(332,543),(330,565),(327,584)],"S2":[(363,530),(361,547),(357,565),(353,580)],"S3":[(393,532),(388,553),(382,574),(375,594)],"S4":[(466,573),(463,588),(460,603),(456,616)]}}

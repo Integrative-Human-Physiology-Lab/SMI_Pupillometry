@@ -1,5 +1,5 @@
 # page view lashmix: exactly the lash mask the shadow detector uses (Lash network + Curve network + traced + simple rule), green on the picture
-import sys,os;sys.path.insert(0,".")
+import sys,os;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
 import views as V,numpy as np,cv2
 os.makedirs("v/lashmix",exist_ok=True)
 for c,f in V.L:

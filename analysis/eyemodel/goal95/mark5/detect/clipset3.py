@@ -1,5 +1,5 @@
 # lash set per stretch (clipset) + our older tricks: (1) side spurs < 14 px cut; (2) JOINS from strand_forms.py (Valentin's K 1 strands): an end that points at another line within 30 px joins it, as an extra version; (3) TIPS from ktip.py / tlen.py: every end is followed on, step by step, as long as the picture (even frames) shows a line; kept only if the odd frames show it too.
-import sys,pickle;sys.path[:0]=["detect","."]
+import sys,pickle;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import numpy as np,cv2,lash_all as L,clipset as Q
 u=lambda v:v/(np.hypot(*v)+1e-9)
 P0=L.pieces

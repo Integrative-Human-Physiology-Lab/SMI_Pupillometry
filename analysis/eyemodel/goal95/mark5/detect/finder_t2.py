@@ -1,6 +1,6 @@
 """finder t2 = t1 taught further with the REMEMBERED lashes (idea 177: what the memory knows teaches the finder). Labels on real frames: lashes the memory sees, and remembered lashes t1 missed where the OTHER finder does see one there. Everything else on the picture: t1's own answer (weight .3), so nothing is called 'no lash' just because nobody marked it. Half of every step stays made-up pictures with shadows (shadow must not become lash).
 Only even-numbered openings teach; odd ones and clip 1 (22 known lashes, Valentin's shadows A B C) are the exam. usage: labels | train MIN | exam"""
-import sys, os, time, math; sys.path.insert(0, "detect"); MODE = sys.argv[1]; _a = sys.argv; sys.argv = [_a[0]]
+import sys, os, time, math; sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect"); MODE = sys.argv[1]; _a = sys.argv; sys.argv = [_a[0]]
 from memory_plant import *; from lash_memory5 import snake, runs
 sys.argv = _a; W_ = "D:/Komisaruk_Lab/Iris Study/TOOLS/lash_dirnet/"; LB = T + "t2_labels.pkl"
 def lab(f):

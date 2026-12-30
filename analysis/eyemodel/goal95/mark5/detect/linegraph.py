@@ -1,5 +1,5 @@
 # All dark lines the data shows around K and T, as a graph (pieces, branch points, ends), from the lined-up networks + picture. No hand-placed points. -> detect/graph.json (crop px in each block's reference frame)
-import sys,json;sys.path[:0]=["detect","toolbox"]
+import sys,json;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/toolbox"]
 import numpy as np,cv2
 from skimage.morphology import skeletonize,remove_small_objects
 from skimage.filters import apply_hysteresis_threshold as hyst

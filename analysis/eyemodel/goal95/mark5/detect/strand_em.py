@@ -1,6 +1,6 @@
 # Xu 2014 sec. 5 our way: place -> learn 3D -> place again STARTING from the 3D prediction (no pull towards it) -> per frame keep the placement whose drawn picture fits the video better. prediction for a frame: depths from other moments, turn from the other lashes
-import sys;sys.path.insert(0,"detect")
-src=open("detect/strand_long2.py").read().split('\nif __name__=="__main__":')[0]
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
+src=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/strand_long2.py").read().split('\nif __name__=="__main__":')[0]
 src=src.replace("lam=(.02,.05,.02),margin=45):","lam=(.02,.05,.02),margin=45,mv0=None):").replace("mv=torch.zeros(T,nS,3,device=dev,requires_grad=True)","mv=torch.zeros(T,nS,3,device=dev) if mv0 is None else torch.as_tensor(mv0,device=dev).float();mv.requires_grad_(True)").replace("c=corr(I,Y0,M).cpu().numpy();","c=corr(I,Y0,M).cpu().numpy();r_=(I-Y0)*M;r_=r_-(r_.sum((1,2),keepdim=True)/M.sum((1,2),keepdim=True))*M;ls=((.0064*((1+(r_/.08)**2).sqrt()-1)).sum((1,2))/M.sum((1,2))*1000).cpu().numpy();").replace("corr=c)","corr=c,loss=ls)")
 assert src.count("mv0")>=3 and "loss=ls" in src
 exec(src)
@@ -17,7 +17,7 @@ def run(start=None):
             b=[S.fwd(G,j,c) for c in C];R[h]=dict(OUT[h],X=[x[j] for x in q["X"]],o=[((x[j]-b_)*n[j]).sum(-1) for x,b_,n in zip(q["X"],b,q["N"])],corr=float(q["corr"][j]),loss=float(q["loss"][j]),gain=q["gain"][j],agree=np.zeros(nS))
     return R
 PRED='''
-exec(open("detect/c_lash_clean.py").read().split('\\nif __name__=="__main__":')[0].replace("strand_clean.pkl","strand_em.pkl"))
+exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/c_lash_clean.py").read().split('\\nif __name__=="__main__":')[0].replace("strand_clean.pkl","strand_em.pkl"))
 M=overlap(C);EX=(np.maximum(M,M.T)>=.15)|np.eye(L,dtype=bool)
 '''
 def score_and_predict(tag):   # in its own process space (names collide)
@@ -26,7 +26,7 @@ def score_and_predict(tag):   # in its own process space (names collide)
         t=open(f"detect/{f}.py").read().replace("strand_clean.pkl","strand_em.pkl")
         for a in("c_lash3d_long3","c_lash_modes2","c_lash_modes","c_lash_roots","c_lash_clean"):t=t.replace(f"detect/{a}.py",f"detect/e{a[1:]}.py")
         t=t.replace('sys.argv=["x",".7"]','sys.argv=["x","-1"]');open(f"detect/e{f[1:]}.py","w").write(t)
-    exec(open("detect/e_lash_clean.py").read().split('\nif __name__=="__main__":')[0],g);np_=np;L=g["L"];M=g["overlap"](g["C"]);EX=(np.maximum(M,M.T)>=.15)|np.eye(L,dtype=bool);good=np.array([OUT_[h]["corr"]>=.7 for h in g["H"]])
+    exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/e_lash_clean.py").read().split('\nif __name__=="__main__":')[0],g);np_=np;L=g["L"];M=g["overlap"](g["C"]);EX=(np.maximum(M,M.T)>=.15)|np.eye(L,dtype=bool);good=np.array([OUT_[h]["corr"]>=.7 for h in g["H"]])
     XF,Bz=g["MODELS"]["plate (affine), depth"];ue=np.unique(g["ep"]);p=np.random.default_rng(0).permutation(len(ue));F=[np.isin(g["ep"],ue[p[i::7]]) for i in range(7)];O=g["O"];P=np.zeros_like(O);W=np.zeros_like(O)
     for te in F:
         tr=np.nonzero(~te&good)[0];ti=np.nonzero(te)[0];b=g["fitr"](tr,XF,Bz,seeds=2)

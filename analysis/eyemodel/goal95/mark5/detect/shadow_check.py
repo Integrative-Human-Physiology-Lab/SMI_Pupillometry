@@ -1,6 +1,6 @@
 # 1 every line of the lash list: lash or shadow? by the 7-frame finder trained with lash shadows (limits from clip 1: 90 % of the 22 known lashes found). 2 independent ruler: does the correction of real_fix.py also bring the lines closer to what THIS finder sees (it never saw the 17-view map)?
-import sys;sys.path.insert(0,"detect")
-exec(open("detect/clip_real.py").read().split("res={}")[0].replace("clip finder on real frames","shadow check of the lash list"))
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
+exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/clip_real.py").read().split("res={}")[0].replace("clip finder on real frames","shadow check of the lash list"))
 import os;T="../../track/";V=json.load(open("../../lashview/lines_before_tracked.json"));G={int(k):[np.array(l) for l in v] for k,v in V["frames"].items()};nm=V["names"];good=sorted(G);ep=np.cumsum(np.r_[0,np.diff(good)>60]);D=pickle.load(open(T+"real_fix.pkl","rb"))
 fix={f:D[1-ep[i]%2][f] for i,f in enumerate(good)}   # correction learnt on the other half of the openings
 OO=np.arange(-8,8.01,.5)

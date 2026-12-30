@@ -1,5 +1,5 @@
 # Valentin #154: single strands instead of blobs. dark ridges -> skeleton -> cut at junctions -> pieces joined where they run on smoothly; a crossing point belongs to BOTH strands; pieces that run along the lid (its dark margin) are dropped.
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import lid_means_fit as L,numpy as np,cv2,itertools,pickle
 from skimage.morphology import skeletonize,remove_small_objects
 from scipy.ndimage import label,convolve

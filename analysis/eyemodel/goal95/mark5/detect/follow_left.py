@@ -1,5 +1,5 @@
 # Follow the clump left of K frame by frame, 9 -> 15 and back, by matching the PICTURE of the clump (patch, not single lines: neighbours ~15 px apart alias), and see which lash lands on which.
-import sys;sys.path[:0]=["detect","toolbox"]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/toolbox"]
 import json,numpy as np,cv2
 M=json.load(open("detect/missing.json"));IM={f:cv2.imread(f"f/{f}.png",0).astype(np.float32).clip(0,150) for f in range(42612,42627)}
 hp=lambda g:cv2.GaussianBlur(g,(0,0),1.2)-cv2.GaussianBlur(g,(0,0),12)

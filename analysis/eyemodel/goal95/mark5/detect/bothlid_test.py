@@ -1,5 +1,5 @@
 # one lid motion for both sides: the 3 right lines (as open3d) + 9 points of the left lash patch moved by its measured registration, each with a free height
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import io,contextlib
 with contextlib.redirect_stdout(io.StringIO()):
     import leftlid as LL

@@ -1,6 +1,6 @@
 # stiff lashes on a lid that turns about the eye centre. Reference frame 2. Unknown: each lash's height above the eye (root, tip, bulge) and one rotation (3 numbers) per other frame.
 # Compare with the flat move (affine, 6 numbers per frame) and with the same rotation but lashes lying ON the eye (heights 0..). Test: heights from frames 2+3 only, then predict frame 1, and the reverse
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import json,numpy as np
 from scipy.optimize import least_squares as LS
 from scipy.spatial.transform import Rotation as Ro

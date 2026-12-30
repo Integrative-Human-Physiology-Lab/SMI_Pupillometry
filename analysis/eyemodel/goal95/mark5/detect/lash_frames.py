@@ -1,6 +1,6 @@
 # lines traced in SINGLE frames of the finder (crisp), then the same lash recognised over openings: whole-line match (not point by point), one vote per opening. usage: weights size
 import sys,os,pickle;WT=sys.argv[1];ZZ=float(sys.argv[2])
-s=open("detect/lash_dirvote.py").read();s=s[s.index("s=open("):s.index("PR=np.roll(")].replace("mc2_gpu.release();","mc2_gpu.release();");exec(s)
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/lash_dirvote.py").read();s=s[s.index("s=open("):s.index("PR=np.roll(")].replace("mc2_gpu.release();","mc2_gpu.release();");exec(s)
 from concurrent.futures import ProcessPoolExecutor
 NMS=[]
 def tr1(p):   # one frame: 12 directions; follow the ridge with its own direction, steps 1.5 px, start > .6, follow > .3, gaps up to 6 px straight

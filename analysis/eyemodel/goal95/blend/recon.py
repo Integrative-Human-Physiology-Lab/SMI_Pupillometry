@@ -2,10 +2,11 @@
 walks per clip: forward, backward. usage: recon.py [clips]   -> recon_{clip}_{walk}.pkl
 exam: traced frames, same judge as before; and 'hidden': the traced frame's own picture is never shown to the memory, only the remembered places are judged (control: 8 px beside)"""
 import sys,os,json,pickle,time,numpy as np,cv2
-B="D:/Komisaruk_Lab/Iris Study/LASH_MATCH/goal95/blend/";M="D:/Komisaruk_Lab/Iris Study/LASH_MATCH/goal95/centreline/mark5/";sys.path[:0]=[B]
+import os,sys;sys.path.insert(0,os.path.dirname(os.path.dirname(os.path.abspath(__file__))));import lashdata as LD
+B="D:/Komisaruk_Lab/Iris Study/LASH_MATCH/goal95/blend/";M="D:/Komisaruk_Lab/Iris Study/LASH_MATCH/goal95/centreline/mark5/";sys.path[:0]=[LD.CODE+"blend"]
 OFFS=float(os.environ.get("OFFS",".5"));FR=json.load(open(M+"frames.json"));CL={50006:0,50040:0,42616:1,42954:2,42966:2,42716:4}
 def setup():
-    os.chdir(M);sys.argv=[sys.argv[0]];sys.path.insert(0,"detect");import lash_memory6 as W,move as V;cv2.setNumThreads(1)
+    os.chdir(M);sys.argv=[sys.argv[0]];sys.path.insert(0,LD.CODE+"mark5/detect");import lash_memory6 as W,move as V;cv2.setNumThreads(1)
     def look(E,P,T_):   # mix maps: every direction bin is complete, so only between the two nearest bins
         H,Wd=E.shape[1:];x=np.clip((P[...,0]+.5)*.6-.5,0,Wd-1.01);y=np.clip((P[...,1]+.5)*.6-.5,0,H-1.01);b=(np.arctan2(T_[...,1],T_[...,0])%np.pi)/np.pi*12%12;b0=np.floor(b).astype(int);w=b-b0;xi=x.astype(int);yi=y.astype(int);fx=x-xi;fy=y-yi;g=lambda q:E[q,yi,xi]*(1-fx)*(1-fy)+E[q,yi,xi+1]*fx*(1-fy)+E[q,yi+1,xi]*(1-fx)*fy+E[q,yi+1,xi+1]*fx*fy;return g(b0%12)*(1-w)+g((b0+1)%12)*w
     W.look=look;return W,V

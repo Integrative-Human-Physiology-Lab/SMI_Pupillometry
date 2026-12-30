@@ -1,5 +1,5 @@
 """the trusted lashes of one pass of memory v4 in openings minutes apart: same number = same colour; solid = seen, thin = remembered at its predicted place. usage: memory_show4.py walk"""
-import sys; sys.path.insert(0, "detect")
+import sys; sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from lash_memory4 import *; import colorsys
 k = int(sys.argv[1]); B, R = pickle.load(open(T + f"memory4_{k}.pkl", "rb")); K = {b[0]: b for b in B if b[1] / b[2] >= .4 and b[5] >= 3}; print("trusted, 3+ openings:", len(K)); pick = [max((f for f in good if EP[f] == o), key=lambda f: sum(i in K for i in R[f])) for o, _ in Counter(EP.values()).most_common(6)]; S = []; ids = sorted(K, key=lambda i: np.median([x[:, 0].mean() for x, _ in K[i][6].values()])); nm = {i: n + 1 for n, i in enumerate(ids)}; col = lambda n: tuple(int(255 * c) for c in colorsys.hsv_to_rgb((n * .382) % 1, .8, 1))
 for f in sorted(pick):

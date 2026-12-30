@@ -1,6 +1,6 @@
 # what is the extra pattern? (a) its size per frame against measured things; (b) rigid test: is it the SAME depth turned about a second axis? model R: turn e(t) free in 2D per frame (from the other lashes), one depth per lash = truly rigid; against F: one free pattern
 import sys
-exec(open("detect/lash_modes.py").read().split('\nif __name__=="__main__":')[0]);V=np.array([0,1.]);al=np.arange(len(H));Hh=np.array(H)
+exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/lash_modes.py").read().split('\nif __name__=="__main__":')[0]);V=np.array([0,1.]);al=np.arange(len(H));Hh=np.array(H)
 G,z,s,m=fitm(al,1,V);a,c=amp(al,G,z,s,V,np.arange(L));c=c[:,0]
 FR=np.load("../../../fullrec/frames.npz",allow_pickle=True);print("measured:",{k:FR[k].shape for k in FR.files});pu=FR["pupil_full"].astype(float);op=FR["openness"].astype(float);f=lambda v:(lambda g:"%.2f"%np.corrcoef(c[g],v[g])[0,1])(np.isfinite(v))
 sp=np.array([np.nanmean(op[h+1:h+3])-np.nanmean(op[h-2:h]) for h in Hh]);cl=np.array([l[(Hh>=h-1)&(Hh<=h+1)].ptp() if 0 else 0 for h in Hh])

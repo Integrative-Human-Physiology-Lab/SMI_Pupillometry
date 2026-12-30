@@ -1,6 +1,6 @@
 # M1b. all lashes of an opening placed TOGETHER (min-sum messages on a neighbour graph): neighbours move alike (capped), order across kept, no two lashes on one line.
 # strength chosen on planted fans (seeds 0-39), reported on other planted fans (100-159), then REAL on the unseen half of the frames. baselines: flat, one move for the whole fan, one lash at a time
-s=open("detect/place_repair.py").read();exec(s[:s.index("def best(")])
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/place_repair.py").read();exec(s[:s.index("def best(")])
 import time
 NM=len(list(moves(al[0])));N=len(al);DIR=np.array([(x[-1]-x[0])/np.hypot(*(x[-1]-x[0])) for x in al]);NO=np.c_[-DIR[:,1],DIR[:,0]]
 par=[(a,sv,l) for a in np.deg2rad([-8,-4,0,4,8]) for sv in np.arange(-9,9.1,1.) for l in(-6,0,6)];SI=np.array([p[1] for p in par]);LO=np.array([p[2] for p in par]);CO=np.abs(SI)+np.abs(LO)*.3+np.abs([p[0] for p in par])*20

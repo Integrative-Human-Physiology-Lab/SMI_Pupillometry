@@ -1,0 +1,9 @@
+"""start all lash pages from the repo and keep them up:  python pages.py   (plan 8766, video 8767, marking 8765, blind marking 8771, review 8772)"""
+import subprocess,sys,time,os
+H=os.path.dirname(os.path.abspath(__file__));P={8765:"mark5/server.py",8766:"dashboard/dash.py",8767:"lashview/serve.py",8771:"centreline/blindmark/server.py",8772:"centreline/REVIEW/server.py"};R={};N={k:0 for k in P}
+while True:
+    for k,f in P.items():
+        if k not in R or R[k].poll() is not None:
+            if N[k]>5:continue
+            N[k]+=1;print(time.strftime("%H:%M:%S"),"start",k,f,flush=True);R[k]=subprocess.Popen([sys.executable,os.path.join(H,"run.py"),f],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    time.sleep(5)

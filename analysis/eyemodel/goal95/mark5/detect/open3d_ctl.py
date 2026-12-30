@@ -1,4 +1,4 @@
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import open3d as M
 from open3d import *
 base=dict(M.O);allpx=lambda X,mo:{a:round(float(np.mean([err(X,mo,f,a) for f in FR])),2) for a in A}

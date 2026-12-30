@@ -1,6 +1,6 @@
 """join pieces of one lash: two numbers belong together when, over many frames, one lies on the other or continues it in a straight way (gap < 12 px, sideways < 3 px, direction < 15 deg), and they are not seen side by side. places at frames where a piece is out of view come from its prediction. Checks: same pairing early and late before / after; control = numbers joined at random with the same group sizes.
 Rows used: WhiskEras stitching (cone), Vid2Curve (decide over many frames), Whisk (shared stretch)."""
-import sys; sys.path.insert(0, "detect")
+import sys; sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from lash_memory4 import *
 def rel(a, b):        # 1 on one line or continuing, -1 side by side, 0 no say
     d, k = cKDTree(b).query(a); ta, tb = tang(a), tang(b); inn = (k > 0) & (k < len(b) - 1)

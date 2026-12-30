@@ -1,6 +1,6 @@
 """Can the SAME three stiff 3D lashes explain the trident after the blink (frame 36) and before it (frame 8)? Uses the rig camera; lid motion = turn about the eye centre (mostly the horizontal axis) + small shift.
 Depth along each lash is free (3 numbers) but tied to the depth its blur gave. Lower = better; px = distance to the lines traced before the blink."""
-import sys,json;sys.path[:0]=["toolbox","C:/Users/sider/Documents/GitHub/SMI_Pupillometry/analysis/eyemodel/montecarlo_v2"]
+import sys,json;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/toolbox","C:/Users/sider/Documents/GitHub/SMI_Pupillometry/analysis/eyemodel/montecarlo_v2"]
 from lineup import *
 import mc2_scene as SC
 from scipy.optimize import least_squares as LS

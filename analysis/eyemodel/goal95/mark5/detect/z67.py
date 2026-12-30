@@ -1,4 +1,4 @@
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from feat import *
 f=42609;X=(500,790,787,990);z=4.4;T=[tuple(map(float,a.split(","))) for a in sys.argv[1:]]
 a=cv2.cvtColor(cv2.createCLAHE(4,(8,8)).apply(np.minimum(im(f),170)),8);n=cv2.cvtColor(np.clip(255*(cv2.imread(f"v/lashnet/{f}.png",0)/255.)**.6,0,255).astype(np.uint8),8);R=[]

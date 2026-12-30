@@ -1,6 +1,6 @@
 # does the placing depend on where it starts? same frame, 4 starts (whole fan shifted ~1.5 px, turned/stretched ~1 %). spread = fitting error on top of picture noise. then: does averaging the 4 make a lash steadier between frames 1-2 apart?
-import sys;sys.path.insert(0,"detect")
-exec(open("detect/strand_em.py").read().split("us=[np.linspace")[0])
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
+exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/strand_em.py").read().split("us=[np.linspace")[0])
 OA=pickle.load(open("detect/strand_all.pkl","rb"))["OUT"];HG=np.array([h for h in sorted(OA) if OA[h]["corr"]>=.7]);ep=np.r_[0,np.cumsum(np.diff(HG)>2)];n=np.bincount(ep);hs_=[int(h) for h,e in zip(HG,ep) if n[e]>=3];print("frames",len(hs_),flush=True)
 r=np.random.default_rng(0);R={h:[] for h in hs_};K={h:[] for h in hs_}
 for s in range(3):

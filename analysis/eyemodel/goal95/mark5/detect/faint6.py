@@ -1,5 +1,5 @@
 # stripe detector on the cleaner picture (boost2). Seeds need score > ZH, grown down to ZL. Planted-stripe test on clips 1 2 3 5, then the view for all frames
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import faint5
 from faint4 import *
 import boost2 as Q

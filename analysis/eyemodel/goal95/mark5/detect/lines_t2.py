@@ -1,6 +1,6 @@
 """lines per single frame from the finder trained WITH lash shadows (clip_t1), in frame coordinates, for the lash memory. its answers are low numbers (90 % of real lash points above ~.002), first try: stretched so that these became .3; that let lines run on through nothing (seen in the picture). now its own scale, only shifted: .15 -> .3.
 usage: lines_t1.py maps [all] | lines.   output ../../track/own_t2.pkl {frame: [lines]}"""
-import sys, os, pickle, numpy as np, cv2; sys.path.insert(0, "detect"); T = "../../track/"; NB = 12; OUT = "D:/Komisaruk_Lab/Iris Study/_cache_t2/"; cv2.setNumThreads(1)
+import sys, os, pickle, numpy as np, cv2; sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect"); T = "../../track/"; NB = 12; OUT = "D:/Komisaruk_Lab/Iris Study/_cache_t2/"; cv2.setNumThreads(1)
 def tr1(f):
     p = np.load(OUT + f"{f}.npy").astype(np.float32) / 255; _, H, W = p.shape; Pm = p.max(0); used = np.zeros((H, W), bool); o = []; yx = np.argwhere(Pm > .6); yx = yx[np.argsort(-Pm[yx[:, 0], yx[:, 1]])]
     def val(c, t):

@@ -2,7 +2,8 @@
 the short stretch of low frames is laid on one frame by one affine map each. variants are chosen ONLY by how well lines come back in another blink against the same lines moved sideways. Valentin's blind marks are never read here.
 run from mark5: python detect/low_strands.py"""
 import sys,json,pickle,os,numpy as np,cv2
-sys.path.insert(0,"detect");sys.path.insert(0,"../../blend")
+import os,sys;sys.path.insert(0,os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))));import lashdata as LD
+sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect");sys.path.insert(0,LD.CODE+"blend")
 import strand_trace as S
 from scipy.spatial import cKDTree
 from concurrent.futures import ProcessPoolExecutor

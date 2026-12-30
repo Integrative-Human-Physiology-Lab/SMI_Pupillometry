@@ -1,5 +1,5 @@
 # faint2 with the stripe filter on the GPU; settings (score Z, least darkness MIN, stripe length LEN) swept with planted stripes and a noise-only control; clip 4 not used for this
-import sys,os,time,pickle;sys.path[:0]=["detect","."];sys.path.insert(0,"C:/Users/sider/Documents/GitHub/SMI_Pupillometry/analysis/eyemodel/montecarlo_v2")
+import sys,os,time,pickle;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))];sys.path.insert(0,"C:/Users/sider/Documents/GitHub/SMI_Pupillometry/analysis/eyemodel/montecarlo_v2")
 import numpy as np,cv2,torch,torch.nn.functional as TF
 import faint as A,faint2 as B,lash_all as L
 dev="cuda" if torch.cuda.is_available() else "cpu";WID=(4,7,11,16);ANG=np.arange(-60,61,8);S=2

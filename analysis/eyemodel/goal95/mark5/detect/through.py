@@ -1,5 +1,5 @@
 # frame 30: follow each hair above K's edge, extend it as one smooth bend (quadratic in arc length) and see which one meets the tail below K
-import sys;sys.path[:0]=["detect"]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect"]
 from tridfit import *
 def maps(n):v=cv2.imread("v/ucs/%d.png"%(42608+n),0).astype(np.float32)/255;return cv2.GaussianBlur(v,(0,0),1.5)
 def follow(M,a,b,w=7):       # ridge along the straight guide a-b, dynamic programming sideways

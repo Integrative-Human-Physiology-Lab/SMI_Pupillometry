@@ -1,5 +1,5 @@
 # K's shape AND light together, corrected eyeball. Each 5 px cell counted once (no gain from piling lines up), only on the clear white below the lashes. Control: same search on the mirrored picture
-import sys,json,os;sys.path[:0]=["detect","."]
+import sys,json,os;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from multiprocessing import Pool
 from scipy.optimize import differential_evolution
 import io,contextlib

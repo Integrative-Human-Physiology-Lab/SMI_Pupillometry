@@ -1,5 +1,5 @@
-import sys;sys.path.insert(0,"detect")
-exec(open("detect/strand_root.py").read().split('\nif __name__=="__main__":')[0])
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
+exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/strand_root.py").read().split('\nif __name__=="__main__":')[0])
 def dbg(a):
     cv2.setNumThreads(1);nm,fr,sd=a;G=S.motion(nm,fr);I=[cv2.imread(f"f/{f}.png",0) for f in G["F"]];J,Tr=S.plant(I,G,sd);kd=list(S.KIND);_,Q=S.run(J,G,.5);return a,G,J[::2],Tr,kd,Q
 if __name__=="__main__":

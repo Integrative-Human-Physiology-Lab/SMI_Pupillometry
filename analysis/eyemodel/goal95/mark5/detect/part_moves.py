@@ -1,6 +1,6 @@
 # which way does each PART of the streak pattern go when the lid goes down 1 px? no lashes, no lamp. one free picture per part, moved by (vx,vy) x lid shift; learnt on 6 lid heights, scored on the 2 left out.
 # control: the same after shuffling the lid heights among the pictures (keeps the pictures, breaks the link with the lid)
-src=open("detect/what_moves.py").read();exec(src[:src.index("def warp")])
+src=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/what_moves.py").read();exec(src[:src.index("def warp")])
 import cv2,itertools
 SD=LIDS[:,WW//2];print("lid shift px (page)",(4*SD).cpu().numpy().round(1));V=[(a,b) for a in np.arange(-1.5,1.51,.25) for b in np.arange(-.5,2.01,.25)]
 yg,xg=torch.meshgrid(torch.linspace(-1,1,HH,device=dv),torch.linspace(-1,1,WW,device=dv),indexing="ij");G0=torch.stack([xg,yg],-1);F=torch.nn.functional
@@ -28,7 +28,7 @@ for n,(a,b) in enumerate(XB+[(100,787)]):
     s,c=T0[n];o=np.argsort(-s)[:4];mx=np.array([t[n][0].max() for t in SH]);print("x %3d-%3d (%5d px): best %.2f at (sideways,down)=%s | next %s | stays %.2f | with the lid (0,1) %.2f | lid heights shuffled: median best %.2f, as good %d of 40"%(a,b,c,s[o[0]],V[o[0]],[(tuple(float(q) for q in V[k]),round(float(s[k]),2)) for k in o[1:]],s[ix[(0.,0.)]],s[ix[(0.,1.)]],np.median(mx),(mx>=s.max()).sum()),flush=True)
 
 # what the clump + nose lamp model would do: 12 planted shadows (random heights as in the sanity test), same table
-exec(open("detect/gsearch.py").read());rng.manual_seed(7);Q=[]
+exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/gsearch.py").read());rng.manual_seed(7);Q=[]
 for r in range(12):
     with torch.no_grad():Z=plant(model(rnd(G14),D14,list(use))[0],.25)
     Y=torch.stack([Z[n]*M[n] for n in range(8)]);Q.append([V[int(np.argmax(t[0]))]+(float(t[0].max()),) for t in table(SD)])

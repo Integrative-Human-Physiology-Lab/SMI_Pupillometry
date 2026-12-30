@@ -1,5 +1,5 @@
 # strict repeat of twolayer.py: >= far px from every lash pixel, 5-frame gap between learning and test blocks (the pictures average +-4 frames), finer fractions
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from twolayer import *
 import twolayer as T2
 O0={o["c"]:o for o in pickle.load(open("detect/twolayer.pkl","rb"))}

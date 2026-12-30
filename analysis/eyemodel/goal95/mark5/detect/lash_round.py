@@ -1,6 +1,6 @@
 # round 2+: known = 22 + accepted candidates. evidence = same vote per opening, but counted against each place's own surroundings, and hairs linked with a high start / low follow threshold. noise level from scrambled openings
 import sys,pickle
-s=open("detect/lash_missing.py").read().split("def pieces(")[0]
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/lash_missing.py").read().split("def pieces(")[0]
 s=s.replace("known=np.zeros","CN=[np.asarray(c,float) for c in pickle.load(open('detect/lash_cand.pkl','rb'))]\nknown=np.zeros").replace("for c in C];dk=","for c in C+CN];dk=")
 exec(s)
 from scipy.ndimage import gaussian_filter1d as gf

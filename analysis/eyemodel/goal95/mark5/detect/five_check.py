@@ -1,4 +1,4 @@
-s=open("detect/five_tricks.py").read();exec(s.split('\nif __name__=="__main__":')[0])
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/five_tricks.py").read();exec(s.split('\nif __name__=="__main__":')[0])
 import cv2,os
 if __name__=="__main__":
     R=pickle.load(open("detect/five_tricks.pkl","rb"));F_=R["grown"];Z=np.load("detect/_dir_tmp.npz");lo=Z["lo"];n=[3*len(x) for x in F_];print("grown lines: length px median %d, longest"%np.median(n),sorted(n)[-6:])

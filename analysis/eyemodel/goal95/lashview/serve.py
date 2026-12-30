@@ -1,7 +1,8 @@
 # lash video viewer; the page reports what is on screen to now.json (Claude reads it, look.py draws it): http://127.0.0.1:8767 . source video is read only
 import http.server,json,os,re,sys,time,threading,numpy as np,cv2
-D=os.path.dirname(os.path.abspath(__file__));VID="C:/Komisaruk_Lab/Studies/Iris Study/iris/RAW/BN_070622/LEFT_BN_070622_V0215_20780207_165810_1.mp4";N0=49380;NF=24119;SZ=os.path.getsize(VID);NOW=os.path.join(D,"now.json");LK=threading.Lock();CL=threading.Lock()
-os.chdir(os.path.join(D,"../centreline/mark5"));sys.path.insert(0,".");import views as W
+import os,sys;sys.path.insert(0,os.path.dirname(os.path.dirname(os.path.abspath(__file__))));import lashdata as LD
+HERE=os.path.dirname(os.path.abspath(__file__));D=LD.DATA+"lashview";VID="C:/Komisaruk_Lab/Studies/Iris Study/iris/RAW/BN_070622/LEFT_BN_070622_V0215_20780207_165810_1.mp4";N0=49380;NF=24119;SZ=os.path.getsize(VID);NOW=os.path.join(D,"now.json");LK=threading.Lock();CL=threading.Lock()
+os.chdir(LD.MARK5);sys.path.insert(0,LD.CODE+"mark5");import views as W
 VW=[("raw","Raw"),("local","Local contrast"),("orient","Line direction"),("ridgew","Line width"),("hp","Fine detail"),("ridge","Dark lines"),("hat","Dark on bright"),("flat","Evened light"),("eyelashnet","Lash network (EyelashNet)"),("both","Lash network + finder"),("finder","Trained finder"),("findernew","Trained finder, new")];FR={};cap=cv2.VideoCapture(VID)
 PTS=np.array(json.load(open(os.path.join(D,"pts.json"))))
 def frame(f):   # jump near it, then name every frame by its own time stamp
@@ -27,7 +28,7 @@ def eln(f):       # EyelashNet runs in its own environment; every answer is kept
     q=EC+f"{f}.png"
     with EL:
         if not os.path.exists(q):
-            if EP[0] is None or EP[0].poll() is not None:EP[0]=subprocess.Popen(["D:/Komisaruk_Lab/Iris Study/TOOLS/EyelashNet/venv/Scripts/python.exe","-W","ignore",os.path.join(D,"eyelashnet.py"),"worker"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,cwd=D)
+            if EP[0] is None or EP[0].poll() is not None:EP[0]=subprocess.Popen(["D:/Komisaruk_Lab/Iris Study/TOOLS/EyelashNet/venv/Scripts/python.exe","-W","ignore",os.path.join(HERE,"eyelashnet.py"),"worker"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,cwd=D)
             t=EC+f"in_{f}.png";cv2.imwrite(t,frame(f).astype(np.uint8));EP[0].stdin.write(t+"|"+q+"\n");EP[0].stdin.flush();EP[0].stdout.readline();os.remove(t)
     return cv2.imread(q,0)
 def view(k,f):
@@ -54,12 +55,12 @@ class S(http.server.BaseHTTPRequestHandler):
     def log_message(s,*a):pass
     def out(s,b,t="application/json",c=200,h=()):
         s.send_response(c);s.send_header("Content-Type",t);s.send_header("Content-Length",str(len(b)));s.send_header("Cache-Control","no-store");[s.send_header(*x) for x in h];s.end_headers();s.wfile.write(b)
-    def ok(s):return s.headers.get("Host","") in("127.0.0.1:8767","localhost:8767")
+    def ok(s):return s.headers.get("Host","") in("127.0.0.1:"+os.environ.get("LASHVIEW_PORT","8767"),"localhost:"+os.environ.get("LASHVIEW_PORT","8767"))
     def do_GET(s):
         if not s.ok():return s.out(b"no","text/plain",403)
         p=s.path.split("?")[0]
         try:
-            if p=="/":return s.out(open(os.path.join(D,"index.html"),"rb").read(),"text/html; charset=utf-8")
+            if p=="/":return s.out(open(os.path.join(HERE,"index.html"),"rb").read(),"text/html; charset=utf-8")
             if p=="/lines":return s.out(open(os.path.join(D,"lines.json"),"rb").read())
             if p=="/views":return s.out(json.dumps(VW).encode())
             if p=="/pts":return s.out(open(os.path.join(D,"pts.json"),"rb").read())
@@ -79,4 +80,4 @@ class S(http.server.BaseHTTPRequestHandler):
         with CL:
             open(NOW+".t","w",encoding="utf8").write(json.dumps(m));os.replace(NOW+".t",NOW)
         s.out(b"{}")
-http.server.ThreadingHTTPServer(("127.0.0.1",8767),S).serve_forever()
+http.server.ThreadingHTTPServer(("127.0.0.1",int(os.environ.get("LASHVIEW_PORT","8767"))),S).serve_forever()

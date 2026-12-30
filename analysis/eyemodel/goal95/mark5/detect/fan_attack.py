@@ -1,7 +1,7 @@
 # attack on fan_full.py's clip 1 result: gain per block, against height scale (same picture line, 0 = the lash itself lying on the eye) and against a lamp moved round the camera axis
 # full scene shadow test: rig lamps with size, eye with corneal bulge, camera blur, lid edge shadow, tracked believable lashes (all good fits), and a full lash row (random draws, 5 per mm, shapes like the tracked neighbours).
 # base = pattern glued to the lid + lid edge shadow; question = do the lashes add on unseen frame blocks, more than 20 wrong lash sets?   fan_full.py [AMP] = planted shadow with .5 mm height error and a 3 mm lamp
-import sys,os;R="C:/Users/sider/Documents/GitHub/SMI_Pupillometry/analysis/eyemodel/goal95_physics";sys.path[:0]=["detect",R]
+import sys,os;R="C:/Users/sider/Documents/GitHub/SMI_Pupillometry/analysis/eyemodel/goal95_physics";sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",R]
 import pickle,numpy as np,cv2,time,torch;from multiprocessing import Pool;from types import SimpleNamespace as NS;from scipy.optimize import nnls
 import fan_eye as E,fan_shadow as FS,px_shadow as PS
 AMP=float(sys.argv[1]) if len(sys.argv)>1 else 0.;SEED=int(sys.argv[2]) if len(sys.argv)>2 else 0

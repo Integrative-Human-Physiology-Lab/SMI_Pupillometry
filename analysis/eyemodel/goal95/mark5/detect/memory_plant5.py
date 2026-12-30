@@ -1,6 +1,6 @@
 """whole chain (memory v4 -> join -> vote -> merge) on the REAL maps with planted lashes of known identity. Planted: shape of a real lash, 10-22 px beside it, moves with the real movement field from one frame + own smooth sideways move (sd per opening), in view in 60 % of the openings, only a stretch of 55-100 %, line jitter .7 px. Limit: strength like the finder's answer on a clear lash (.6-1).
 Scores: pairs of frames in different openings, planted lash in view in both: same number / different number / not found. usage: memory_plant.py own_move_px ..."""
-import sys; sys.path.insert(0, "detect")
+import sys; sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from memory_vote import *; import lash_memory5; from lash_memory5 import walk4; import lash_memory as q
 NP = 12
 def plant(seed, mv):

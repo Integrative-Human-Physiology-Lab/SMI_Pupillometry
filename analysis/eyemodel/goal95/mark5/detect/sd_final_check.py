@@ -1,4 +1,4 @@
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import sd_final as F
 from sd_label2 import *
 R={f:cv2.imread(f"f/{f}.png",0)[:,:787] for f in FR};Q0,O0=F.run(FR,R);y,x=np.mgrid[:1080,:787].astype(np.float32);rng=np.random.default_rng(1);t=(42709,42713,42721)

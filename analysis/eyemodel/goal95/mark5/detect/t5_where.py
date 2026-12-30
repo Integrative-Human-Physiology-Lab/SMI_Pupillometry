@@ -1,5 +1,5 @@
 # where must the trident's shadow fall in clip 5? prongs 18, 12(+22), 19(+21); height 2.3 mm at the line top (as K) rising to hb at the tip; lamps near / far / temporal
-import json,sys,numpy as np,cv2;sys.path.insert(0,"detect")
+import json,sys,numpy as np,cv2;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import shadow_engine as SE
 from outline_single import dark
 SE.T_=np.array(SE.G["T"][4]);COL={"near":(80,220,255),"far":(255,200,60),"temporal":(120,255,120)}

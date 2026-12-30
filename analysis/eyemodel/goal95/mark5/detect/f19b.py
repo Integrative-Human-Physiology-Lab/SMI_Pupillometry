@@ -1,5 +1,5 @@
 # carry the frame 19 lashes back to the shadow frames, two ways: (A) the page's lid motion; (B) direct affine search on the lash-network picture from 42627. Score = network response under the lines
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from feat import *
 from scipy.optimize import differential_evolution as DE
 from scipy.ndimage import map_coordinates as mc

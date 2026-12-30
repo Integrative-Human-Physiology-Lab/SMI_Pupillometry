@@ -1,5 +1,5 @@
 # more lashes: line widths, threshold and the share of frames asked for. judged by (1) planted crossing hairs, (2) repeat across the blink against wrong sideways shifts, (3) share of the lash mask covered. chosen on plants + repeat, not on the shadow
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import numpy as np,cv2,pickle,io,contextlib
 from multiprocessing import Pool
 CF=[(sg,lo,mf) for sg in((2.2,),(2.2,3.6),(1.6,2.6,4.)) for lo in(.35,.2) for mf in(.5,.3)]
@@ -21,7 +21,7 @@ def one(a):
         for sd in(10,11):   # new hairs, not the ones used before
             J,Tr=S.plant(I,G,sd);_,s=S.run(J,G,mf);c,p=S.score(s,Tr);c_.append(c);p_.append(p)
         c_=np.concatenate(c_);p_=np.concatenate(p_);A,s=S.run(I,G,mf);res[nm]=dict(G=G,A=A,S=s);out.append((c_.mean(),(c_>=.8).mean(),(p_<.75).mean(),len(s)))
-    fn=f"detect/strands_cfg{ci}.pkl";pickle.dump(res,open(fn,"wb"));src=open("detect/strand_repeat.py").read().replace("detect/strands_video.pkl",fn).replace('cv2.imwrite("nets/strands_repeat.png"',f'cv2.imwrite("nets/strands_repeat_cfg{ci}.png"');b=io.StringIO();g={}
+    fn=f"detect/strands_cfg{ci}.pkl";pickle.dump(res,open(fn,"wb"));src=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/strand_repeat.py").read().replace("detect/strands_video.pkl",fn).replace('cv2.imwrite("nets/strands_repeat.png"',f'cv2.imwrite("nets/strands_repeat_cfg{ci}.png"');b=io.StringIO();g={}
     with contextlib.redirect_stdout(b):exec(src,g)
     s_,b_,_=g["score"](g["M"]);cov=[]
     import strand_trace as ST

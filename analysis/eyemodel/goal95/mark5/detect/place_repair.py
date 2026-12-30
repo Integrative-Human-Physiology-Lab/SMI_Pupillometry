@@ -1,5 +1,5 @@
 # M1. own place of the 42 lashes in EVERY opening from the traced lines. planted first: the fan itself with known moves, neighbours, missing parts, extra lines -> how often does a lash land on its neighbour? then real, one frame left out where possible
-s=open("detect/inside_known.py").read();exec(s[:s.index("def feat(")]);exec(s[s.index("def dens("):s.index("for e in(55625")].replace("[rs(x) for x in FL[i]]","[rs(x) for x in FL[i] if len(x)>=8]").replace("in FL[i]])","in FL[i] if len(x)>=8])"))
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/inside_known.py").read();exec(s[:s.index("def feat(")]);exec(s[s.index("def dens("):s.index("for e in(55625")].replace("[rs(x) for x in FL[i]]","[rs(x) for x in FL[i] if len(x)>=8]").replace("in FL[i]])","in FL[i] if len(x)>=8])"))
 from concurrent.futures import ProcessPoolExecutor
 import sys;ep=np.asarray(D["ep"]);G=[cKDTree(rs(a,1.)) for a in al]
 def tree(Ls):

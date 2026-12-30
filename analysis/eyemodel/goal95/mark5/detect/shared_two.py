@@ -1,6 +1,6 @@
 # two shared numbers together (height gain + sideways / depth / up-down of the eye), chosen on the other lashes; does the second one add anything on the lash left out?
-import sys;sys.path.insert(0,"detect")
-exec(open("detect/shared_motion.py").read().split("base={k")[0])
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
+exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/shared_motion.py").read().split("base={k")[0])
 import gpu_means as GM
 g1=np.arange(-.2,.61,.1);J={"x":np.arange(-1.2,1.21,.3),"y":np.arange(-1.2,1.21,.3),"depth":np.arange(-3,3.01,.75)};PF0=PF.clone()
 def two(k,a,m,b):   # eye moved by b on axis m, lash tips a mm per 100 px

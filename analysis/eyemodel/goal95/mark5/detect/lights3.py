@@ -1,5 +1,5 @@
 # lights2.py with the left clump as tracked by missing.py / follow_left.py and without the line right of 19: Lash 5, two lashes left of K, and the split stripe as two branches. Shadow s1a and s1b share the upper part.
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import lights as Q
 from lights import *
 L5=json.load(open("detect/lash5.json"))

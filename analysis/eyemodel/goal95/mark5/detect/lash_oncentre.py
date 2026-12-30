@@ -1,5 +1,5 @@
 # do the placed lashes sit on the dark hairs? darkness across each lash, sideways -12..12 px, in every frame; own best offset per lash per frame
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import pickle,numpy as np,cv2
 from scipy.ndimage import map_coordinates
 D=pickle.load(open("detect/strand_all.pkl","rb"));OUT=D["OUT"];C=D["C"];H=[h for h in sorted(OUT) if OUT[h]["corr"]>=.7];of=np.arange(-12,12.1,.5);P=np.zeros((len(H),len(C),len(of)))

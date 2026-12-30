@@ -1,5 +1,5 @@
 # shadow layer learnt in clip A, used in clip B: one offset (dx,dy) + small stretch found on B's first third of frames, scored on the rest (5-frame gap). Control: mirrored layer, layer turned upside down
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from twolayer3 import *
 BG[2]=(1,1);BG[3]=(1,1);O0.update({})
 def cc(D,K,S,M,ix,o):

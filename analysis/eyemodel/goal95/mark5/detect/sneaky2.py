@@ -1,4 +1,4 @@
-import sys,json;sys.path[:0]=["detect","."]
+import sys,json;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import numpy as np,cv2
 o=json.load(open("live.json"));print(o["frame"]-42699,o["shows"],o["view"],o.get("mouse"));V=o["shows"][0] if o["shows"] else "lashnet";f=42707;I=[]
 for g in(f-2,f-1,f,f+1,f+2,f+4,f+9,f+14):

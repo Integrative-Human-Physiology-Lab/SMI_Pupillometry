@@ -1,5 +1,5 @@
 # place the 3D clump (shape fixed from joint3d) in frames 12..18: only 6 numbers per frame, searched on lash network + curve network. Controls: the clump flipped left-right, same search. Agreement between starts = is the answer unique?
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from joint3d import *
 from feat import im
 import cv2

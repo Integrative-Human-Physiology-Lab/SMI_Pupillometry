@@ -1,5 +1,5 @@
 # (1) fine tune within a small range round Valentin's saved setting (frame 22); (2) can another lamp throw the SAME shadow? sliders free, distance to his shadow in px
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from k5_band import *
 H=np.array([2.4,6,-1.2,.4,-1.]);f=42721;P0=[q for q in th(f,H,"near")]
 def sc2(g,k,lamp,dx=0):

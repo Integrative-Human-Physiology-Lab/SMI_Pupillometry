@@ -1,5 +1,5 @@
 # Do the dark stripes on the white move with the lashes or stay on the eye? Masked patch matching between frames, no light or height model.
-import sys,warnings;sys.path.insert(0,"detect");warnings.filterwarnings("ignore")
+import sys,warnings;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect");warnings.filterwarnings("ignore")
 from shadow2 import *
 FR=[str(f) for f in range(42612,42627)]
 for f in FR:

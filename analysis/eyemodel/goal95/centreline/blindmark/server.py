@@ -2,9 +2,13 @@
 import json,os,time,threading,mimetypes
 from http.server import ThreadingHTTPServer,BaseHTTPRequestHandler
 import sys
-M5=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','mark5');sys.path.insert(0,M5);H0=os.getcwd();os.chdir(M5);import views;os.chdir(H0)
+import os,sys;sys.path.insert(0,os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))));import lashdata as LD
+M5=LD.MARK5;sys.path.insert(0,LD.CODE+'mark5');H0=os.getcwd();os.chdir(M5);import views;os.chdir(H0)
 views.LIST=[q for q in views.LIST if q[0] in('raw','local','log','flat')];views.KEYS={q[0] for q in views.LIST}   # plain picture changes only, no lines or nets
-HERE=os.path.dirname(os.path.abspath(__file__));D=os.environ.get('BLIND_DIR',HERE);PORT=int(os.environ.get('BLIND_PORT','8771'));LK=threading.Lock();HOSTS={f"127.0.0.1:{PORT}",f"localhost:{PORT}"}
+HERE=os.path.dirname(os.path.abspath(__file__));D=os.environ.get('BLIND_DIR',LD.DATA+'centreline/blindmark');PD=LD.DATA+'centreline/blindmark';PORT=int(os.environ.get('BLIND_PORT','8771'));LK=threading.Lock();HOSTS={f"127.0.0.1:{PORT}",f"localhost:{PORT}"}
+import re
+def page():      # page code from the repo, measured data and marks written into it from the data folder
+    s=open(os.path.join(HERE,"page.html"),"rb").read();return re.sub(rb"/\*@data:(\w+)\*/",lambda m:open(os.path.join(PD,"page_data",m.group(1).decode()+".txt"),"rb").read(),s)
 def rd(n,d):
     try:return json.load(open(os.path.join(D,n),encoding="utf8"))
     except FileNotFoundError:return d
@@ -24,7 +28,7 @@ class H(BaseHTTPRequestHandler):
     def do_GET(s):
         if not s.ok():return
         p=s.path.split("?")[0]
-        if p=="/":return s.out(open(os.path.join(HERE,"page.html"),"rb").read(),"text/html; charset=utf-8")
+        if p=="/":return s.out(page(),"text/html; charset=utf-8")
         if p=="/marks":
             with LK:return s.out(json.dumps(rd("marks.json",{})).encode())
         if p=="/chat":

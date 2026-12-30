@@ -1,5 +1,5 @@
 # joint slide test: the same shift for all clips. Also: every height profile, so we see whether the lashes themselves prefer the profile the shadows chose
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from caster_slope import *
 R_=range(-48,49,4)
 def grid(a):

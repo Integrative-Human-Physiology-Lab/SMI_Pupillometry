@@ -1,4 +1,4 @@
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from shadow_engine import *
 ref=json.load(open("detect/k1_ablate.json"))["42615"]["o"]["as you set it"];o=lines("42615",0,None,HK,HT,lamp(9));a=np.array([z for z in ref[0] if z]);print("engine against the page, px:",round(float(np.abs(o[0][:len(a)]-a).max()),2) if len(o[0])>=len(a) else (len(o[0]),len(a)))
 for n,F in(("5-11",A_),("13-17",B_),("29-41",C_)):print(n,"K his heights %.3f"%score(F,0,None,L=lamp(9)),"T his heights %.3f"%score(F,None,0,L=lamp(18)),"both %.3f"%score(F,0,0,L=lamp(9)))

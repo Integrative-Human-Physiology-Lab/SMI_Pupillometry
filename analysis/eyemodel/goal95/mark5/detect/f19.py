@@ -1,5 +1,5 @@
 # lines from the lash network in clip 2 frame 19 (42627): thin the ridges, cut at junctions, join pieces that continue straight
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from feat import *
 from skimage.morphology import skeletonize
 from scipy.ndimage import convolve,map_coordinates

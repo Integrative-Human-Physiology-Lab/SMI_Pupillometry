@@ -1,5 +1,5 @@
 # which K / T lashes does the merge rule join, over all clip 2 frames; three link measures
-import sys,json;sys.path[:0]=["detect","."]
+import sys,json;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import numpy as np,clumps as C
 H=json.load(open("detect/hairs.json"));N="ABCDEF";R={}
 def meas(p,q):

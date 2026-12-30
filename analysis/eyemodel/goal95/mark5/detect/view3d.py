@@ -1,6 +1,6 @@
 # 3D view of the lash-following clump fit in the rig geometry (camera, lamps, ball 12.8): real picture draped on eye and lid, clumps at fitted heights, shadows of both lamps, light rays, 4 solutions, shadow removal. solution s = fit s of 4, each without 2 lid heights
-import sys,os,base64,json;sys.path.insert(0,"detect");os.environ["ROOT"]="1";sys.argv=["x","8","32","150"]
-s=open("detect/clump_opt_root.py").read();exec(s[:s.index("t=time.time();r=fit(")])
+import sys,os,base64,json;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect");os.environ["ROOT"]="1";sys.argv=["x","8","32","150"]
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/clump_opt_root.py").read();exec(s[:s.index("t=time.time();r=fit(")])
 LB,G,r=pickle.load(open("detect/clump_opt_8root.pkl","rb"));PAR=[T(p)[None] for p in r[3]];DA=setup(0,0);AXS=np.stack([-E.RT,E.UP,-E.FW]).astype(np.float32);tv=lambda X:np.asarray(X.detach().cpu().numpy()@AXS.T,np.float32)
 b64=lambda a:base64.b64encode(np.ascontiguousarray(a).tobytes()).decode();OUT=[];st=4;gy,gx=np.mgrid[0:1080:st,0:787:st];hh_,ww_=gy.shape;rng=np.random.default_rng(0)
 for i in use:

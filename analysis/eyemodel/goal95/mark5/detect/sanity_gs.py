@@ -1,5 +1,5 @@
 # the global search on three planted answers. PASS = in-fit score at least 95 % of the true answer's in all three
-exec(open("detect/gsearch.py").read())
+exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/gsearch.py").read())
 t=time.time();DI=dic(D14);print("grid cast: %d patterns, %.0f s, GPU %d MB"%(G14*K,time.time()-t,torch.cuda.max_memory_allocated()//2**20),flush=True);DW={d:setup(d,0) for d in(-70,-30,30,70)};DWI={d:dic(DW[d]) for d in DW}
 for pl in range(3):
     rng.manual_seed(100+pl);PA=rnd(G14)

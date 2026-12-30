@@ -1,5 +1,5 @@
 # why does the stiff clip-5 fit miss by 8-9 px? error per frame, for lid motions of growing freedom; and what a flat (2D) motion of the tracked lines leaves over
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import io,contextlib
 with contextlib.redirect_stdout(io.StringIO()):import kt5_3d as M
 from kt5 import *

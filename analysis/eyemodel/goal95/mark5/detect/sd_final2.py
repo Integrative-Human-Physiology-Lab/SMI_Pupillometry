@@ -1,5 +1,5 @@
 # sd_final with the lash detections we already have: lash network (EyelashNet) + curve network (UCS) + traced lashes where stored, then the old rule (very dark) for thick clumps
-import sys,os;sys.path[:0]=["detect","."]
+import sys,os;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import sd_final as F
 from sd_label2 import *
 GID={};OLD=F.parts;TRACED=True

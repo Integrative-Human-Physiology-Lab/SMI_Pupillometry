@@ -1,5 +1,5 @@
 # Line up a block of frames on the K strands + trident (similarity from measured lash motion, then refined on the picture), average, and look.
-import sys;sys.path[:0]=["detect","toolbox"]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/toolbox"]
 from all_frames import *
 def warp_to(ref,f,box):
     M=cv2.estimateAffinePartial2D(np.vstack([rs(q,12) for q in car[ref]]).astype(np.float32),np.vstack([rs(q,12) for q in car[f]]).astype(np.float32),method=cv2.LMEDS)[0].astype(np.float32)

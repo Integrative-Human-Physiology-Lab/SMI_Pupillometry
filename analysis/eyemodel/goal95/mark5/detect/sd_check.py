@@ -1,5 +1,5 @@
 # checks of sd_v2: (1) false alarms on frames with the lid clearly higher that were not used for the lit level; (2) is a stripe in the picture itself or only in the lit level? (3) does it move with the lid (shadow) or not (mark on the eye / lit level)?
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from sd_v2 import *
 L,m,c=lit2(42700,42739);used=set(c.tolist());op=np.nanmax(OP[42700:42739]);r=np.random.default_rng(5)
 ys,xs=slice(158,195),slice(225+int(330/4),225+int(620/4))      # quarter px: white below the lashes, crop x 330-620, y 632-780

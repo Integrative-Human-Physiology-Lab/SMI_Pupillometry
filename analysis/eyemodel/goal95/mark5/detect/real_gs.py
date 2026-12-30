@@ -1,5 +1,5 @@
 # the repaired search on the REAL eye, next to planted cases, all 14 wrong places, and the two suspects
-exec(open("detect/gsearch.py").read())
+exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/gsearch.py").read())
 import pickle,os
 WP=[(d,0) for d in(-110,-90,-70,-50,-30,30,50,70,90,110)]+[(q,1) for q in(-60,-20,20,60)]
 D={(0,0):D14};D.update({w:setup(*w) for w in WP});rng.manual_seed(101)

@@ -1,5 +1,5 @@
 # frame 1: full-length upper lashes. Each line is grown at its lower end along the dark ridge until the ridge ends; then settled on the dark centre
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from chain1 import *
 f=42609;a=cv2.GaussianBlur(np.log(np.minimum(im(f),170).astype(np.float32)+8),(0,0),1.6);N=cv2.imread(f"v/lashnet/{f}.png",0).astype(np.float32)/255;N=cv2.GaussianBlur(N,(0,0),1.2)
 def con(p,t,w=8):

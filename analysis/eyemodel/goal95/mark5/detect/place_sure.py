@@ -1,5 +1,5 @@
 # chosen setting (.02). real: only the surer lashes; same lashes flat; and the SAME places tried in ANOTHER opening (if a place is just the general better shape, it helps there too = model error, not a move of this blink)
-s=open("detect/place_joint.py").read();exec(s[:s.index('if __name__=="__main__":')])
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/place_joint.py").read();exec(s[:s.index('if __name__=="__main__":')])
 f0=int(np.flatnonzero((SI==0)&(LO==0)&(np.abs([p[0] for p in par])<1e-9))[0])
 def one(e):
     F=np.nonzero(ep==e)[0]

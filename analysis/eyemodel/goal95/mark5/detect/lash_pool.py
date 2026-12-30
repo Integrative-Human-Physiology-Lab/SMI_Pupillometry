@@ -1,6 +1,6 @@
 # Meta 9.2 in our terms: line points of every single frame -> common lash coordinates; within an opening one vote; strong points pull weak ones in ACROSS the hair (mean shift, similar direction only); then votes and the jump tracer. compared with the plain votes on the SAME yardsticks. bandwidths tried: 0 (plain), .7, 1, 1.5 px
 import pickle,time
-s=open("detect/lash_jump.py").read();s=s[:s.index("TA=trace(VA)")];exec(s)
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/lash_jump.py").read();s=s[:s.index("TA=trace(VA)")];exec(s)
 from scipy.spatial import cKDTree
 from concurrent.futures import ProcessPoolExecutor
 def pts(eps,shift=None):   # points: x,y,angle of the line (not of its normal), weight = share of the opening's frames

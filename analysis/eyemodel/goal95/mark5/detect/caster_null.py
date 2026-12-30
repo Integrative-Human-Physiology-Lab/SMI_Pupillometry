@@ -1,5 +1,5 @@
 # is the lash match made by the masks? same pipeline (near lamp, profile fixed) with: noise pictures / other frames' dark pattern / scrambled lid moves, same masks
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from caster_slope import *
 SH=(-4,0,4)
 def go(a):

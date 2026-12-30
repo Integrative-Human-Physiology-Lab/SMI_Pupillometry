@@ -1,6 +1,6 @@
 # Valentin's cloud (#160): the WHOLE lash mask with its holes, moved / stretched / sheared / softened by one rule for all lid heights, against shadows A, B, C. no lash-to-shadow pairs. one lid height left out each time.
 # controls through the same search: mirrored mask, mask slid far, masks of the wrong lid height. planted cloud in real texture first.
-import sys,os,pickle;sys.path[:0]=["detect","."];os.environ["AREA"]="3"
+import sys,os,pickle;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))];os.environ["AREA"]="3"
 import lid_means_fit as L,numpy as np,cv2,torch,torch.nn.functional as F
 sys.path.append("C:/Users/sider/Documents/GitHub/SMI_Pupillometry/analysis/eyemodel/montecarlo_v2")
 try:

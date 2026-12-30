@@ -1,10 +1,10 @@
 # repair of the value in lash_decoy.py: darkness of every line solved jointly per frame (least squares, never negative), then value = extra error near the line when it alone is taken out and all others are solved again
-import sys,pickle;sys.path.insert(0,"detect")
-exec(open("detect/strand_em.py").read().split("D=pickle.load")[0])
+import sys,pickle;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
+exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/strand_em.py").read().split("D=pickle.load")[0])
 import numpy as np,cv2
 from scipy.optimize import nnls
 from concurrent.futures import ProcessPoolExecutor
-src=open("detect/lash_decoy.py").read();R=8;gy,gx=np.mgrid[-R:R+1,-R:R+1];exec(src[src.index("def spl("):src.index("for i in range(0,60,6)")])
+src=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/lash_decoy.py").read();R=8;gy,gx=np.mgrid[-R:R+1,-R:R+1];exec(src[src.index("def spl("):src.index("for i in range(0,60,6)")])
 def job(a):
     h,X,ini2=a;Y=prep(cv2.imread(("fresh2/" if h>=56000 else "fresh/")+f"{h}.png",0));Y=Y.cpu().numpy() if hasattr(Y,"cpu") else np.asarray(Y);L_=[spl(np.asarray(x),ini2["dp"][k],ini2["sg"][k],Y.shape) for k,x in enumerate(X)];ms=[]
     for x in X:m=np.zeros(Y.shape,np.uint8);cv2.polylines(m,[np.asarray(x).round().astype(np.int32)],False,1,9);ms.append(m>0)

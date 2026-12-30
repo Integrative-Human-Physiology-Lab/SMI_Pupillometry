@@ -1,7 +1,7 @@
 # NO LASHES, NO LAMP: do the dark streaks stay with the EYE (vessels, skin of the white) or travel with the LID (shadows)? free pictures, same targets, masks, folds and score as clump_light.py.
 # Y_i(x,y) = E(x,y) + sum_s M_s(x, y - s * lid_i(x)); every picture is free (with a ridge), learnt on 6 lid heights, scored on the 2 left out
 import sys,re
-src=open("detect/clump_light.py").read();sys.argv=["x","8","1","1"];exec(src[:src.index("def setup")]+src[src.index("MKS=torch.stack"):src.index("def model(")])
+src=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/clump_light.py").read();sys.argv=["x","8","1","1"];exec(src[:src.index("def setup")]+src[src.index("MKS=torch.stack"):src.index("def model(")])
 LIDS=torch.stack([T(np.interp(np.arange(WW)*4,np.arange(787),L.lid[i]))/4 for i in use]);LIDS=LIDS-LIDS.mean(0);print("lid heights at the middle, px:",(LIDS[:,WW//2]*4).cpu().numpy().round(0),"| mask px",[int(m.sum()) for m in MKS],"| target norm",[round(float((Yf[i]**2).sum()),2) for i in use])
 yy,xx_=torch.meshgrid(torch.arange(HH,device=dv).float(),torch.arange(WW,device=dv).float(),indexing="ij");PAD=60
 def warp(M,i,s):   # M on a taller canvas, value at (x, y - s*lid_i(x))

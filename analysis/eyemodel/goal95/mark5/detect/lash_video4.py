@@ -1,5 +1,5 @@
 # new pieces (lash_pieces.pkl, 99 % threshold), only those found by BOTH halves of the openings on their own. grey = the 42
-s=open("detect/lash_video3.py").read()
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/lash_video3.py").read()
 i=s.index("A=cKDTree(");j=s.index("D0=pickle.load(")
 s=s[:i]+'''Q=pickle.load(open("detect/lash_pieces.pkl","rb"));A=cKDTree(np.concatenate([rs(a) for a in al]));keep=[];hf=[Q["half 1",.99],Q["half 2",.99]];one=0
 for a_,b_ in((0,1),(1,0)):

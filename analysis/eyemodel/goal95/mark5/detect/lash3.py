@@ -1,5 +1,5 @@
 # lash mask v3: Lash network + Curve network, each averaged over the neighbour frames after following the lashes (page's own tracking field), + traced lashes, + all K / T versions (clip 2), + very dark clumps on the white; loose pieces that hang on no lash are dropped
-import sys,json,os;sys.path[:0]=["detect","."]
+import sys,json,os;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import numpy as np,cv2,views as V
 from sd_final import P_
 from sd_label2 import lines

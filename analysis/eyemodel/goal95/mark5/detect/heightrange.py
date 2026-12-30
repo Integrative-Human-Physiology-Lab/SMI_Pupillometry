@@ -1,5 +1,5 @@
 # geometry only: streak spot + light + lash height -> where the lash point is seen, and how fast its shadow moves against the lid. Kept: lash point seen on the detected lash band of that frame, speed inside the measured range
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from layer import *
 import layer
 def rx(P,a,C):a=np.radians(a);q=P-C;c,s=np.cos(a),np.sin(a);return np.stack([q[:,0],c*q[:,1]-s*q[:,2],s*q[:,1]+c*q[:,2]],-1)+C

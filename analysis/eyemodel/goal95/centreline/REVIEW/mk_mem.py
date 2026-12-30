@@ -1,6 +1,6 @@
 # adds idcard/rt3.py (Kalman + lash memory) in front of the other versions; label a=b/c: unsure which old lash it is
 import sys,json,pickle
-sys.path.insert(0,"D:/Komisaruk_Lab/Iris Study/LASH_MATCH/goal95/idcard")
+sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))+"/idcard")
 import rt,lash_strip as S
 P="D:/Komisaruk_Lab/Iris Study/LASH_MATCH/goal95/centreline/review/";D=json.load(open(P+"data.json"));B=pickle.load(open(S.K.OUT+"rt3.pkl","rb"));N="Kalman with lash memory";r1=lambda q:[[round(float(x)+.5,1),round(float(y)+.5,1)] for x,y in q];V={};L={};G={}
 for c in B:

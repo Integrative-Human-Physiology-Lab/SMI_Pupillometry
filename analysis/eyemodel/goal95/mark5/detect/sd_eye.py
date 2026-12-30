@@ -1,5 +1,5 @@
 # shadow detector, the other half of rule 2: marks that belong to the EYE. Open-lid frames in many gaze directions, each divided by the lit level and turned back to the gaze of the target frame on the 12 mm sphere of the rig; what stays = mark on the eye, not a shadow.
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from sd_v2 import *
 import shadow_engine as SE
 C=np.array(SE.G["T"][4]);pos,fw,rt,uu,F,W,H=SE.pos,SE.fwd,SE.rt,SE.up_,SE.F_,SE.W_,SE.H_

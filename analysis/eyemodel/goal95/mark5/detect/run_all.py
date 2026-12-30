@@ -1,5 +1,5 @@
 # one command for a clip: lash lines -> 3D heights (range) -> shadow test -> picture.  detect/run_all.py CLIP   (clip needs lines in lines.json: automatic or drawn in the page)
-import sys,subprocess,os,pickle;sys.path.insert(0,"detect")
+import sys,subprocess,os,pickle;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 c=int(sys.argv[1]);py=sys.executable
 if not os.path.exists("detect/fan_data.pkl") or "fresh" in sys.argv:subprocess.run([py,"-W","ignore","detect/fan_data.py"],check=True)
 if c-1 not in pickle.load(open("detect/fan_data.pkl","rb")):sys.exit("clip %d has no lash lines yet: draw or detect some in the page first"%c)

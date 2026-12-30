@@ -1,4 +1,4 @@
-import sys,time;sys.path[:0]=["toolbox"]
+import sys,time;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/toolbox"]
 from sandbox import *
 quick="quick" in sys.argv;TR=[31,34,37] ;TE=[32,33,35,36,38,39] if not quick else [35];Ftr=[frame(n) for n in TR];Fte=[frame(n) for n in TE];out=[];t0=time.time()
 flat=[]

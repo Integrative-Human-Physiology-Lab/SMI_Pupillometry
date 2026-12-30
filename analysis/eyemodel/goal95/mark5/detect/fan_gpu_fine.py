@@ -1,5 +1,5 @@
 # clip 1: which solutions, which lashes carry the gain, and how sharp is the peak in height and lamp place? + which half of the frames
-import sys,os,time;sys.path.insert(0,"detect")
+import sys,os,time;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import fan_gpu as G,numpy as np,torch;E,FS,LN=G.E,G.FS,G.LN;c=int(os.environ.get("CLIPS","1"))-1;z=G.setup(c);f=G.Fast(z);LP=[FS.LAMPS[l] for l in LN];K=len(z.tracked);g=lambda S:f.gain(S);r=lambda v:"%+.1f %s"%(v.mean(),v.round(1))
 Ss=[f.draw(f.world(X),LP) for X in z.tracked];print("fit cost",[round(s[0],4) for s in z.sol]);[print("solution",i+1,"alone",r(g(S))) for i,S in enumerate(Ss)];print("mean of all",r(g(sum(Ss)/K)))
 A,B=z.tracked[0],z.tracked

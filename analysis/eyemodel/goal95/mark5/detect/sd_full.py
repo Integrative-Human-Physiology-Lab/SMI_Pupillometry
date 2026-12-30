@@ -1,7 +1,7 @@
 # iris shadows at FULL resolution: light left as angle x distance from the pupil edge; planted sector shadows, share of bad edge points caught; real shadows: how far they reach
 import numpy as np,cv2,warnings;warnings.filterwarnings("ignore")
 from scipy.ndimage import map_coordinates as mc
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from sd_iris import P,OP
 z=np.load("detect/sd_full.npz");I=z["I"];IX={int(k):i for i,k in enumerate(z["K"])};x0,y0=int(z["x0"]),int(z["y0"]);im=lambda f:I[IX[f]].astype(np.float32);RL=392.
 A=np.radians(np.arange(5,176,2));YY,XX=np.mgrid[:800,:800].astype(np.float32)

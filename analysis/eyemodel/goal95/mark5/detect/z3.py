@@ -1,4 +1,4 @@
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from feat import *
 f=42611;X=(400,540,787,830);z=3.6;C=[[p for p in v] for v in json.load(open('detect/f2c.json'))[str(f)].values()];ID=list(json.load(open('detect/f2c.json'))[str(f)])
 a=cv2.cvtColor(cv2.createCLAHE(4,(8,8)).apply(np.minimum(im(f),170)),8);n=cv2.cvtColor(np.clip(255*(cv2.imread(f"v/lashnet/{f}.png",0)/255.)**.5,0,255).astype(np.uint8),8);R=[]

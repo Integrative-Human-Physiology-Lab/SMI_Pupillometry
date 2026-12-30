@@ -1,5 +1,5 @@
 # scores for the possibilities before the blink with the full model's renderer: fit on frames 7, 9, 11, test on 8, 10. Height over the eye held near Valentin's hand-tuned values (T 1.8-4.2 mm, K 1.8-4.2 mm), free by about 1 mm.
-import sys;sys.path[:0]=["toolbox","detect"]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/toolbox",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect"]
 import sandbox as SB
 from sandbox import *
 P=json.load(open(sys.argv[1] if len(sys.argv)>1 else "detect/poss_before.json"));X0,Y0,W,H=490,520,250,216;view=R.View(sc.cam,X0+OFF,Y0,W,H,3);NP=44;u=torch.linspace(0,1,NP,device=dev);kn=torch.stack([(1-2*u).clamp(min=0),1-(2*u-1).abs(),(2*u-1).clamp(min=0)])

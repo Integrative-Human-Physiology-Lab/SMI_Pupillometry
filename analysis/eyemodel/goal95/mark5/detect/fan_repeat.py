@@ -1,5 +1,5 @@
 # do the tip heights of fan_eye repeat? two separate frame sets (alternating blocks of 5, all frames), and with the eyeball centre moved 1 mm
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import pickle,numpy as np;from multiprocessing import Pool
 import fan_eye as E
 def one(a):

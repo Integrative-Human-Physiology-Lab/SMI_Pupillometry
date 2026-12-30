@@ -1,5 +1,5 @@
 # straighten the picture along the predicted shadow of single lashes: frame x sideways offset. a true shadow = a dark line staying at 0 while the lash and the lid-glued pattern drift
-import sys,os,pickle;sys.path.insert(0,"detect")
+import sys,os,pickle;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import fan_gpu as G,numpy as np,torch,cv2;E,FS,PS=G.E,G.FS,G.PS;c=0;z=G.setup(c);f=G.Fast(z);X=z.tracked[1];Y=f.world(X);n=z.n;ey=G.geye();L=torch.as_tensor(FS.LAMPS["near"],dtype=torch.float32,device="cuda");off=np.arange(-24,24.1,1.);out={}
 def strip(M,ok,q,o=off):   # M half-res
     d=np.gradient(q,axis=0);t=np.c_[-d[:,1],d[:,0]]/np.maximum(np.hypot(*d.T),1e-6)[:,None];t*=np.sign(t[:,:1]+1e-9);p=(q[:,None]+t[:,None]*o[None,:,None])/2;s=lambda A:cv2.remap(A.astype(np.float32),p[...,0].astype(np.float32),p[...,1].astype(np.float32),1,borderValue=0);w=s(ok.astype(np.float32))>.99;return s(M),w

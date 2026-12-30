@@ -1,5 +1,5 @@
 # project the fixed 3D clump (shape from frames 1-11 + 40, never saw 19) into frame 19: only the lid moves (turn + penalised slide). Every order-preserving match; left-out lash predicted.
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import io,contextlib,itertools
 with contextlib.redirect_stdout(io.StringIO()):
     from joint3d2 import *

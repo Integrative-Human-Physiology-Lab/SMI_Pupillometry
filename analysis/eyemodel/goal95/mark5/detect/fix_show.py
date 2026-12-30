@@ -1,4 +1,4 @@
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from real_fix import *
 L=json.load(open("../../lashview/lines_with_tracked.json"));D=pickle.load(open(T+"real_fix.pkl","rb"));K=22;nm=L["names"];col={"known":(255,190,90),"new":(60,235,255),"two":(40,140,255),"open":(168,168,168)}
 C=[np.mean([np.mean([((D[t][f][k]-G[f][k])*nrm(G[f][k])).sum(1) for f in good[::12]],0) for t in(0,1)],0) for k in range(K)]

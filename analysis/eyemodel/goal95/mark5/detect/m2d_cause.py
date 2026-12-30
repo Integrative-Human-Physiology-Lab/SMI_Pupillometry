@@ -1,6 +1,6 @@
 # M2d. does the drift inside an opening have a cause shared by the lashes (3D parallax: each lash its own sensitivity k, one or two common drivers per time window), or follow lid height, or is it free per lash?
 # places per window (~4 frames) minus the opening's mean. k learned on the other openings; driver of the held opening from the other lashes; held lash predicted. against "no drift" and swapped k. planted first
-s=open("detect/m2b_direct.py").read();exec(s.split('\nif __name__=="__main__":')[0])
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/m2b_direct.py").read();exec(s.split('\nif __name__=="__main__":')[0])
 def job4(e):
     AF=affs();O=pickle.load(open("detect/strand_all.pkl","rb"))["OUT"];T=dens(np.nonzero(ep==e)[0]);Uc,_=cost(T,.012);z,m=solve(Uc,.02,.4);Yj=[list(moves(al[i]))[z[i]][1] for i in range(N)];st=strips(e,Yj,AF);fr=[int(f) for f in H[ep==e] if int(f) in AF];n=len(st);W=np.array_split(np.arange(n),max(2,round(n/4)));P=np.zeros((len(W),N));Q=P.copy()
     for w,k in enumerate(W):

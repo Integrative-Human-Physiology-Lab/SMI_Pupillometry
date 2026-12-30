@@ -1,5 +1,5 @@
 # shadow detector, rule 1: edge width (how many px the brightness needs to fall) and darkness, on the traced lashes of the page against the moving dark that is far from every traced lash
-import sys,json,os;sys.path.insert(0,"detect")
+import sys,json,os;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from sd_move2 import *
 def soft(g,w=19):
     m=cv2.medianBlur(g.astype(np.uint8),5).astype(np.float32);s=cv2.GaussianBlur(m,(0,0),1.2);l=np.log(np.maximum(s,6));gx,gy=cv2.Sobel(l,5,1,0,ksize=3)/8,cv2.Sobel(l,5,0,1,ksize=3)/8;G1=cv2.dilate(np.hypot(gx,gy),np.ones((w,w)));e=cv2.getStructuringElement(2,(w,w));dep=cv2.dilate(l,e)-cv2.erode(l,e);return dep/np.maximum(G1,1e-3),dep

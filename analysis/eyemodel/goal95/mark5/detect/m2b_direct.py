@@ -1,5 +1,5 @@
 # M2b. place of a lash straight from the video: strip along the lash (offsets -8..8, .25 px) from every frame of the opening in common coordinates, background taken out, averaged; best line (offset + tilt) within 2.5 px of the joint place, below 1 px. planted lines (3, 5, 8 grey, with frame jitter .35 px) in the same real strips at free spots. halves of an opening compared
-s=open("detect/m2_error.py").read();exec(s.split('\nif __name__=="__main__":')[0])
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/m2_error.py").read();exec(s.split('\nif __name__=="__main__":')[0])
 import cv2,os
 from scipy.ndimage import map_coordinates as mc,gaussian_filter1d as g1
 QF=np.arange(-8,8.01,.25);SH=np.arange(-2.5,2.51,.1);TI=np.arange(-1.5,1.51,.25)

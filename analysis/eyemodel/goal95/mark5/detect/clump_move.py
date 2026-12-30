@@ -1,7 +1,8 @@
 """idea 190 (Valentin): clumps = what moves together in the low lid part of a blink. points tracked at full resolution; the movement of the whole lid (one affine map per frame) is taken out, then motion_split.py's rule groups points whose separation stays constant.
 check: pairs of points in one clump of blink A, laid on blink B: are they in one clump there too? control: the same pairs moved sideways 30-60 px. pairs compared at equal distance."""
 import sys,numpy as np,cv2,pickle
-sys.path.insert(0,"../../blend")
+import os,sys;sys.path.insert(0,os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))));import lashdata as LD
+sys.path.insert(0,LD.CODE+"blend")
 from scipy.spatial import cKDTree
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components

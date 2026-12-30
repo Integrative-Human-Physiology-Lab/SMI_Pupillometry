@@ -1,5 +1,5 @@
 # planted shadows below the clump in clip 5 (start behind the clump, slide with the lid, fade along their length); score = share of the planted area below the lashes that comes out blue, minus what was blue there before
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from sd_label2 import *
 Q0,O0=full(G,LID,FR);y,x=np.mgrid[:1080,:787].astype(np.float32);t=(42709,42713,42721);rng=np.random.default_rng(0)
 for a in(.05,.08,.12):

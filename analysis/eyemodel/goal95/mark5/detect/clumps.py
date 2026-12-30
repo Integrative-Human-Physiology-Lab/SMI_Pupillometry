@@ -1,5 +1,5 @@
 # clump detector (#134): lashes (upper ends) of lash_all whose lines merge on the way down or end close together. A link must also show up in the neighbour frames (vote), so a single wrong crossing does not glue two clumps.
-import sys,json;sys.path[:0]=["detect","."]
+import sys,json;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import numpy as np,cv2
 import lash_all as L
 C_={};VN=[0]

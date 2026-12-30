@@ -1,5 +1,5 @@
 # averages per lid height, all fresh frames, iris (from each frame's pupil) cut out frame by frame; two versions: before and after the 56000 mark, for testing on separate times. several cores
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import cv2,numpy as np,pickle;from collections import defaultdict;from multiprocessing import Pool
 ZP=np.load("../../../fullrec/frames.npz",allow_pickle=True)["pupil_full"]
 def one(a):

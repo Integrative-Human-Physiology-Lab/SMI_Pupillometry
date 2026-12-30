@@ -1,5 +1,5 @@
 # is the right trident lash longer than traced? frames lined up on the lash's own lower end (not on the eye), wide crop; follow the dark line past the traced end, even and odd frames apart
-import sys,json;sys.path[:0]=["detect","."]
+import sys,json;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import numpy as np,cv2
 T5=json.load(open("detect/trident5.json"));FR=list(range(42713,42724));rd=lambda f:cv2.imread(f"f/{f}.png",0).astype(np.float32);u=lambda v:v/np.hypot(*v)
 print("crop size",rd(42718).shape)

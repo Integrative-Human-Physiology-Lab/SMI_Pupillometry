@@ -1,5 +1,5 @@
 # which known lashes does the per-stretch lash set miss, and which step loses them: evidence, line limits, or the odd-frame check
-import sys,json,re;sys.path[:0]=["detect","."]
+import sys,json,re;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import numpy as np,cv2,clipset as Q,lash_all as L,inspect
 from sd_label2 import lines,FR
 H2=json.load(open("detect/hairs.json"));src=inspect.getsource(L.pieces);assert ".14,.32" in src

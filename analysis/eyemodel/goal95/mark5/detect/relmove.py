@@ -1,5 +1,5 @@
 # idea 146: how does each piece of lash drift against its neighbours while the lid moves? drift per 100 px of lid movement, measured on two separate sets of frames (alternating blocks of 4); smooth part (whole fringe turning) taken off; what is left between neighbours = depth / tilt / separate hairs
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from newtest import *
 import newtest as NTT
 def go(name):

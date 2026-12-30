@@ -1,5 +1,5 @@
 # the 3D clump from the lid turn (no shadow used) -> scan the light direction. Score = darkness of the eye under the predicted shadow lines minus beside them, on clean eye only. Pick on frames 5,6; test on 7..11. Controls: clump mirrored left-right, and heights shuffled among lashes
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import io,contextlib
 with contextlib.redirect_stdout(io.StringIO()):
     from rigid2 import *

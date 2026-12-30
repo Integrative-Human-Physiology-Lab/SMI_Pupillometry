@@ -1,5 +1,5 @@
 # WhiskEras "stitching II": a strand that does not reach the lid gets the upper part of the strand it grows out of; BOTH then own the shared part. numbers from their paper/code (cone 20 deg, angle 20 deg, 50 px), scaled choices below tested on planted pairs with a shared root
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import numpy as np,cv2,pickle
 from multiprocessing import Pool
 import strand_trace as S
@@ -11,7 +11,7 @@ def rid(I,sg=None,lo=None,W=(1.6,2.6,4.)):
     return P,d,s
 S.ridges=rid
 # plants + 6 pairs with a shared root
-src=open("detect/strand_trace.py").read();a=src.index("def plant(");b=src.index("def score(",a);assert "    out=[];TRUE.clear()" in src[a:b];src=src[a:b].replace("    out=[];TRUE.clear()","""    KIND[:]=[0]*len(hair)
+src=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/strand_trace.py").read();a=src.index("def plant(");b=src.index("def score(",a);assert "    out=[];TRUE.clear()" in src[a:b];src=src[a:b].replace("    out=[];TRUE.clear()","""    KIND[:]=[0]*len(hair)
     for x in r.permutation(np.linspace(290,660,6))+r.uniform(-8,8,6):
         L_=r.uniform(90,150);an=np.interp(x,[260,680],[.0,.8]);f_=r.uniform(.25,.5);sp=np.radians(r.uniform(9,20));y0=np.interp(x,X,G["lid"])-6;s=np.linspace(0,1,60);cu=r.uniform(-.1,.35);w_=r.normal(0,MOVE);ph=r.uniform(0,6);sg_=r.uniform(1.6,3.);dp_=r.uniform(.2,.45)
         for q in(1,-1):aa=an+cu*s+q*sp*np.clip((s-f_)/.25,0,1);hair.append(dict(c=np.c_[x+np.cumsum(np.sin(aa))*L_/60,y0+np.cumsum(np.cos(aa))*L_/60],sg=sg_,dp=dp_,w=w_,ph=ph));KIND.append(1)

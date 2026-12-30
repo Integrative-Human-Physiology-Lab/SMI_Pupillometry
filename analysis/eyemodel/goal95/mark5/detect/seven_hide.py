@@ -1,5 +1,5 @@
 # all seven lashes, stiff 3D curves, one lid motion per frame, frames 5,8,11 (7 lashes), 13,15,17 (66,71,72), 40 (7). Does the right order in 40 beat wrong orders?
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import io,contextlib
 with contextlib.redirect_stdout(io.StringIO()):
     import open3d as M

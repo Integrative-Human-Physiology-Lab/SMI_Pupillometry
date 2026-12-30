@@ -1,12 +1,12 @@
 # per-blink move, tested on many openings. fan (depth, mean shape) learned from OTHER openings; each lash's place in this opening from the FIRST n frames of it; scored on the later frames (at least 3 frames after). control: place from another opening
 import sys,pickle,numpy as np
-t=open("detect/a_lash_clean.py").read().replace("strand_all.pkl","strand_grow.pkl")
+t=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/a_lash_clean.py").read().replace("strand_all.pkl","strand_grow.pkl")
 g={"__name__":"x"};sys.argv=["x",".7"]
 for f in("lash3d_long3","lash_modes","lash_modes2","lash_roots","lash_clean"):
     q=open(f"detect/a_{f}.py").read().replace("strand_all.pkl","strand_grow.pkl")
     for a in("lash3d_long3","lash_modes2","lash_modes","lash_roots","lash_clean"):q=q.replace(f"detect/a_{a}.py",f"detect/g_{a}.py")
     open(f"detect/g_{f}.py","w").write(q)
-exec(open("detect/g_lash_clean.py").read().split('\nif __name__=="__main__":')[0],g)
+exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/g_lash_clean.py").read().split('\nif __name__=="__main__":')[0],g)
 L,O,N,H=g["L"],g["O"],g["N"],np.array(g["H"]);OUT=g["OUT"];ep=np.r_[0,np.cumsum(np.diff(H)>2)];M=g["overlap"](g["C"]);EX=(np.maximum(M,M.T)>=.15)|np.eye(L,dtype=bool);XF,Bz=g["MODELS"]["plate (affine), depth"];BZ=g["BZ"];lstw=g["lstw"]
 # places are measured from each frame's own base; grown frames have a base taken from the neighbour, so first bring every frame to one common base (its best affine of all lashes)
 ue=np.unique(ep);nn=np.bincount(ep);r=np.random.default_rng(0);p=r.permutation(len(ue));E=np.zeros_like(O);print("frames",len(H),"openings",len(ue),"| >= 8 frames:",(nn>=8).sum(),">= 15:",(nn>=15).sum(),flush=True)

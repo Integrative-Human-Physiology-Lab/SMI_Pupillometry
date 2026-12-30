@@ -1,6 +1,6 @@
 import pickle,numpy as np,cv2,os
 d=pickle.load(open("detect/clean_list.pkl","rb"))
-s=open("detect/m2b_direct.py").read();exec(s[s.index("def affs"):s.index("def strips")]);AF=affs();fs=[f for f in(52391,55637) if f in AF]
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/m2b_direct.py").read();exec(s[s.index("def affs"):s.index("def strips")]);AF=affs();fs=[f for f in(52391,55637) if f in AF]
 R=[]
 for f in fs[:2]:
     p=("fresh2/" if f>=56000 else "fresh/")+f"{f}.png";I=cv2.imread(p if os.path.exists(p) else f"f/{f}.png",0);Q=[np.c_[np.asarray(l,float),np.ones(len(l))]@AF[f] for l in d["L"]];A=np.concatenate(Q);x0,y0=np.maximum(A.min(0)-30,0).astype(int);x1,y1=(A.max(0)+30).astype(int);x1=min(x1,787)

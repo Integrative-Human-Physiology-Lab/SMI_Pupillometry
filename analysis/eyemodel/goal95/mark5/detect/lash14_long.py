@@ -1,5 +1,5 @@
 # 1) direction-aware score: ridge strength ACROSS the predicted line (second derivative across minus along), leave one lid height out, all lashes. 2) lash 14 drawn out to its visible end: does the added piece's shadow, height continued straight with nothing fitted, lie on the streak?
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import lid_means_fit as L,numpy as np,cv2,pickle
 from multiprocessing import Pool
 E,SH,n=L.E,L.SH,L.n;KX=[]

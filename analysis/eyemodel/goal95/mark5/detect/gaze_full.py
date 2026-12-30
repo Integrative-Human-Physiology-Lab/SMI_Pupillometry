@@ -1,5 +1,5 @@
 # full pictures of a few frames per clip with the iris border predicted from the pupil centre (ball centre + 9.9 mm pupil depth), and the pupil centre itself
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import cv2,numpy as np,os,fan_eye as E,gaze
 W={42615:1,42640:1,42960:2,43005:2,42703:4,42712:4,42720:4,42730:4};c=cv2.VideoCapture("C:/Komisaruk_Lab/Studies/Iris Study/iris/RAW/BN_070622/LEFT_BN_070622V0215_20780207_165810.mp4");i=0;os.makedirs("gaze_full",exist_ok=True)
 while i<=max(W) and not os.path.exists("gaze_full/42730.png"):

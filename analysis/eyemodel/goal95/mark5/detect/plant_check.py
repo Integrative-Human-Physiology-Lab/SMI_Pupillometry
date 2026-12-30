@@ -1,5 +1,5 @@
 """is the planted test fair? same measure for real lines and planted ones: carried by the field from another opening / the frame before, how far away (sideways) is the nearest parallel line; for real lines minus the chance level (pushed 9 px)."""
-import sys; sys.path.insert(0, "detect")
+import sys; sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from memory_plant import *
 def near(x, C):
     if len(x) < 8: return 99.

@@ -1,5 +1,5 @@
 # number the bright holes in the shadow and letter the bright gaps in the clump, frame 42615
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from feat import *
 f=42615;a=cv2.medianBlur(np.minimum(im(f),200),5).astype(np.float32);l=np.log(a+10)
 SH=np.array([(300,545),(300,470),(330,440),(345,500),(372,530),(420,520),(400,570),(372,625),(320,660),(295,620)],np.int32);CP=np.array([(355,425),(400,440),(470,455),(540,490),(600,560),(600,585),(540,580),(470,550),(425,515),(385,460)],np.int32)

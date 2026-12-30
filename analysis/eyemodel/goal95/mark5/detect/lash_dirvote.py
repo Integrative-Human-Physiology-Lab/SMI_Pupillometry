@@ -1,6 +1,6 @@
 # the remotely trained finder (one output per direction, artificial pictures only) on every good real frame -> votes per opening, on the same yardstick as the ridge search. usage: lash_dirvote.py weights.pt
 import sys,os,pickle;WT=sys.argv[1];ZZ=float(sys.argv[2])
-s=open("detect/lash_pool.py").read().split('if __name__=="__main__":')[0];exec(s)
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/lash_pool.py").read().split('if __name__=="__main__":')[0];exec(s)
 sys.path.insert(0,"D:/Komisaruk_Lab/Iris Study/TOOLS/lash_dirnet");sys.path.insert(0,"C:/Users/sider/Documents/GitHub/SMI_Pupillometry/analysis/eyemodel/montecarlo_v2")
 import mc2_gpu;mc2_gpu.acquire("lash finder");import torch,dirnet as dn
 net=dn.Net(48).cuda();net.load_state_dict(torch.load(WT,map_location="cuda",weights_only=True));net.eval()

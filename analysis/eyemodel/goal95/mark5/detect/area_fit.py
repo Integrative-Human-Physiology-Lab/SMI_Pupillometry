@@ -1,6 +1,6 @@
 # Light + lash heights from the shadow as an AREA, single still frames (10, 16, 32), eye ball where it was measured in each frame, iris and lashes masked, thrown shadow blurred. No averaging, no hand-placed stripes.
 # Fit on two frames, predict the third. Controls: lashes mirrored left-right (same shapes, same freedom).
-import sys,json,time,itertools,warnings;sys.path[:0]=["detect","toolbox"];warnings.filterwarnings("ignore")
+import sys,json,time,itertools,warnings;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/toolbox"];warnings.filterwarnings("ignore")
 import numpy as np,cv2
 import shadow_engine as SE
 from outline_single import dark

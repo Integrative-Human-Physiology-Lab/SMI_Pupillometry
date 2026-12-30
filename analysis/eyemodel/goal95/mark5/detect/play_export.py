@@ -1,5 +1,5 @@
 # data for nets/play.html: casting points, geometry, real pictures, streak targets, masks, the repaired search's answer on all 8 lid heights
-exec(open("detect/gsearch.py").read())
+exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/gsearch.py").read())
 import json,base64,os
 DI=dic(D14);Yf[:]=REAL;ks,st,sc=search(DI,REAL,list(use),S=256);o=sc.argsort(descending=True);par,e=polish(ks[o],st[o],D14,list(use),G14,n=12,steps=250);print("all 8 heights: score %.3f"%e)
 with torch.no_grad():ex=expl(par,D14,list(use))[0];J=model(par,D14,list(use))[0]

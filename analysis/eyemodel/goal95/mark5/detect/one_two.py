@@ -1,5 +1,5 @@
 # T17: one lash or two, in the picture itself. profile across the pair (24-px sections, windows of <= 4 frames), one line of free width against two lines (free distance and ratio). shapes from half of the openings, judged on the other half and back. planted single (also wide) and double lines beside the real ones give both error rates; limits from half of the plants, reported on the rest
-import sys;s=open("detect/five_tricks.py").read();exec(s.split('\nif __name__=="__main__":')[0])
+import sys;s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/five_tricks.py").read();exec(s.split('\nif __name__=="__main__":')[0])
 import cv2,os
 from scipy.ndimage import map_coordinates as mc
 QF=np.arange(-9,9.01,.25);SH=np.arange(-3,3.01,.25);HG=np.asarray(Da["H"])

@@ -1,7 +1,7 @@
 # planted lashes with KNOWN place run through the recorder's real copies and roundings (exact decoder output), on the places of real lashes, 8 long openings.
 # coefficient of the real picture inside its rounding bin is unknown -> drawn (camera noise NS); plant is copied with the real vectors, its missing part is added and rounded again. variant "stuck": stored numbers may not change (worst case)
 import sys
-s=open("detect/m2b_direct.py").read();exec(s.split('\nif __name__=="__main__":')[0])
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/m2b_direct.py").read();exec(s.split('\nif __name__=="__main__":')[0])
 from scipy.fft import dctn,idctn
 from scipy.spatial import cKDTree as KD
 D="../../codec/t/";RG={int(e):(int(H[ep==e].min()),int(H[ep==e].max())) for e in Lg};ALL=sorted(set(f for a,b in RG.values() for f in range(a,b+1)))

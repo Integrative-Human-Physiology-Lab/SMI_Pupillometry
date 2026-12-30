@@ -1,5 +1,5 @@
 # picture of the best-by-fit version: lashes and predicted shadows in one open and three blink frames
-import sys,pickle;sys.path[:0]=["detect","."]
+import sys,pickle;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import numpy as np,torch,cv2,omega2 as A
 A.init();g=pickle.load(open("detect/omega3.pkl","rb"))["real"][0];o=A.option(g["seed"]);o["Q"],o["S"]=g["o"]["Q"],g["o"]["S"];o["ext"]=np.array(g["ext"]);o["root"]=1.36;X=A.shape(o,{k:torch.tensor(g[k]) for k in("tip","b","c")});I=[]
 for f in(42717,42706,42708,42725):

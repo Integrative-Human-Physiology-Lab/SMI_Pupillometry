@@ -1,5 +1,5 @@
 # faint shadow detector (#136). 1 neighbour frames lined up on the lashes and averaged (noise down). 2 lashes and glints masked, divided by the smooth brightness around. 3 stripe filter: long narrow windows at many directions within 55 deg of vertical and 3 widths, dark middle against BOTH sides. 4 score = darkness / its noise, noise measured from odd minus even frames. 5 kept if score > Z, darker than MIN, long enough.
-import sys,os;sys.path[:0]=["detect","."]
+import sys,os;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import numpy as np,cv2,lash_all as L
 from faint_look import rel,fill
 from sd_final import white,P_

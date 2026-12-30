@@ -1,5 +1,5 @@
 # frame 31: three evidence maps (lash network, curve network, dark-line filter). Score trident placement A and B in each, over frames 30-39; then the WHOLE traced pattern slid across the hairs
-import sys;sys.path[:0]=["detect"]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect"]
 from tridfit import *
 def emap(n,k):
     if k=="dark":R=ridge(n)

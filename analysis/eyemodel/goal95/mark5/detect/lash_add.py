@@ -1,6 +1,6 @@
 # which candidate lashes are real for the model: strength learned in clip 1 only, then on LATER video every lash is placed with all 42 drawn; does the picture get worse where a candidate is left out? control: the same candidates pushed 9 px sideways (learned again in clip 1)
-import sys;sys.path.insert(0,"detect")
-exec(open("detect/strand_em.py").read().split("us=[np.linspace")[0])
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
+exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/strand_em.py").read().split("us=[np.linspace")[0])
 cand=[np.asarray(x[::2],np.float32) for x in pickle.load(open("detect/lash_cand.pkl","rb"))];n0=len(C);OA=pickle.load(open("detect/strand_all.pkl","rb"))["OUT"];HG=[h for h in sorted(OA) if OA[h]["corr"]>=.7];r=np.random.default_rng(0);hs_=sorted(int(h) for h in r.permutation(HG)[:60]);im=[cv2.imread(("fresh2/" if h>=56000 else "fresh/")+f"{h}.png",0) for h in hs_]
 def push(x,d):t=np.gradient(x,axis=0);t/=np.maximum(np.hypot(*t.T),1e-6)[:,None];return (x+d*np.c_[-t[:,1],t[:,0]]).astype(np.float32)
 def pl(C2,i2):

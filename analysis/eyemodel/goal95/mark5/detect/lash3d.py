@@ -1,7 +1,7 @@
 # 3D from motion for lashes that ride on the lid (Tomasi-Kanade / Vid2Curve idea: error only ACROSS the hair). per frame: a free affine motion shared by all; turn = measured lid height (4.7 deg per 100 px) about one axis; per lash: depth z(u) along it. depth learned in one stretch, movement predicted in the other, px
-import sys,io,contextlib,pickle;sys.path.insert(0,"detect")
+import sys,io,contextlib,pickle;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import numpy as np
-with contextlib.redirect_stdout(io.StringIO()):exec(open("detect/height_lid.py").read())
+with contextlib.redirect_stdout(io.StringIO()):exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/height_lid.py").read())
 K=np.deg2rad(4.7)/100;D={}
 for nm in RES:
     O,N,U,P=setup(nm);l=lidh(nm);D[nm]=[O,N,P,l]

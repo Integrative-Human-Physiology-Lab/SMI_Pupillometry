@@ -1,4 +1,4 @@
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import lid_means_fit as L,numpy as np,cv2
 i=2;M=np.nan_to_num(L.M[L.FR[i]]["mean"]).clip(0,255).astype(np.uint8);a=cv2.cvtColor(cv2.createCLAHE(3,(8,8)).apply(M),cv2.COLOR_GRAY2BGR)[540:740,190:560];a=cv2.resize(a,None,fx=4,fy=4,interpolation=cv2.INTER_CUBIC);b=a.copy()
 t=lambda x,y:(int((x/2)*4),int((y/2-120)*4))   # coordinates of clump_look.png, left picture

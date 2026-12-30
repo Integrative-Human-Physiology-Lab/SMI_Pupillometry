@@ -1,5 +1,5 @@
 # clump list per stretch + page view. Two lashes = one clump if they share > 10 % of their length in the lower 60 %, or the end of one touches the lower 60 % of the other (< 9 px). K (clip 2 hairs A B C, clip 5 _test/k) and lashes 3+4 (Valentin's marks) are named from the stored lines.
-import sys,json,os,re,glob,pickle;sys.path[:0]=["detect","."]
+import sys,json,os,re,glob,pickle;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import numpy as np,cv2,clipset as Q,lash_all as L
 B=pickle.load(open("detect/clipset.pkl","rb"));H2=json.load(open("detect/hairs.json"));MK=json.load(open("marks.json"))
 def low(q):return q[int(.4*len(q)):]

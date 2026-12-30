@@ -1,5 +1,5 @@
 # K and trident as two groups in 3D: placed in frame 18 at height h above the 12 mm eye, carried by the lid (turn about the eye centre), seen by the page's camera. Heights = Valentin's K settings. How much higher / lower is the trident? Data: how far the two move apart in the blink.
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from kt5 import *
 from scipy.optimize import least_squares
 from scipy.ndimage import map_coordinates

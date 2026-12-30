@@ -1,5 +1,5 @@
 # follow a shadow's centre line through a clip: each step, the line may shift and turn and bend a little to sit on the darkest soft band; checked by going back
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from feat import *;from scipy.optimize import least_squares
 L=json.load(open(D+"frames.json"));C5=[f for c,f in L if c==4];B={"band 1":[[324,547],[302,580],[277,619]],"band 2":[[416,576],[410,600],[397,619],[374,640],[347,655]]}
 def rs(P,n=9):P=np.array(P,float);s=np.r_[0,np.cumsum(np.hypot(*np.diff(P,axis=0).T))];t=np.linspace(0,s[-1],n);return np.c_[np.interp(t,s,P[:,0]),np.interp(t,s,P[:,1])]

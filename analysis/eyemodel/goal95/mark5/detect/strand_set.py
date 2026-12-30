@@ -3,7 +3,7 @@ import pickle,numpy as np,cv2
 from scipy.spatial import cKDTree
 import io,contextlib
 def _load(n):
-    g={};src=open("detect/strand_repeat.py").read().replace("detect/strands_video.pkl",f"detect/strands_cfg{n}.pkl");src=src[:src.index("I=cv2.imread")]
+    g={};src=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/strand_repeat.py").read().replace("detect/strands_video.pkl",f"detect/strands_cfg{n}.pkl");src=src[:src.index("I=cv2.imread")]
     with contextlib.redirect_stdout(io.StringIO()):exec(src,g)
     return g
 CFG=[_load(n) for n in(10,6)]   # 10 = best on planted hairs and on repeating; 6 = covers more, used only where 10 has nothing

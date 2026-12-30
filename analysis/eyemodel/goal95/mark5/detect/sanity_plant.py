@@ -1,8 +1,8 @@
 # SANITY TEST (Valentin): plant shadows with a KNOWN answer in the same 8 pictures (same lashes, lamp, masks, noise), run the same clump fit + the free lid-riding picture, compare with the real eye (.168 / .42).
 # A same clumps as the model | B finer: ~60 pieces, each own height | C fine + the camera shows only half of the casters | D no shadow: blurred copy of the lashes themselves, riding with the lid | E = B with twice the noise
 import sys,os,time
-os.environ.update(ROOT="1",NR="two_eye",TMP_LED="0");src=open("detect/clump_light.py").read();ST_=int(sys.argv[1]);sys.argv=["x","14","24",str(ST_)];exec(src[:src.index("t=time.time();r=fit(setup(0,0))")])
-wm=open("detect/what_moves.py").read();ns=wm[wm.index("LIDS=torch"):wm.index("for n,sp in [")].replace("def fit(","def fitfree(").replace("fit(sp,lam,[i","fitfree(sp,lam,[i");exec(ns)
+os.environ.update(ROOT="1",NR="two_eye",TMP_LED="0");src=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/clump_light.py").read();ST_=int(sys.argv[1]);sys.argv=["x","14","24",str(ST_)];exec(src[:src.index("t=time.time();r=fit(setup(0,0))")])
+wm=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/what_moves.py").read();ns=wm[wm.index("LIDS=torch"):wm.index("for n,sp in [")].replace("def fit(","def fitfree(").replace("fit(sp,lam,[i","fitfree(sp,lam,[i");exec(ns)
 LB14,G14=LB,G;LF,GF=clumps_root(60);print("fine pieces",GF,flush=True);REAL=Yf.clone();rng=torch.Generator(device=dv).manual_seed(int(sys.argv[3]) if len(sys.argv)>9 else 3)
 def dset(lb,g):
     global LB,G

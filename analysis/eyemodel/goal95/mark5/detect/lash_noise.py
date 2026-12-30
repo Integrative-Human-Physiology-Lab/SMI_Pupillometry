@@ -1,6 +1,6 @@
 # what is the last ~1 px? split of the held-out error (rigid fan with depth) into: between moments (a lash sits differently after each blink) and within a moment (frame to frame). then: does knowing a lash's place in OTHER frames of the same moment remove it?
 import sys,pickle,numpy as np
-g={"__name__":"x"};sys.argv=["x",".7"];exec(open("detect/a_lash_clean.py").read().split('\nif __name__=="__main__":')[0],g)
+g={"__name__":"x"};sys.argv=["x",".7"];exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/a_lash_clean.py").read().split('\nif __name__=="__main__":')[0],g)
 L,O,N,H,ep=g["L"],g["O"],g["N"],np.array(g["H"]),g["ep"];M=g["overlap"](g["C"]);EX=(np.maximum(M,M.T)>=.15)|np.eye(L,dtype=bool);XF,Bz=g["MODELS"]["plate (affine), depth"];BZ=g["BZ"];lstw=g["lstw"];ue=np.unique(ep);p=np.random.default_rng(0).permutation(len(ue));E=np.zeros_like(O)
 for i in range(7):
     te=np.isin(ep,ue[p[i::7]]);tr=np.nonzero(~te)[0];te=np.nonzero(te)[0];b=g["fitr"](tr,XF,Bz,seeds=2);X=np.concatenate([XF(te),N[te]*np.einsum("hpk,hk->hp",Bz,b[1])[None,...,None]],-1);y=O[te]-np.einsum("hpk,hk->hp",BZ,b[2])

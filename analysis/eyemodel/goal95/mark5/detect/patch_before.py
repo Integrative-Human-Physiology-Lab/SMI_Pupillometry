@@ -1,5 +1,5 @@
 # P in frames 4-11 (before the blink): flips through K + T possibilities; the shadow keeps Valentin's hand-tuned heights (T: live sliders; K: his saved fit in marks.json, frame 7).
-import sys,json,re,os;sys.path[:0]=["toolbox","detect"]
+import sys,json,re,os;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/toolbox",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect"]
 from lineup import *
 B=json.load(open("toolbox/test_before.json"));D=json.load(open("detect/trident_long.json"));sub=lambda q:np.array(q,float)-[900,0]
 def join(h,e):

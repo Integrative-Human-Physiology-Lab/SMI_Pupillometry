@@ -1,5 +1,5 @@
 # K strands and trident lines for every frame of clip 2. Carried lines are put on the picture: small offset at the root and at the tip that makes the line darkest against both sides. ok = darker than both sides there.
-import sys,json,numpy as np,cv2;sys.path[:0]=["detect","toolbox"]
+import sys,json,numpy as np,cv2;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/toolbox"]
 from lash5 import prof,centre,rs
 R=json.load(open("detect/allframes.json"));S=json.load(open("detect/strands.json"));B=json.load(open("toolbox/test_before.json"));D=json.load(open("detect/trident_long.json"));L5=json.load(open("detect/lash5.json"))
 c=lambda q:np.array(q,float)-[900,0];GG={}

@@ -1,5 +1,5 @@
 # Trident to its REAL ends (Valentin's catch, frame 16): traced on the lined-up picture + lined-up networks, carried to every frame. Length is an option: short (stops at K) / half / full (as far as anything is seen).
-import sys,json;sys.path[:0]=["detect","toolbox"]
+import sys,json;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/toolbox"]
 from place import *
 from lash5 import sg
 from skimage.graph import route_through_array

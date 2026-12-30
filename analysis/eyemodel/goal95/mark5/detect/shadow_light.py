@@ -1,5 +1,5 @@
 # Which light throws T's (and K's) shadow? Light direction free (200 mm away) against the three goggle lamps, each with its own best heights; mirrored lashes = control. Fit on 2 frames per lid position, test on the other frames.
-import sys,time,warnings;sys.path.insert(0,"detect");warnings.filterwarnings("ignore")
+import sys,time,warnings;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect");warnings.filterwarnings("ignore")
 from shadow_engine import *
 from scipy.optimize import differential_evolution as DE
 from multiprocessing import Pool

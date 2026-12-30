@@ -1,5 +1,5 @@
 # clump detector v2: two lashes are one clump if they share more than SH of their length (within 7 px), averaged over the frames within +-NB. View v/clumplines/<frame>.png
-import sys,json,os;sys.path[:0]=["detect","."]
+import sys,json,os;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import numpy as np,cv2,clumps as C,lash_all as L
 SH=.10;NB=8                  # SH put between the K pairs (>= .19) and the cross pairs (<= .04) of clip 2: chosen on clip 2
 def ov(p,q):D=np.hypot(p[:,None,0]-q[None,:,0],p[:,None,1]-q[None,:,1])<7;return max(D.any(1).mean(),D.any(0).mean())

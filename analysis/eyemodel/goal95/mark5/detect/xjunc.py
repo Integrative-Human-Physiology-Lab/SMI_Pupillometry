@@ -1,5 +1,5 @@
 # X crossings found directly: two dark lines go straight through one point (all four arms dark, gaps between arms bright). Followed through the clip; in front = the line whose own darkness the centre keeps. Two separate frame sets must agree. Checks: planted crossings with known order in real pictures
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import json,numpy as np,cv2,pickle
 from multiprocessing import Pool
 import lash_all as LA

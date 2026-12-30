@@ -1,5 +1,5 @@
 # which lash casts the streak under lash 14 (clip 1)? each lash's OBSERVED line per frame, height root 1.36 -> tip h, 3 lamps, 2 rises; fit h on one half of the frames, distance to the streak on the other half. rivals: streak glued to the lid, streak = a shifted copy of the lash line itself (a second, blurred lash)
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 import pickle,numpy as np,cv2,gaze,fan_eye as E,shadow_heights as SH;from scipy.ndimage import gaussian_filter1d as gf
 o,fr,off=pickle.load(open("detect/one_shadow.pkl","rb"));raw,_,_,q=o["50006:14"];LD=pickle.load(open("detect/layer_data.pkl","rb"));V=pickle.load(open("detect/fan_data.pkl","rb"))[0];good=pickle.load(open("clean/detect/fan_data.pkl","rb"))[0];E.BALL[:]=np.array(E.G["T"][0])+[-2.78,0,0]
 B={}

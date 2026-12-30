@@ -1,5 +1,5 @@
-import sys,json;sys.path[:0]=["detect"]
-s=open("detect/hairs3.py").read();exec(s[:s.index("T0={30:")].replace("range(29,42)","range(28,42)"))
+import sys,json;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect"]
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/hairs3.py").read();exec(s[:s.index("T0={30:")].replace("range(29,42)","range(28,42)"))
 h=json.load(open("detect/hairs3.json"));T8={k:snap(Ms[28],np.array(v,float),7) for k,v in {"C":((636,688),(697,739)),"D":((682,704),(763,769)),"E":((667,638),(758,749))}.items()};print("28 support",{k:round(v[1],2) for k,v in T8.items()})
 h["42636"]={k:(v[0]+[900,0]).round(1).tolist() for k,v in T8.items()}
 NM={"C":"18","D":"?","E":"19","tail":"end"};D={f:{NM[k]:np.round(rs(q,24),1).tolist() for k,q in v.items()} for f,v in h.items()};json.dump(D,open("detect/trident.json","w"))

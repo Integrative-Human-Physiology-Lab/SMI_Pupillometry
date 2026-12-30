@@ -1,5 +1,5 @@
 # could the stripes be blurred lashes in front of the eye? a lash riding on the lid at height h>=0 must move by the lid motion at that height. Compare with measured moves (13->14..17, eye still)
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import io,contextlib
 with contextlib.redirect_stdout(io.StringIO()):from open3d import *
 from feat import im

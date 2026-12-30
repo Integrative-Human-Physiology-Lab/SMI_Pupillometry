@@ -1,5 +1,5 @@
 # replace the odd-frame check: value = mean line evidence (picture ridge + both networks) of the ODD frames along the last part of the version. Control: the same versions shifted sideways 7-14 px.
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from clip_sweep import Q,L,np,cv2,rec
 def evid(I):
     A,U,N,w=Q.mean(I);b=cv2.GaussianBlur(A,(0,0),14);F=np.clip(A/np.maximum(b,15)*100,0,150).astype(np.float32);m=(w>.5)&(A<150);n=lambda a:L.nrm(L.ridge(a.astype(np.float32)),m);return cv2.GaussianBlur((n(F)+n(150-np.clip(U,0,255)*150/255)+n(150-np.clip(N*1.2,0,255)*150/255))/3*m,(0,0),1.).astype(np.float32)

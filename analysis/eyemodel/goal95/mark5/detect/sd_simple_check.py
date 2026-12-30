@@ -1,4 +1,4 @@
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from sd_simple import *
 y,x=np.mgrid[:1080,:787].astype(np.float32);rng=np.random.default_rng(0);TH=.03
 B={m:simple(mem=m)[0] for m in(0,3)};R=(slice(680,790),slice(330,600))

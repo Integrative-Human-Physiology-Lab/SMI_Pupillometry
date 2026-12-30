@@ -2,7 +2,8 @@
 SETS: which tools take part. 'any' = tools that need only the single frame (runs on any frame of any video); 'page' = + marking page views that use neighbouring frames and other nets.
 Left out on purpose: clumplines, lashmix, clumpshadow, shadowbelow, faintshadow (partly made from the tracings)."""
 import sys,os,json,urllib.request as u,numpy as np,cv2,torch,torch.nn.functional as F
-G="D:/Komisaruk_Lab/Iris Study/LASH_MATCH/goal95/";M=G+"centreline/mark5/";TL="D:/Komisaruk_Lab/Iris Study/TOOLS/lash_dirnet/";sys.path[:0]=[G+"quill",TL,"C:/Users/sider/Documents/GitHub/SMI_Pupillometry/analysis/eyemodel/montecarlo_v2"]
+import os,sys;sys.path.insert(0,os.path.dirname(os.path.dirname(os.path.abspath(__file__))));import lashdata as LD
+G="D:/Komisaruk_Lab/Iris Study/LASH_MATCH/goal95/";M=G+"centreline/mark5/";TL="D:/Komisaruk_Lab/Iris Study/TOOLS/lash_dirnet/";sys.path[:0]=[LD.CODE+"quill",LD.CODE+"mark5",TL,"C:/Users/sider/Documents/GitHub/SMI_Pupillometry/analysis/eyemodel/montecarlo_v2"]
 import views as QV,clipnet as cn,mc2_gpu
 cv2.setNumThreads(4);NB=12;Z=.6;HH,WW=648,576;dev="cuda";TH=np.arange(NB)*np.pi/NB
 STILL=[k for k in QV.NAMES];NET=["lashnet","ucs"];OTHER=["ourlash","irisnet","sam","shadownet","trails","dirchange","lashfree","lidmed","who","moved","dark","dmin","event","flow","still","bgmax","rgb","lidres","lidstd"]

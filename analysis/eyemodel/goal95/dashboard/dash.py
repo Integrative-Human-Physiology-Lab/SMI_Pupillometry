@@ -1,7 +1,8 @@
 # Plan dashboard, this computer only (127.0.0.1:8766). plan.json is written by Claude; machine numbers and trainings are read live. read only
 import json,os,re,subprocess,threading,time
 from http.server import ThreadingHTTPServer,BaseHTTPRequestHandler
-D=os.path.dirname(os.path.abspath(__file__));N="D:/Komisaruk_Lab/Iris Study/TOOLS/lash_dirnet";M={"cpu":None,"ram":None,"gpu":None,"kaggle":"checking","jobs":[]};NW=0x08000000
+import os,sys;sys.path.insert(0,os.path.dirname(os.path.dirname(os.path.abspath(__file__))));import lashdata as LD
+HERE=os.path.dirname(os.path.abspath(__file__));D=LD.DATA+"dashboard";N="D:/Komisaruk_Lab/Iris Study/TOOLS/lash_dirnet";M={"cpu":None,"ram":None,"gpu":None,"kaggle":"checking","jobs":[]};NW=0x08000000
 def run(c,t=25,env=None):
     try:return subprocess.run(c,capture_output=True,text=True,timeout=t,creationflags=NW,env=env,encoding="utf8",errors="replace").stdout.strip()
     except Exception:return ""
@@ -38,8 +39,8 @@ def proof():
 class H(BaseHTTPRequestHandler):
     def out(s,b,t,c=200):s.send_response(c);s.send_header("Content-Type",t);s.send_header("Content-Length",str(len(b)));s.send_header("Cache-Control","no-store");s.end_headers();s.wfile.write(b)
     def do_GET(s):
-        if s.headers.get("Host") not in("127.0.0.1:8766","localhost:8766"):return s.out(b"",  "text/plain",403)
-        if s.path=="/":return s.out(open(os.path.join(D,"index.html"),"rb").read(),"text/html; charset=utf-8")
+        if s.headers.get("Host") not in("127.0.0.1:"+os.environ.get("DASH_PORT","8766"),"localhost:"+os.environ.get("DASH_PORT","8766")):return s.out(b"",  "text/plain",403)
+        if s.path=="/":return s.out(open(os.path.join(HERE,"index.html"),"rb").read(),"text/html; charset=utf-8")
         if s.path=="/state":
             p=json.load(open(os.path.join(D,"plan.json"),encoding="utf8"));p["updated"]=time.strftime("%H:%M",time.localtime(os.path.getmtime(os.path.join(D,"plan.json"))));return s.out(json.dumps({"plan":p,"tricks":json.load(open(os.path.join(D,"tricks.json"),encoding="utf8")),"proof":proof(),"m":M,"train":train(),"at":time.strftime("%H:%M:%S")}).encode(),"application/json")
         m=re.fullmatch(r"/proof/(\d+)",s.path)      # only files listed in proof.json, by number
@@ -54,4 +55,4 @@ class H(BaseHTTPRequestHandler):
     def log_message(s,*a):pass
 if __name__=="__main__":
     for f in(fast,slow):threading.Thread(target=f,daemon=True).start()
-    ThreadingHTTPServer(("127.0.0.1",8766),H).serve_forever()
+    ThreadingHTTPServer(("127.0.0.1",int(os.environ.get("DASH_PORT","8766"))),H).serve_forever()

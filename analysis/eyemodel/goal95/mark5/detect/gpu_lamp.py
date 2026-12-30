@@ -1,6 +1,6 @@
 # lamps moved instead of lashes: both lamps turned about the camera axis (a) and moved nearer to / farther from it (f); heights chosen again each time
 # all lashes moved TOGETHER (same slide / mirror / turn): group score = the picture's streak ridge collected by the union of their shadows (each half-res pixel counts once), each lash's height chosen on the other lid heights. real group against ~1600 misplaced groups
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from gpu_means import *
 import gpu_means as GM
 KS=[k for k in L.P if k!="50040:4"];mids=np.median([p[12,0] for k in KS for p in L.P[k] if p is not None])

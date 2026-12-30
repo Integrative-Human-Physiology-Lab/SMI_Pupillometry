@@ -1,5 +1,5 @@
 # the good frame 3 lashes, smoothed, followed 42610..42626. Check: go forward to 42626 and come back to 42611 (round trip), and mirrored control
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from feat import *
 from scipy.optimize import differential_evolution as DE
 from scipy.ndimage import map_coordinates as mc,gaussian_filter1d as gf

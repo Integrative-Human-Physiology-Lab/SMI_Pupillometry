@@ -1,5 +1,5 @@
 # K as hairs that start apart and join (wisp tree), joining point fixed or sliding in time; and which hair runs on behind K. Same frames as run_flex. All lines are y(x) in crop px.
-import sys,time;sys.path[:0]=["toolbox"]
+import sys,time;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/toolbox"]
 import sandbox as SB
 from sandbox import *
 X0,Y0,W,H=600,600,176,236;SB.X0,SB.Y0,SB.W,SB.H=X0,Y0,W,H;view=R.View(sc.cam,X0+OFF,Y0,W,H,3);NP=44;u=torch.linspace(0,1,NP,device=dev);kn=torch.stack([(1-2*u).clamp(min=0),1-(2*u-1).abs(),(2*u-1).clamp(min=0)])

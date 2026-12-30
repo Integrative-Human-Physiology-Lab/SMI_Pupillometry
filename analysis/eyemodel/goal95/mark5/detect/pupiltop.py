@@ -1,5 +1,5 @@
 # pupil radius by angle, clip 2, frames 5-17, two edge rules (steepest gradient, half-way intensity); centre+scale matched on the LOWER arc only; upper arc compared with frame 16 (fully visible)
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 import numpy as np,cv2
 from scipy.ndimage import map_coordinates as mc
 from scipy.optimize import least_squares as LS

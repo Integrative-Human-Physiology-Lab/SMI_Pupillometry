@@ -1,5 +1,5 @@
 # eye movement 28,29,41,42 vs 30/40 from the lower iris/pupil only (below the lashes): template matching of several patches
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from feat import *
 hp=lambda f:cv2.GaussianBlur(im(42608+f).astype(np.float32),(0,0),2)
 ref=hp(30);B=[(230,780,190,90),(260,760,200,70),(180,820,200,90),(290,740,180,70)]

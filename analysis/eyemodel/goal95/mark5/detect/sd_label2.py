@@ -1,5 +1,5 @@
 # as sd_label, with (a) still / moving decided by the local pattern: does it fit the other lid height better at the same place or moved with the lid; (b) lash memory: a spot that is lash in the neighbour frames, moved with the lid, is lash here too
-import sys;sys.path.insert(0,"detect")
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from sd_label import *
 W=lambda a,dx,dy:cv2.warpAffine(a.astype(np.float32),np.float32([[1,0,-dx],[0,1,-dy]]),(a.shape[1],a.shape[0]),borderMode=1)
 def pat(q):return np.where(q["bad"],0,np.clip(np.where(q["lash"],np.maximum(q["d"],.12),q["s"]),0,.18)).astype(np.float32)

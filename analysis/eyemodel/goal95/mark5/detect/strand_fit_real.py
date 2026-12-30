@@ -1,6 +1,6 @@
 # 1) harder plants: a third of the hairs is NOT in the model (as on the real eye, where 61-72 % of the lash mask is covered) + starts off by 1 px. 2) real eye: every frame fitted without its neighbours (no smoothing over time), then: does the place predicted from the frames before and after agree with the frame's own fit?
-import sys;sys.path.insert(0,"detect")
-exec(open("detect/strand_fit.py").read().split('if __name__=="__main__":')[0].replace('if __name__=="__main__" else None',''))
+import sys;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
+exec(open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/strand_fit.py").read().split('if __name__=="__main__":')[0].replace('if __name__=="__main__" else None',''))
 import strand_set as SS;torch.set_num_threads(4)
 if len(sys.argv)<2 or "plant" in sys.argv:
     S.MOVE=.03

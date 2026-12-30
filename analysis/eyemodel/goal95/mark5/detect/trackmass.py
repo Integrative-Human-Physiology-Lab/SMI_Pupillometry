@@ -1,5 +1,5 @@
 # follow the shadow CLUMP (whole soft dark patch around the two confirmed bands) as one shape: shift, turn, stretch. Lash and glint pixels are left out.
-import sys;sys.path[:0]=["detect","."]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))]
 from track import *
 f0=42716;m=np.load(D+f"detect/maps/{f0}.npz")["shadow"]>0;z=np.zeros((1080,960),np.uint8);cv2.fillPoly(z,[np.int32([[225,625],[290,540],[345,545],[425,560],[425,620],[350,670],[230,665]])],1)
 s=(m&(z>0)).astype(np.uint8);reg=cv2.dilate(s,np.ones((25,25)))>0;yy,xx=np.nonzero(reg);k=slice(None,None,5);P0=np.c_[xx,yy][k].astype(float);cs,_=cv2.findContours(s,0,1);cs=[c[:,0].astype(float) for c in cs if cv2.contourArea(c)>150]

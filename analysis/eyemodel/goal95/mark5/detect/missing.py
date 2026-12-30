@@ -1,6 +1,6 @@
 # Missing lashes: every dark line of the line graph (wide box) that no tracked lash covers, chained into long smooth lines, then followed through all frames of its block and into the other blocks with the measured lash motion.
 # Kept only if it stays darker than its surroundings in the single frames (also in frames that were NOT in the average) and beats the same line moved sideways. -> detect/missing.json
-import sys;sys.path[:0]=["detect","toolbox"]
+import sys;sys.path[:0]=[__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect",__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/toolbox"]
 from hairs import *
 import linegraph as G,warnings;warnings.filterwarnings("ignore")
 G.BOX={"42617":(290,400,775,760),"42623":(290,290,775,690),"42648":(330,500,775,830)}

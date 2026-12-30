@@ -1,7 +1,7 @@
 """LASH MEMORY v4 (ideas 177, 178). Prediction = the lash carried from up to 5 earlier frames (2 nearest in time in the same opening, 3 most alike of other openings) by the dense movement field (carry_dense.py: .733 -> .810), median of them; then a small look around (3 px) in the finder's map, surest first, used lines are taken away; doubles merged; each lash has a trust = seen / looked for. Nothing seen 3 times is forgotten.
 Three walks: forward, backward, clearest opening first (vote .50 -> .70 in v2). Tests: same pairing early and late (two walks; two finders), the OTHER finder at predicted places against pushed ones, planted lashes warped with the REAL movement fields.
 Left out: clumps, lash or shadow per lash, depth, frames outside the 238."""
-import sys, os; sys.path.insert(0, "detect")
+import sys, os; sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
 from carry_dense import *
 DC = "D:/Komisaruk_Lab/Iris Study/_cache_flow/"; os.makedirs(DC, exist_ok=True)
 def field(a, b):       # flat move + dense rest from frame a to b, kept on disk (half size, 1/16 px)

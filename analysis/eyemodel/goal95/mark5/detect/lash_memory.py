@@ -3,7 +3,7 @@ Rows used: lines of both finders per single frame, movement/flat pose per frame,
 NOTE: the flat pose of a frame comes from the old average list (made from the whole video); the lashes themselves are learnt only from frames already passed.
 Three walks (Valentin: forward and backward; Whisk: surest frames first): in time, against time, and from the clearest opening to the openings most alike. A line keeps a number only when 2 of 3 agree.
 Tests: sim = planted lashes with known identity; hide = real lashes removed for a while; predict = memory made before a gap against the lines seen after it, control pushed sideways."""
-import sys, os; sys.path.insert(0, "detect"); SRC = os.environ.get("LINES", "old")   # old = the two older finders, t1 = finder trained with lash shadows, all = all three
+import sys, os; sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect"); SRC = os.environ.get("LINES", "old")   # old = the two older finders, t1 = finder trained with lash shadows, all = all three
 from track_out import *
 from scipy.spatial import cKDTree
 from collections import Counter, defaultdict

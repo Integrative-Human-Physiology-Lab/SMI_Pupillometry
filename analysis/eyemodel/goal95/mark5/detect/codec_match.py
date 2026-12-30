@@ -1,5 +1,5 @@
 # which planted setting looks like the real video (equal blocks .004, noise left .78 grey)? and its lag for lashes of 4 / 8 grey
-s=open("detect/codec_lag.py").read();exec(s[:s.index('print("lag along')])
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/codec_lag.py").read();exec(s[:s.index('print("lag along')])
 def left(V):
     n=[]
     for t in range(5,55,3):e=V[t+1].astype(float)-V[t];g=e-cv2.GaussianBlur(e,(0,0),2);n.append(1.4826*np.median(np.abs(g))/2**.5)

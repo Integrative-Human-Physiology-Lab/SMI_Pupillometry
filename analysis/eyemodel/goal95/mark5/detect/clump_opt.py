@@ -1,6 +1,6 @@
 # clumps by rule, whole fit on the GPU: every clump has its own rise, bend, sideways tilt, small shift of its shadow direction (lamp nudge, mm, shrunk to 0) and strength; NS random starts at once, gradient fit on 6 lid heights, best start BY FIT scored on the 2 left out (4 folds). wrong places go through the same. usage: clump_opt.py nclumps nstarts steps [quick]
-import sys,time;sys.path.insert(0,"detect")
-s=open("detect/clump_cast.py").read();s=s[s.index('    s=open("detect/whole_pattern.py")'):s.index("    # 40 profiles")];exec("\n".join(l[4:] if l.startswith("    ") else l for l in s.split("\n")))
+import sys,time;sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect")
+s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/clump_cast.py").read();s=s[s.index('    s=open(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))+"/detect/whole_pattern.py")'):s.index("    # 40 profiles")];exec("\n".join(l[4:] if l.startswith("    ") else l for l in s.split("\n")))
 NC,NS,ST=int(sys.argv[1]),int(sys.argv[2]),int(sys.argv[3]);QK=len(sys.argv)>4;RB=12.8;LB,G=clumps(NC);HH,WW=270,197
 def setup(dx,mir):
     o=[]
